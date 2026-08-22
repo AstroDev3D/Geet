@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Soundwaves -->
+    <path android:fillColor="#88E0E0E0" android:pathData="
+        M14 50h4v8h-4z
+        M22 46h4v16h-4z
+        M30 40h4v28h-4z
+        M38 34h4v40h-4z
+        M70 34h4v40h-4z
+        M78 40h4v28h-4z
+        M86 46h4v16h-4z
+        M94 50h4v8h-4z" />
+        
+    <!-- Center Music Note representing the saxophone -->
+    <path android:fillColor="#FFFFFF" android:pathData="M 54 27 V 58.65 C 52.23 57.63 50.19 57 48 57 C 41.37 57 36 62.37 36 69 S 41.37 81 48 81 S 60 75.63 60 69 V 39 H 72 V 27 H 54 Z" />
+</vector>

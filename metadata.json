@@ -1,0 +1,6 @@
+{
+  "name": "Geet",
+  "description": "A sleek, modern music and podcast player with offline playback, smart search, and personalized discovery.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
