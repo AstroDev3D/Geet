@@ -12,11 +12,11 @@ import androidx.compose.ui.unit.IntOffset
 import kotlin.math.roundToInt
 
 /**
- * BeatWave unified motion language adapted for GEET.
+ * Unified 60fps iOS-inspired motion language for GEET.
  *
- * Centralizes spring physics, transition curves, and parallax math so navigation,
- * the floating liquid-glass puck, mini-to-full player morphing, artwork transitions,
- * and sheets move with one cohesive, responsive cadence.
+ * Informed by Apple Music / iOS 26 interaction patterns cataloged on https://60fps.design/apps
+ * (critically damped springs, playful micro-bounces, staggered card reveals, and tightly coupled
+ * parallax navigation curves) while keeping all animations strictly GPU-composited.
  */
 object Motion {
     /** Emulates iOS / Apple Music fluid deceleration curve for push & appear transitions. */
@@ -24,6 +24,9 @@ object Motion {
 
     /** Snappy settle curve for quick interactive feedback and dismiss fades. */
     val QuickEasing = CubicBezierEasing(0.20f, 0.0f, 0.0f, 1.0f)
+
+    /** Apple-like ease-out curve for staggered content reveals. */
+    val RevealEasing = CubicBezierEasing(0.16f, 1.0f, 0.30f, 1.0f)
 
     /** Target alpha for the outgoing screen during a parallax push transition. */
     const val PushDimAlpha: Float = 0.72f
@@ -36,6 +39,9 @@ object Motion {
 
     /** Standard duration for artwork and color palette transitions. */
     const val ArtworkTransitionMs: Int = 360
+
+    /** Standard duration for staggered list/bento reveals. */
+    const val RevealDurationMs: Int = 380
 
     /**
      * Parallax push transition spec shared between incoming and outgoing screens so
@@ -54,8 +60,26 @@ object Motion {
 
     /** Quick tactile spring for buttons, icons, and press-scale feedback. */
     fun <T> pressSpring(): SpringSpec<T> = spring(
-        dampingRatio = 0.72f,
-        stiffness = Spring.StiffnessMedium,
+        dampingRatio = 0.70f,
+        stiffness = 460f,
+    )
+
+    /** Playful micro-bounce spring for active tab icons, heart likes, and badges (60fps.design). */
+    fun <T> iosBouncySpring(): SpringSpec<T> = spring(
+        dampingRatio = 0.56f,
+        stiffness = 420f,
+    )
+
+    /** Crisp iOS segmented-control thumb slide spring. */
+    fun <T> iosSegmentedSpring(): SpringSpec<T> = spring(
+        dampingRatio = 0.78f,
+        stiffness = 440f,
+    )
+
+    /** Smooth iOS sheet / modal settle spring with zero overshoot jitter. */
+    fun <T> iosSheetSpring(): SpringSpec<T> = spring(
+        dampingRatio = 0.86f,
+        stiffness = 320f,
     )
 
     /** Floating navigation bar liquid-glass selection puck spring. */
@@ -78,6 +102,10 @@ object Motion {
         dampingRatio = Spring.DampingRatioLowBouncy,
         stiffness = Spring.StiffnessLow,
     )
+
+    /** Bounded per-item stagger delay in ms so long lists stay crisp and snappy. */
+    fun staggerDelayMs(index: Int, stepMs: Int = 36, maxSteps: Int = 8): Int =
+        (index.coerceIn(0, maxSteps)) * stepMs
 
     /** Outgoing screen parallax offset during a horizontal push (-1/3 of viewport width). */
     fun parallaxOffset(fullWidthPx: Int): Int = -(fullWidthPx / 3f).roundToInt()

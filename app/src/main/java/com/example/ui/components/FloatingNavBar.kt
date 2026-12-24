@@ -55,6 +55,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -64,6 +65,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.utils.Motion
+import com.example.ui.utils.springPop
 import kotlin.math.roundToInt
 
 /**
@@ -428,17 +430,41 @@ fun FloatingTabBar(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    Icon(
-                        imageVector = if (isVisuallyHighlighted) item.selectedIcon else item.unselectedIcon,
-                        contentDescription = item.label,
-                        tint = itemColor,
-                        modifier = Modifier
-                            .size(22.dp)
-                            .graphicsLayer {
-                                scaleX = iconScale
-                                scaleY = iconScale
-                            },
-                    )
+                    val iconRes = if (isVisuallyHighlighted) {
+                        item.selectedIconRes ?: item.unselectedIconRes
+                    } else {
+                        item.unselectedIconRes ?: item.selectedIconRes
+                    }
+                    val iconModifier = Modifier
+                        .size(22.dp)
+                        .graphicsLayer {
+                            scaleX = iconScale
+                            scaleY = iconScale
+                        }
+                        .springPop(active = isSelected && !isDraggingPuck, peakScale = 1.16f)
+
+                    if (iconRes != null) {
+                        Icon(
+                            painter = painterResource(iconRes),
+                            contentDescription = item.label,
+                            tint = itemColor,
+                            modifier = iconModifier,
+                        )
+                    } else {
+                        val fallbackVector = if (isVisuallyHighlighted) {
+                            item.selectedIcon ?: item.unselectedIcon
+                        } else {
+                            item.unselectedIcon ?: item.selectedIcon
+                        }
+                        if (fallbackVector != null) {
+                            Icon(
+                                imageVector = fallbackVector,
+                                contentDescription = item.label,
+                                tint = itemColor,
+                                modifier = iconModifier,
+                            )
+                        }
+                    }
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = item.label,

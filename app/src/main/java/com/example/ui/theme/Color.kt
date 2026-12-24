@@ -2,14 +2,24 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-val BeigeBackground = Color(0xFFEBEBE6)
-val DarkBackground = Color(0xFF121212)
+// iOS-inspired grouped system surfaces (light & dark)
+val BeigeBackground = Color(0xFFF2F2F7)
+val DarkBackground = Color(0xFF0A0A0D)
 
-val TextBlack = Color(0xFF1C1C1C)
-val TextWhite = Color(0xFFF3F3F3)
+val SurfaceCardLight = Color(0xFFFFFFFF)
+val SurfaceCardDark = Color(0xFF1C1C1E)
+val SurfaceElevatedLight = Color(0xFFE5E5EA)
+val SurfaceElevatedDark = Color(0xFF2C2C2E)
 
-val AccentBlack = Color(0xFF111111)
-val AccentWhite = Color(0xFFEAEAEA)
+val TextBlack = Color(0xFF111113)
+val TextWhite = Color(0xFFF5F5F7)
 
-val OutlineLight = Color(0xFFD6D6D6)
-val OutlineDark = Color(0xFF333333)
+val AccentBlack = Color(0xFF111113)
+val AccentWhite = Color(0xFFF2F2F7)
+
+// Apple Music-inspired crisp coral-rose accent for default non-dynamic scheme
+val GeetIosRose = Color(0xFFFA2D48)
+val GeetIosRoseDark = Color(0xFFFF375F)
+
+val OutlineLight = Color(0xFFD1D1D6)
+val OutlineDark = Color(0xFF38383A)

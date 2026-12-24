@@ -319,52 +319,40 @@ fun DownloadedScreen(
                         }
 
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(
+                            com.example.ui.components.IosCircularIconButton(
+                                iconRes = com.example.ui.components.SolarIcons.AddCircle,
+                                contentDescription = "Import audio",
                                 onClick = { launcher.launch(arrayOf("audio/*")) },
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("library_import_button")
-                            ) {
-                                Icon(Icons.Default.Add, contentDescription = "Import audio", tint = primaryTextColor)
-                            }
-                            IconButton(
+                                modifier = Modifier.testTag("library_import_button"),
+                            )
+                            com.example.ui.components.IosCircularIconButton(
+                                iconRes = com.example.ui.components.SolarIcons.Search,
+                                contentDescription = "Search library",
                                 onClick = { isSearchActive = true },
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("library_search_button")
-                            ) {
-                                Icon(Icons.Default.Search, contentDescription = "Search library", tint = primaryTextColor)
-                            }
-                            IconButton(
+                                modifier = Modifier.testTag("library_search_button"),
+                            )
+                            com.example.ui.components.IosCircularIconButton(
+                                iconRes = com.example.ui.components.SolarIcons.SettingsLinear,
+                                contentDescription = "Settings",
                                 onClick = onNavigateToSettings,
-                                modifier = Modifier.size(48.dp)
-                            ) {
-                                Icon(Icons.Default.Settings, contentDescription = "Settings", tint = primaryTextColor)
-                            }
+                            )
                         }
                     }
                 }
             }
 
-            // Section Filter Chips: All Tracks / Albums / Artists / Genres
+            // iOS Spring-sliding Segmented Control: Tracks / Albums / Artists / Genres
             if (selectedGroupName == null) {
                 item(key = "library_section_chips") {
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        items(LibraryTab.entries, key = { it.name }) { tab ->
-                            FilterChip(
-                                selected = selectedTab == tab,
-                                onClick = {
-                                    selectedTab = tab
-                                    selectedGroupName = null
-                                },
-                                label = { Text(tab.label, fontWeight = FontWeight.Medium) },
-                                modifier = Modifier.testTag("library_tab_${tab.name.lowercase()}")
-                            )
-                        }
-                    }
+                    com.example.ui.components.IosSegmentedControl(
+                        items = LibraryTab.entries.map { it.label },
+                        selectedIndex = LibraryTab.entries.indexOf(selectedTab),
+                        onItemSelected = { idx ->
+                            selectedTab = LibraryTab.entries[idx]
+                            selectedGroupName = null
+                        },
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
                 }
             }
 
@@ -385,9 +373,9 @@ fun DownloadedScreen(
                             },
                             modifier = Modifier
                                 .weight(1f)
-                                .height(48.dp)
+                                .height(46.dp)
                                 .testTag("library_play_all_button"),
-                            shape = RoundedCornerShape(14.dp)
+                            shape = CircleShape
                         ) {
                             Icon(
                                 painter = painterResource(Hicon.Play),
@@ -406,9 +394,9 @@ fun DownloadedScreen(
                             },
                             modifier = Modifier
                                 .weight(1f)
-                                .height(48.dp)
+                                .height(46.dp)
                                 .testTag("library_shuffle_button"),
-                            shape = RoundedCornerShape(14.dp)
+                            shape = CircleShape
                         ) {
                             Icon(
                                 painter = painterResource(Hicon.Shuffle),

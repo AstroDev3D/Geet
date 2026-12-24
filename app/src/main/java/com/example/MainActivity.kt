@@ -345,34 +345,34 @@ class MainActivity : ComponentActivity() {
                         val navItems = remember {
                             listOf(
                                 NavItemData(
-                                    selectedIcon = Icons.Filled.Home,
-                                    unselectedIcon = Icons.Outlined.Home,
                                     label = "Home",
                                     route = "home",
+                                    selectedIconRes = com.example.ui.components.SolarIcons.HomeBold,
+                                    unselectedIconRes = com.example.ui.components.SolarIcons.HomeLinear,
                                 ),
                                 NavItemData(
-                                    selectedIcon = Icons.Filled.LibraryMusic,
-                                    unselectedIcon = Icons.Outlined.LibraryMusic,
                                     label = "Library",
                                     route = "downloaded",
+                                    selectedIconRes = com.example.ui.components.SolarIcons.LibraryBold,
+                                    unselectedIconRes = com.example.ui.components.SolarIcons.LibraryLinear,
                                 ),
                                 NavItemData(
-                                    selectedIcon = Icons.AutoMirrored.Filled.QueueMusic,
-                                    unselectedIcon = Icons.AutoMirrored.Outlined.QueueMusic,
                                     label = "Playlists",
                                     route = "playlists",
+                                    selectedIconRes = com.example.ui.components.SolarIcons.PlaylistBold,
+                                    unselectedIconRes = com.example.ui.components.SolarIcons.PlaylistLinear,
                                 ),
                                 NavItemData(
-                                    selectedIcon = Icons.Filled.Favorite,
-                                    unselectedIcon = Icons.Outlined.FavoriteBorder,
                                     label = "Liked",
                                     route = "liked",
+                                    selectedIconRes = com.example.ui.components.SolarIcons.HeartBold,
+                                    unselectedIconRes = com.example.ui.components.SolarIcons.HeartLinear,
                                 ),
                                 NavItemData(
-                                    selectedIcon = Icons.Filled.History,
-                                    unselectedIcon = Icons.Outlined.History,
                                     label = "Recent",
                                     route = "recent",
+                                    selectedIconRes = com.example.ui.components.SolarIcons.HistoryBold,
+                                    unselectedIconRes = com.example.ui.components.SolarIcons.HistoryLinear,
                                 ),
                             )
                         }

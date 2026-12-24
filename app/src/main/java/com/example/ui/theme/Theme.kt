@@ -17,29 +17,45 @@ import com.example.data.settings.AppFontFamily
 import com.example.ui.settings.resolveComposeFontFamily
 
 val DarkColorScheme = darkColorScheme(
-    primary = AccentWhite,
+    primary = GeetIosRoseDark,
     secondary = AccentWhite,
     tertiary = OutlineDark,
     background = DarkBackground,
     surface = DarkBackground,
-    onPrimary = TextBlack,
+    surfaceContainerLowest = Color(0xFF000000),
+    surfaceContainerLow = SurfaceCardDark,
+    surfaceContainer = SurfaceCardDark,
+    surfaceContainerHigh = SurfaceElevatedDark,
+    surfaceContainerHighest = Color(0xFF3A3A3C),
+    outline = OutlineDark,
+    outlineVariant = Color(0xFF2C2C2E),
+    onPrimary = Color.White,
     onSecondary = TextBlack,
     onTertiary = TextWhite,
     onBackground = TextWhite,
     onSurface = TextWhite,
+    onSurfaceVariant = Color(0xFF9E9EA7),
 )
 
 val LightColorScheme = lightColorScheme(
-    primary = AccentBlack,
+    primary = GeetIosRose,
     secondary = AccentBlack,
     tertiary = OutlineLight,
     background = BeigeBackground,
     surface = BeigeBackground,
-    onPrimary = TextWhite,
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = SurfaceCardLight,
+    surfaceContainer = SurfaceCardLight,
+    surfaceContainerHigh = SurfaceElevatedLight,
+    surfaceContainerHighest = Color(0xFFDCDCE2),
+    outline = OutlineLight,
+    outlineVariant = Color(0xFFE5E5EA),
+    onPrimary = Color.White,
     onSecondary = TextWhite,
     onTertiary = TextBlack,
     onBackground = TextBlack,
     onSurface = TextBlack,
+    onSurfaceVariant = Color(0xFF63636B),
 )
 
 private fun expressiveLightColorScheme(): ColorScheme {

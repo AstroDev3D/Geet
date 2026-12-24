@@ -1,8 +1,11 @@
 package com.example.ui.components
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,19 +16,19 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -34,6 +37,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.Track
 import com.example.ui.TrackCover
+import com.example.ui.utils.Motion
+import com.example.ui.utils.pressScale
+import com.example.ui.utils.springPop
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -44,9 +50,11 @@ fun TrackItem(
     onLikeToggle: () -> Unit,
     onShowOptions: () -> Unit,
     isCurrentTrack: Boolean = isPlaying,
-    showLikeButton: Boolean = true
+    showLikeButton: Boolean = true,
+    showDivider: Boolean = true,
 ) {
-    val activeHighlight = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val activeHighlight = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.14f else 0.09f)
     val primaryTextColor = MaterialTheme.colorScheme.onSurface
     val secondaryTextColor = MaterialTheme.colorScheme.onSurfaceVariant
     val accentColor = MaterialTheme.colorScheme.primary
@@ -58,108 +66,143 @@ fun TrackItem(
     val durSecs = (track.durationMs / 1000L).coerceAtLeast(0L)
     val durStr = String.format("%d:%02d", durSecs / 60, durSecs % 60)
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 2.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(if (isCurrentTrack) activeHighlight else Color.Transparent)
-            .testTag("track_item_${track.id}")
-            .combinedClickable(
-                onClick = onClick,
-                onLongClick = onShowOptions
-            )
-            .padding(horizontal = 12.dp, vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box {
-            TrackCover(
-                coverUrl = track.coverUrl,
-                contentDescription = "${track.title} cover",
-                modifier = Modifier
-                    .size(50.dp)
-                    .clip(RoundedCornerShape(10.dp))
-            )
-            if (isCurrentTrack) {
-                Box(
+    val interactionSource = remember { MutableInteractionSource() }
+    val heartTint by animateColorAsState(
+        targetValue = if (track.isFavorite) Color(0xFFFF375F) else secondaryTextColor.copy(alpha = 0.72f),
+        animationSpec = Motion.appear(),
+        label = "trackHeartTint",
+    )
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 2.dp)
+                .pressScale(interactionSource = interactionSource, pressedScale = 0.985f)
+                .clip(RoundedCornerShape(14.dp))
+                .background(if (isCurrentTrack) activeHighlight else Color.Transparent)
+                .testTag("track_item_${track.id}")
+                .combinedClickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = onClick,
+                    onLongClick = onShowOptions,
+                )
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box {
+                TrackCover(
+                    coverUrl = track.coverUrl,
+                    contentDescription = "${track.title} cover",
                     modifier = Modifier
                         .size(50.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(Color.Black.copy(alpha = 0.50f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        painter = painterResource(if (isPlaying) Hicon.Pause else Hicon.Play),
-                        contentDescription = if (isPlaying) "Playing" else "Paused",
-                        tint = Color.White,
-                        modifier = Modifier.size(22.dp)
+                        .border(
+                            width = 0.5.dp,
+                            color = Color.White.copy(alpha = if (isDark) 0.14f else 0.5f),
+                            shape = RoundedCornerShape(10.dp),
+                        ),
+                )
+                if (isCurrentTrack) {
+                    Box(
+                        modifier = Modifier
+                            .size(50.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color.Black.copy(alpha = 0.52f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        SoundWaveEqualizer(
+                            isPlaying = isPlaying,
+                            color = Color.White,
+                            barCount = 3,
+                            height = 16.dp,
+                            barWidth = 3.dp,
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.width(13.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = track.title,
+                    color = if (isCurrentTrack) accentColor else primaryTextColor,
+                    fontSize = 15.5.sp,
+                    fontWeight = if (isCurrentTrack) FontWeight.SemiBold else FontWeight.Medium,
+                    letterSpacing = (-0.15).sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(modifier = Modifier.height(3.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (isLossless) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(accentColor.copy(alpha = if (isDark) 0.18f else 0.10f))
+                                .padding(horizontal = 5.dp, vertical = 1.dp),
+                        ) {
+                            Text(
+                                text = "LOSSLESS",
+                                fontSize = 8.5.sp,
+                                color = accentColor,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.3.sp,
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                    }
+                    Text(
+                        text = if (track.durationMs > 0L) "${track.artist} · $durStr" else track.artist,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = 13.sp,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = secondaryTextColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
-        }
 
-        Spacer(modifier = Modifier.width(14.dp))
-
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = track.title,
-                color = if (isCurrentTrack) accentColor else primaryTextColor,
-                fontSize = 15.5.sp,
-                fontWeight = if (isCurrentTrack) FontWeight.SemiBold else FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(modifier = Modifier.height(3.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (isLossless) {
-                    Box(
+            if (showLikeButton) {
+                IconButton(
+                    onClick = onLikeToggle,
+                    modifier = Modifier.size(44.dp),
+                ) {
+                    Icon(
+                        painter = painterResource(
+                            if (track.isFavorite) SolarIcons.HeartBold else SolarIcons.HeartLinear
+                        ),
+                        contentDescription = if (track.isFavorite) "Remove from liked" else "Like track",
+                        tint = heartTint,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                            .padding(horizontal = 5.dp, vertical = 1.dp)
-                    ) {
-                        Text(
-                            text = "LOSSLESS",
-                            fontSize = 9.sp,
-                            color = accentColor,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(6.dp))
+                            .size(20.dp)
+                            .springPop(active = track.isFavorite),
+                    )
                 }
-                Text(
-                    text = if (track.durationMs > 0L) "${track.artist} • $durStr" else track.artist,
-                    color = secondaryTextColor,
-                    fontSize = 13.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
             }
-        }
 
-        if (showLikeButton) {
             IconButton(
-                onClick = onLikeToggle,
-                modifier = Modifier.size(48.dp)
+                onClick = onShowOptions,
+                modifier = Modifier.size(44.dp),
             ) {
                 Icon(
-                    imageVector = if (track.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                    contentDescription = if (track.isFavorite) "Remove from liked" else "Like track",
-                    tint = if (track.isFavorite) accentColor else secondaryTextColor,
-                    modifier = Modifier.size(21.dp)
+                    painter = painterResource(SolarIcons.MoreDots),
+                    contentDescription = "Track options",
+                    tint = secondaryTextColor.copy(alpha = 0.8f),
+                    modifier = Modifier.size(20.dp),
                 )
             }
         }
 
-        IconButton(
-            onClick = onShowOptions,
-            modifier = Modifier.size(48.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Default.MoreVert,
-                contentDescription = "Track options",
-                tint = secondaryTextColor,
-                modifier = Modifier.size(21.dp)
+        if (showDivider) {
+            HorizontalDivider(
+                modifier = Modifier.padding(start = 85.dp, end = 20.dp),
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.55f else 0.75f),
             )
         }
     }

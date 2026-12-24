@@ -1,10 +1,13 @@
 package com.example.ui.utils
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -13,9 +16,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.delay
 
 /**
- * BeatWave tactile press-scale modifier driven by an existing [InteractionSource].
+ * Tactile press-scale modifier driven by an existing [InteractionSource].
  * Applies scale exclusively in the draw phase via [graphicsLayer] to avoid relayouts.
  */
 fun Modifier.pressScale(
@@ -65,4 +69,56 @@ fun Modifier.liquidPressFeedback(
                 }
             }
         }
+}
+
+/**
+ * 60fps.design-inspired staggered fade + gentle upward settle entrance.
+ * Uses GPU-only [graphicsLayer] transforms so list scrolling stays locked at 60/120fps.
+ */
+fun Modifier.staggeredAppear(
+    index: Int,
+    offsetYDp: Float = 18f,
+    stepDelayMs: Int = 38,
+): Modifier = composed {
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        val waitMs = Motion.staggerDelayMs(index, stepMs = stepDelayMs)
+        if (waitMs > 0) delay(waitMs.toLong())
+        progress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(
+                durationMillis = Motion.RevealDurationMs,
+                easing = Motion.RevealEasing,
+            ),
+        )
+    }
+    this.graphicsLayer {
+        val p = progress.value
+        alpha = p
+        translationY = (1f - p) * offsetYDp * density
+    }
+}
+
+/**
+ * Playful iOS-style pop bounce triggered whenever [activeKey] transitions to true
+ * (e.g. liking a song or toggling shuffle/repeat).
+ */
+fun Modifier.springPop(
+    active: Boolean,
+    peakScale: Float = 1.24f,
+): Modifier = composed {
+    val scale = remember { Animatable(1f) }
+    LaunchedEffect(active) {
+        if (active) {
+            scale.snapTo(0.86f)
+            scale.animateTo(peakScale, animationSpec = tween(durationMillis = 90))
+            scale.animateTo(1f, animationSpec = Motion.iosBouncySpring())
+        } else {
+            scale.animateTo(1f, animationSpec = Motion.pressSpring())
+        }
+    }
+    this.graphicsLayer {
+        scaleX = scale.value
+        scaleY = scale.value
+    }
 }

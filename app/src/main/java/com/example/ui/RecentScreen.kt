@@ -145,9 +145,11 @@ fun RecentScreen(
                 },
                 actions = {
                     if (!isSearchActive) {
-                        IconButton(onClick = { isSearchActive = true }) {
-                            Icon(Icons.Default.Search, contentDescription = "Search recent tracks")
-                        }
+                        com.example.ui.components.IosCircularIconButton(
+                            iconRes = com.example.ui.components.SolarIcons.Search,
+                            contentDescription = "Search recent tracks",
+                            onClick = { isSearchActive = true },
+                        )
                         SortButton(
                             currentSortMode = sortMode,
                             onSortModeChange = {
@@ -176,12 +178,12 @@ fun RecentScreen(
                 ) {
                     Surface(
                         shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                        modifier = Modifier.size(68.dp)
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                        modifier = Modifier.size(72.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
-                                imageVector = Icons.Default.History,
+                                painter = painterResource(com.example.ui.components.SolarIcons.HistoryLinear),
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(32.dp)
@@ -229,8 +231,8 @@ fun RecentScreen(
                             },
                             modifier = Modifier
                                 .weight(1f)
-                                .height(48.dp),
-                            shape = RoundedCornerShape(14.dp)
+                                .height(46.dp),
+                            shape = CircleShape
                         ) {
                             Icon(painterResource(Hicon.Play), contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
@@ -244,8 +246,8 @@ fun RecentScreen(
                             },
                             modifier = Modifier
                                 .weight(1f)
-                                .height(48.dp),
-                            shape = RoundedCornerShape(14.dp)
+                                .height(46.dp),
+                            shape = CircleShape
                         ) {
                             Icon(painterResource(Hicon.Shuffle), contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))

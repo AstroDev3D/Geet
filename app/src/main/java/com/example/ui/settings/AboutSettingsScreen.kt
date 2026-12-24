@@ -98,6 +98,21 @@ fun ExpandedAboutSettingsScreen(
                         license = "Apache License 2.0",
                         detail = "Asynchronous album artwork decoding and memory/disk caching.",
                     )
+                    LicenseBlock(
+                        name = "Solar Icons (via icons-d2 / icons.d2studio.dev)",
+                        license = "Creative Commons Attribution 4.0 (CC BY 4.0)",
+                        detail = "Original icon artwork by 480 Design, used for GEET's Linear/Bold navigation, chrome, and playback vector icons.",
+                    )
+                    LicenseBlock(
+                        name = "OpenUI (thesysdev/openui)",
+                        license = "MIT License (Architecture Inspiration)",
+                        detail = "OpenUI Lang compact schema and Compose component-renderer pattern powering GEET's Home Bento snapshot.",
+                    )
+                    LicenseBlock(
+                        name = "60fps.design Motion Language Reference",
+                        license = "Design Inspiration",
+                        detail = "iOS spring physics, staggered reveal cadence, sound-wave indicators, and tactile press feedback inspired by curated iOS apps.",
+                    )
                 }
             },
             confirmButton = {
