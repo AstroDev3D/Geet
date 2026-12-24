@@ -64,25 +64,34 @@
 
 ## Key Project Structure
 
+See [`docs/REPOSITORY_STRUCTURE.md`](docs/REPOSITORY_STRUCTURE.md) for full organization rules governing all future work.
+
 ```text
-app/src/main/
-├── java/com/example/
-│   ├── MainActivity.kt                      # Root edge-to-edge shell, Liquid Glass bar, NavHost
-│   ├── data/                                # Room DB, DAOs, repositories, settings DataStore
-│   ├── service/PlaybackService.kt           # Media3 background playback service
-│   └── ui/
-│       ├── HomeScreen.kt                    # iOS large-title home, hero card, OpenUI Bento, carousels
-│       ├── DownloadedScreen.kt              # Library with IosSegmentedControl & Solar actions
-│       ├── PlaylistsScreen.kt               # Playlists & playlist detail flows
-│       ├── LikedScreen.kt / RecentScreen.kt # Capsule action rows & Solar empty states
-│       ├── OnboardingScreen.kt              # iOS sheet-style welcome screen
-│       ├── SettingsScreen.kt & settings/    # Material 3 / iOS inset grouped settings + dynamic About
-│       ├── player/                          # FloatingMiniPlayer, PlayerV2, container morph layers
-│       ├── openui/                          # OpenUIEngine.kt & OpenUIComponents.kt
-│       ├── theme/                           # Color.kt, Theme.kt, Type.kt, ColorPalettes.kt
-│       ├── utils/                           # Motion.kt & MotionModifiers.kt (60fps springs)
-│       └── components/                      # FloatingNavBar, Hicon/SolarIcons, IosComponents, TrackItem
-└── res/drawable/solar_*.xml                 # 50 Solar vector icons (Linear & Bold)
+Geet/
+├── .github/workflows/                       # CI workflows (pylint excludes scripts/legacy/)
+├── app/                                     # Primary Android application module
+│   └── src/main/
+│       ├── java/com/example/
+│       │   ├── MainActivity.kt              # Root edge-to-edge shell, Liquid Glass bar, NavHost
+│       │   ├── data/                        # Room DB, DAOs, repositories, settings DataStore
+│       │   ├── service/PlaybackService.kt   # Media3 background playback service
+│       │   └── ui/
+│       │       ├── HomeScreen.kt            # iOS large-title home, hero card, OpenUI Bento, carousels
+│       │       ├── DownloadedScreen.kt      # Library with IosSegmentedControl & Solar actions
+│       │       ├── PlaylistsScreen.kt       # Playlists & playlist detail flows
+│       │       ├── LikedScreen.kt / RecentScreen.kt # Capsule action rows & Solar empty states
+│       │       ├── OnboardingScreen.kt      # iOS sheet-style welcome screen
+│       │       ├── SettingsScreen.kt & settings/ # Material 3 / iOS inset grouped settings + dynamic About
+│       │       ├── player/                  # FloatingMiniPlayer, PlayerV2, container morph layers
+│       │       ├── openui/                  # OpenUIEngine.kt & OpenUIComponents.kt
+│       │       ├── theme/                   # Color.kt, Theme.kt, Type.kt, ColorPalettes.kt
+│       │       ├── utils/                   # Motion.kt & MotionModifiers.kt (60fps springs)
+│       │       └── components/              # FloatingNavBar, Hicon/SolarIcons, IosComponents, TrackItem
+│       └── res/drawable/solar_*.xml         # 50 Solar vector icons (Linear & Bold)
+├── archive/                                 # Non-production historical assets & scratch files
+├── docs/                                    # Repository documentation & structure guidelines
+├── gradle/                                  # Gradle wrapper & libs.versions.toml
+└── scripts/legacy/                          # Archived one-off patch/fix/update scripts
 ```
 
 ---

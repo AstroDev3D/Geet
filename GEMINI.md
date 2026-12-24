@@ -562,3 +562,26 @@ DO NOT RESET OR MODIFY EXISTING USER DATA.
 
 BUILD AND VERIFY THE ACTUAL APPLICATION BEFORE REPORTING
 COMPLETION.
+
+========================================================
+PART 146 — PERMANENT REPOSITORY ORGANIZATION RULE
+========================================================
+
+FROM THIS UPDATE ONWARD, keep the repository root clean and
+structured for all future work:
+
+- Keep the root directory strictly limited to standard Gradle/project
+  configuration files (`build.gradle.kts`, `settings.gradle.kts`,
+  `gradle.properties`, `gradlew`, `gradlew.bat`, `.gitignore`,
+  `.env.example`, `metadata.json`) and top-level docs (`README.md`,
+  `GEMINI.md`).
+- Place all active Android source code, tests, and resources strictly
+  under `app/src/`. Never nest duplicate projects (e.g., `app/applet/`)
+  inside `app/`.
+- Place any new utility/automation scripts under `scripts/` (never in
+  the root). Historical one-off scripts belong in `scripts/legacy/`.
+- Place additional documentation under `docs/` (see
+  `docs/REPOSITORY_STRUCTURE.md`).
+- Place historical non-production references under `archive/`.
+- Never commit compiled artifacts (`*.class`, `*.apk`, `*.aab`),
+  temporary logs, or scratch dumps.

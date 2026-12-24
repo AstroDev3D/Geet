@@ -18,6 +18,11 @@ jobs:
       run: |
         python -m pip install --upgrade pip
         pip install pylint
-    - name: Analysing the code with pylint
+    - name: Analysing active Python scripts with pylint
       run: |
-        pylint $(git ls-files '*.py')
+        FILES=$(git ls-files '*.py' ':!scripts/legacy/*')
+        if [ -z "$FILES" ]; then
+          echo "No active Python files outside scripts/legacy/."
+          exit 0
+        fi
+        pylint $FILES

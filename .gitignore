@@ -16,3 +16,24 @@
 local.properties
 .env
 debug.keystore
+
+# Compiled artifacts & bytecode
+*.class
+*.apk
+*.aab
+*.dex
+
+# Python cache & virtual environments
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Temporary logs, dumps, and local scratch files
+*.log
+*.tmp
+*.bak
+*.swp
+/scratch/
+/tmp/
