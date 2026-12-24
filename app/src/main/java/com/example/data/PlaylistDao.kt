@@ -32,8 +32,11 @@ interface PlaylistDao {
     @Query("DELETE FROM playlist_tracks WHERE playlistId = :playlistId AND trackId = :trackId")
     suspend fun removeTrackFromPlaylist(playlistId: Int, trackId: Int)
 
-    @Query("SELECT t.* FROM tracks t INNER JOIN playlist_tracks pt ON t.id = pt.trackId WHERE pt.playlistId = :playlistId ORDER BY t.downloadedAt DESC")
+    @Query("SELECT t.* FROM tracks t INNER JOIN playlist_tracks pt ON t.id = pt.trackId WHERE pt.playlistId = :playlistId ORDER BY pt.sortOrder ASC")
     fun getTracksForPlaylist(playlistId: Int): Flow<List<Track>>
+
+    @Query("UPDATE playlist_tracks SET sortOrder = :sortOrder WHERE playlistId = :playlistId AND trackId = :trackId")
+    suspend fun updateTrackSortOrder(playlistId: Int, trackId: Int, sortOrder: Long)
 
     @Query("SELECT playlistId FROM playlist_tracks WHERE trackId = :trackId")
     suspend fun getPlaylistIdsForTrack(trackId: Int): List<Int>

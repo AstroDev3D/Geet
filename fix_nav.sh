@@ -1,0 +1,1 @@
+sed -i 's/NavItem(Icons.Default.QueueMusic, "Playlists", "playlists")/NavItem(Icons.Default.QueueMusic, "Playlists", "playlists")\n                                        NavItem(Icons.Default.Favorite, "Liked", "liked")\n                                        NavItem(Icons.Default.History, "Recent", "recent")/g' app/src/main/java/com/example/MainActivity.kt

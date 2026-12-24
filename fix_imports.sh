@@ -1,0 +1,1 @@
+sed -i '/import androidx.compose.material.icons.filled.Home/a \import androidx.compose.material.icons.filled.Favorite\nimport androidx.compose.material.icons.filled.History' app/src/main/java/com/example/MainActivity.kt

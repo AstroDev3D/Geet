@@ -18,7 +18,7 @@ interface TrackDao {
     @Query("SELECT * FROM tracks WHERE isPodcast = 0 ORDER BY downloadedAt DESC")
     fun getAllMusic(): Flow<List<Track>>
 
-    @Query("SELECT * FROM tracks WHERE title LIKE '%' || :query || '%' OR artist LIKE '%' || :query || '%'")
+    @Query("SELECT * FROM tracks WHERE title LIKE '%' || :query || '%' OR artist LIKE '%' || :query || '%' OR album LIKE '%' || :query || '%'")
     fun searchTracks(query: String): Flow<List<Track>>
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
@@ -33,6 +33,9 @@ interface TrackDao {
     @Query("UPDATE tracks SET isFavorite = :isFavorite WHERE id = :id")
     suspend fun updateFavorite(id: Int, isFavorite: Boolean)
 
+    @Query("UPDATE tracks SET isPinned = :isPinned WHERE id = :id")
+    suspend fun updatePinned(id: Int, isPinned: Boolean)
+
     @Query("UPDATE tracks SET lyrics = :lyrics WHERE id = :id")
     suspend fun updateLyrics(id: Int, lyrics: String)
 
@@ -44,4 +47,24 @@ interface TrackDao {
 
     @Query("DELETE FROM tracks WHERE id = :id")
     suspend fun deleteTrackById(id: Int)
+    @Query("UPDATE tracks SET lastPlaybackPositionMs = :position WHERE id = :id")
+    suspend fun updatePlaybackPosition(id: Int, position: Long)
+
+    @Query("SELECT * FROM tracks WHERE isFavorite = 1 ORDER BY downloadedAt DESC")
+    fun getFavoriteTracks(): Flow<List<Track>>
+
+    @Query("SELECT * FROM tracks WHERE playCount > 0 ORDER BY lastPlayedAt DESC")
+    fun getRecentTracksByDate(): Flow<List<Track>>
+
+    @Query("SELECT * FROM tracks WHERE playCount > 0 ORDER BY title ASC")
+    fun getRecentTracksByNameAsc(): Flow<List<Track>>
+
+    @Query("SELECT * FROM tracks WHERE playCount > 0 ORDER BY title DESC")
+    fun getRecentTracksByNameDesc(): Flow<List<Track>>
+
+    @Query("UPDATE tracks SET lastPlayedAt = :timestamp, playCount = playCount + 1 WHERE id = :id")
+    suspend fun updateLastPlayed(id: Int, timestamp: Long)
+
+    @Query("SELECT * FROM tracks WHERE isPinned = 1 ORDER BY title ASC")
+    fun getPinnedTracks(): Flow<List<Track>>
 }

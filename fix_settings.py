@@ -1,27 +1,51 @@
 import re
 
-path = "app/src/main/java/com/example/ui/SettingsScreen.kt"
-with open(path, "r") as f:
-    content = f.read()
+with open("app/src/main/java/com/example/ui/SettingsScreen.kt", "r") as f:
+    text = f.read()
 
-theme_row = """        SettingsRow("Theme", "System default", Icons.Default.BrightnessMedium, onClick = { /* TODO */ })"""
+# Remove System section from Hub
+system_section = """                item {
+                    SettingsSection(title = "System") {
+                        SettingsCard {
+                            SettingsHubRow(icon = Icons.Rounded.Notifications, title = "Notifications", value = "Playback notification", onClick = { currentSubScreen = "Notifications" })
+                            SettingsDivider()
+                            SettingsHubRow(icon = Icons.Rounded.Build, title = "Advanced", value = "Diagnostics, repair", onClick = { currentSubScreen = "Advanced" })
+                        }
+                    }
+                }"""
+text = text.replace(system_section, "")
 
-new_theme_row = """        Row(
-            modifier = Modifier.fillMaxWidth().clickable { onToggleTheme() }.padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(Icons.Default.BrightnessMedium, contentDescription = "Theme", modifier = Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(modifier = Modifier.width(16.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Dark theme", fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface)
-                Text("Use dark appearance", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Switch(
-                checked = isDarkTheme,
-                onCheckedChange = { onToggleTheme() }
-            )
-        }"""
-content = content.replace(theme_row, new_theme_row)
+# Modify Library section to just Storage & Cache
+library_section = """                item {
+                    SettingsSection(title = "Library") {
+                        SettingsCard {
+                            SettingsHubRow(icon = Icons.Rounded.LibraryMusic, title = "Local Library", value = "Scan, folders, sort", onClick = { currentSubScreen = "Local Library" })
+                            SettingsDivider()
+                            SettingsHubRow(icon = Icons.Rounded.SdStorage, title = "Storage & Cache", value = "Cache size, clear data", onClick = { currentSubScreen = "Storage & Cache" })
+                        }
+                    }
+                }"""
+new_library_section = """                item {
+                    SettingsSection(title = "Storage") {
+                        SettingsCard {
+                            SettingsHubRow(icon = Icons.Rounded.SdStorage, title = "Storage & Cache", value = "Cache size, clear data", onClick = { currentSubScreen = "Storage & Cache" })
+                        }
+                    }
+                }"""
+text = text.replace(library_section, new_library_section)
 
-with open(path, "w") as f:
-    f.write(content)
+# Remove unused screens
+unused_screens = [
+    '"Local Library" -> LocalLibrarySettingsScreen(onBack = { currentSubScreen = "Hub" })',
+    '"Notifications" -> NotificationsSettingsScreen(onBack = { currentSubScreen = "Hub" })',
+    '"Advanced" -> AdvancedSettingsScreen(onBack = { currentSubScreen = "Hub" })',
+    '"PlayerStyle" -> PlayerStyleScreen(themeViewModel, onBack = { currentSubScreen = "Player" })'
+]
+for screen in unused_screens:
+    text = text.replace(screen, "")
+
+text = text.replace('onNavigateToStyle = { currentSubScreen = "PlayerStyle" }', 'onNavigateToStyle = {}')
+
+with open("app/src/main/java/com/example/ui/SettingsScreen.kt", "w") as f:
+    f.write(text)
+

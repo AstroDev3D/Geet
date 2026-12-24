@@ -1,16 +1,37 @@
 import re
 
-filepath = 'app/src/main/java/com/example/ui/DownloadedScreen.kt'
-with open(filepath, 'r') as f:
-    content = f.read()
+with open("app/src/main/java/com/example/ui/DownloadedScreen.kt", "r") as f:
+    text = f.read()
 
-content = re.sub(r'AsyncImage\(\s*model = firstTrackCover,\s*contentDescription = "Collection Art",\s*modifier = (.*?),\s*contentScale = ContentScale\.Crop\s*\)',
-                 r'TrackCover(coverUrl = firstTrackCover, contentDescription = "Collection Art", modifier = \1)',
-                 content, flags=re.DOTALL)
+# Move sortedTracks up
+sorted_tracks_block = """    val sortedTracks = remember(filteredTracks, sortMode) {
+        filteredTracks.sortedByMode(sortMode)
+    }"""
+text = text.replace(sorted_tracks_block, "")
 
-content = re.sub(r'AsyncImage\(\s*model = track\.coverUrl,\s*contentDescription = null,\s*modifier = (.*?),\s*contentScale = ContentScale\.Crop\s*\)',
-                 r'TrackCover(coverUrl = track.coverUrl, contentDescription = null, modifier = \1)',
-                 content, flags=re.DOTALL)
+text = text.replace("    val firstTrackCover = filteredTracks.firstOrNull()?.coverUrl", f"""{sorted_tracks_block}
+    val firstTrackCover = sortedTracks.firstOrNull()?.coverUrl""")
 
-with open(filepath, 'w') as f:
-    f.write(content)
+# Replace filteredTracks with sortedTracks in the playback buttons
+text = text.replace("trackViewModel.setQueue(filteredTracks)", "trackViewModel.setQueue(sortedTracks)")
+text = text.replace("if (filteredTracks.isNotEmpty()) {\n                                    trackViewModel.playTrack(filteredTracks.random())", "if (sortedTracks.isNotEmpty()) {\n                                    trackViewModel.playTrack(sortedTracks.random())")
+text = text.replace("if (filteredTracks.isNotEmpty()) {\n                                    trackViewModel.setQueue(sortedTracks)\n                                    trackViewModel.playTrack(filteredTracks.first())", "if (sortedTracks.isNotEmpty()) {\n                                    trackViewModel.setQueue(sortedTracks)\n                                    trackViewModel.playTrack(sortedTracks.first())")
+
+# Remove 3 dot button
+three_dot = """                        Spacer(modifier = Modifier.width(16.dp))
+                        
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(controlBgColor)
+                                .clickable { },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Default.MoreVert, contentDescription = "More Options", tint = primaryTextColor)
+                        }"""
+text = text.replace(three_dot, "")
+
+with open("app/src/main/java/com/example/ui/DownloadedScreen.kt", "w") as f:
+    f.write(text)
+

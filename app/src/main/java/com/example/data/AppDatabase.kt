@@ -4,8 +4,9 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [Track::class, Playlist::class, PlaylistTrackCrossRef::class], version = 7, exportSchema = false)
+@Database(entities = [Track::class, Playlist::class, PlaylistTrackCrossRef::class], version = 12, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun trackDao(): TrackDao
     abstract fun playlistDao(): PlaylistDao
@@ -21,10 +22,32 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "luxtune_database"
                 )
-                .addMigrations(MIGRATION_1_2, MIGRATION_5_6, MIGRATION_6_7)
-                .build()
+                    .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
+                    .addMigrations(*ALL_MIGRATIONS)
+                    .addCallback(object : RoomDatabase.Callback() {
+                        override fun onCreate(db: SupportSQLiteDatabase) {
+                            super.onCreate(db)
+                            db.ensureDatabaseSchema()
+                            configurePragmas(db)
+                        }
+
+                        override fun onOpen(db: SupportSQLiteDatabase) {
+                            super.onOpen(db)
+                            db.ensureDatabaseSchema()
+                            configurePragmas(db)
+                        }
+                    })
+                    .fallbackToDestructiveMigrationOnDowngrade()
+                    .build()
                 INSTANCE = instance
                 instance
+            }
+        }
+
+        private fun configurePragmas(db: SupportSQLiteDatabase) {
+            runCatching {
+                db.query("PRAGMA busy_timeout = 30000").close()
+                db.query("PRAGMA synchronous = NORMAL").close()
             }
         }
     }

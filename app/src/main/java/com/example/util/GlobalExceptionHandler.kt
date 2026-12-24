@@ -14,14 +14,16 @@ class GlobalExceptionHandler(
 ) : Thread.UncaughtExceptionHandler {
 
     override fun uncaughtException(thread: Thread, throwable: Throwable) {
+        val stackTraceStr = Log.getStackTraceString(throwable)
         val message = "FATAL CRASH on thread ${thread.name}\n" +
                 "Diagnostics Context:\n" +
                 " - Current Track: ${AppDiagnostics.currentTrackName}\n" +
                 " - Import Stage: ${AppDiagnostics.currentImportStage}\n" +
                 " - Last URI: ${AppDiagnostics.currentImportUri}\n" +
-                " - Exception: ${throwable.javaClass.simpleName} - ${throwable.message}\n"
+                " - Exception: ${throwable.javaClass.simpleName} - ${throwable.message}\n" +
+                " - StackTrace:\n$stackTraceStr\n"
         
-        Log.e("GeetDiagnostics", message)
+        Log.e("GeetDiagnostics", message, throwable)
         AppDiagnostics.saveLog(context, message)
         
         defaultHandler?.uncaughtException(thread, throwable)

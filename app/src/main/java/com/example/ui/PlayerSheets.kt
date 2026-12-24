@@ -1,266 +1,128 @@
 package com.example.ui
 
-import androidx.compose.foundation.background
+import android.content.Context
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.material.icons.filled.Bluetooth
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Equalizer
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Speaker
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil.compose.AsyncImage
-import androidx.compose.ui.graphics.vector.rememberVectorPainter
-import androidx.compose.material.icons.filled.MusicNote
 import com.example.data.Track
-import kotlinx.coroutines.launch
-
-
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun QueueBottomSheet(onDismiss: () -> Unit, trackViewModel: TrackViewModel) {
-    val queue by trackViewModel.queue.collectAsStateWithLifecycle()
-    val currentTrack by trackViewModel.currentTrack.collectAsStateWithLifecycle()
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = Color(0xFF1E1E1E),
-        modifier = Modifier.fillMaxHeight(0.85f)
-    ) {
-Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Playing Next", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                TextButton(onClick = { trackViewModel.clearQueue() }) {
-                    Text("Clear", color = Color(0xFFB39DDB))
-                }
-            }
-            
-            LazyColumn(modifier = Modifier.fillMaxSize()) {
-
-                itemsIndexed(queue) { index, track ->
-                    val isCurrent = track.id == currentTrack?.id
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 8.dp)
-                            .clickable { trackViewModel.playTrack(track) },
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        TrackCover(
-                            coverUrl = track.coverUrl,
-                            contentDescription = null,
-                            modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp))
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(track.title, color = if (isCurrent) Color(0xFFB39DDB) else Color.White, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(track.artist, color = Color.Gray, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        if (index > 0) {
-                            IconButton(onClick = { trackViewModel.reorderQueue(index, index - 1) }) {
-                                Icon(Icons.Default.KeyboardArrowUp, contentDescription = "Move Up", tint = Color.Gray)
-                            }
-                        }
-                        if (index < queue.size - 1) {
-                            IconButton(onClick = { trackViewModel.reorderQueue(index, index + 1) }) {
-                                Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Move Down", tint = Color.Gray)
-                            }
-                        }
-                        IconButton(onClick = { trackViewModel.removeFromQueue(track) }) {
-                            Icon(Icons.Default.Close, contentDescription = "Remove", tint = Color.Gray)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun LyricsBottomSheet(onDismiss: () -> Unit, trackViewModel: TrackViewModel, currentTrack: Track?, progress: Float) {
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = Color(0xFF1E1E1E),
-        modifier = Modifier.fillMaxHeight(0.85f)
-    ) {
-        var showAddLyricsDialog by remember { mutableStateOf(false) }
-
-        Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
-            Text("Lyrics", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.padding(bottom = 16.dp))
-            val rawLyrics = currentTrack?.lyrics
-            if (rawLyrics.isNullOrBlank()) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("No lyrics available", color = Color.Gray, fontSize = 16.sp)
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Button(
-                            onClick = { showAddLyricsDialog = true },
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2A2A2A))
-                        ) {
-                            Text("Add Lyrics", color = Color.White)
-                        }
-                    }
-                }
-            } else {
-                val parsedLrc = parseLrc(rawLyrics)
-                if (parsedLrc.isNotEmpty()) {
-                    val totalSeconds = (currentTrack?.durationMs ?: 180000L) / 1000
-                    val currentSeconds = (progress * totalSeconds).toLong()
-                    val currentTimeMs = currentSeconds * 1000
-                    var currentLineIndex = parsedLrc.indexOfLast { it.startTimeMs <= currentTimeMs }
-                    if (currentLineIndex == -1) currentLineIndex = 0
-                    
-                    val listState = rememberLazyListState()
-                    LaunchedEffect(currentLineIndex) {
-                        listState.animateScrollToItem(maxOf(0, currentLineIndex - 2))
-                    }
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier.fillMaxSize(),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        item { Spacer(modifier = Modifier.height(100.dp)) }
-                        itemsIndexed(parsedLrc) { index, line ->
-                            val isCurrent = index == currentLineIndex
-                            Text(
-                                text = line.text,
-                                color = if (isCurrent) Color.White else Color.Gray.copy(alpha = 0.5f),
-                                fontSize = if (isCurrent) 22.sp else 16.sp,
-                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.padding(vertical = 8.dp)
-                            )
-                        }
-                        item { Spacer(modifier = Modifier.height(100.dp)) }
-                    }
-                } else {
-                    val scrollState = rememberScrollState()
-                    Text(
-                        text = rawLyrics,
-                        color = Color.Gray,
-                        fontSize = 16.sp,
-                        lineHeight = 24.sp,
-                        modifier = Modifier.fillMaxSize().verticalScroll(scrollState)
-                    )
-                }
-            }
-        }
-
-        if (showAddLyricsDialog) {
-            var lyricsInput by remember { mutableStateOf("") }
-            AlertDialog(
-                onDismissRequest = { showAddLyricsDialog = false },
-                containerColor = Color(0xFF2A2A2A),
-                title = { Text("Add Lyrics", color = Color.White) },
-                text = {
-                    OutlinedTextField(
-                        value = lyricsInput,
-                        onValueChange = { lyricsInput = it },
-                        modifier = Modifier.fillMaxWidth().height(200.dp),
-                        label = { Text("Paste .lrc or plain text", color = Color.Gray) },
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
-                            focusedBorderColor = Color(0xFFB39DDB)
-                        )
-                    )
-                },
-                confirmButton = {
-                    TextButton(onClick = { 
-                        currentTrack?.let { trackViewModel.updateTrackLyrics(it.id, lyricsInput) }
-                        showAddLyricsDialog = false 
-                    }) {
-                        Text("Save", color = Color(0xFFB39DDB))
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showAddLyricsDialog = false }) {
-                        Text("Cancel", color = Color.Gray)
-                    }
-                }
-            )
-        }
-        }
-}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SleepTimerDialog(onDismiss: () -> Unit, trackViewModel: TrackViewModel) {
     val sleepTimer by trackViewModel.sleepTimerMinutesLeft.collectAsStateWithLifecycle()
     var customMins by remember { mutableStateOf("") }
-    
+
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF2A2A2A),
-        title = { Text("Sleep Timer", color = Color.White) },
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        title = {
+            Text(
+                text = "Sleep Timer",
+                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.SemiBold
+            )
+        },
         text = {
             Column {
                 if (sleepTimer != null) {
-                    Text("Timer active: $sleepTimer minutes left", color = Color(0xFFB39DDB), fontWeight = FontWeight.Bold)
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Text(
+                        text = "Timer active: $sleepTimer minutes remaining",
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
                 }
                 val options = listOf(15, 30, 45, 60)
                 options.forEach { mins ->
                     TextButton(
-                        onClick = { trackViewModel.startSleepTimer(mins); onDismiss() },
+                        onClick = {
+                            trackViewModel.startSleepTimer(mins)
+                            onDismiss()
+                        },
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("$mins Minutes", color = Color.White)
+                        Text("$mins Minutes", color = MaterialTheme.colorScheme.onSurface)
                     }
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 OutlinedTextField(
                     value = customMins,
-                    onValueChange = { customMins = it },
-                    label = { Text("Custom (minutes)", color = Color.Gray) },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
-                        focusedBorderColor = Color(0xFFB39DDB)
-                    )
+                    onValueChange = { input -> customMins = input.filter { it.isDigit() } },
+                    label = { Text("Custom (minutes)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
         },
         confirmButton = {
-            TextButton(onClick = { 
+            TextButton(onClick = {
                 val mins = customMins.toIntOrNull()
-                if (mins != null) {
+                if (mins != null && mins > 0) {
                     trackViewModel.startSleepTimer(mins)
                     onDismiss()
                 }
             }) {
-                Text("Start", color = Color(0xFFB39DDB))
+                Text("Start")
             }
         },
         dismissButton = {
             if (sleepTimer != null) {
-                TextButton(onClick = { trackViewModel.cancelSleepTimer(); onDismiss() }) {
-                    Text("Cancel Timer", color = Color.Red)
+                TextButton(onClick = {
+                    trackViewModel.cancelSleepTimer()
+                    onDismiss()
+                }) {
+                    Text("Cancel Timer", color = MaterialTheme.colorScheme.error)
                 }
             } else {
                 TextButton(onClick = onDismiss) {
-                    Text("Close", color = Color.Gray)
+                    Text("Close")
                 }
             }
         }
@@ -269,27 +131,126 @@ fun SleepTimerDialog(onDismiss: () -> Unit, trackViewModel: TrackViewModel) {
 
 @Composable
 fun OutputDevicesDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val audioManager = remember(context) {
+        context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    }
+    val devices = remember(audioManager) {
+        runCatching {
+            audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).toList()
+        }.getOrDefault(emptyList())
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF2A2A2A),
-        title = { Text("Output Devices", color = Color.White) },
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        title = {
+            Text(
+                text = "Audio Output Devices",
+                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.SemiBold
+            )
+        },
         text = {
-            Column {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 8.dp)) {
-                    Icon(Icons.Default.PhoneAndroid, contentDescription = null, tint = Color.Gray)
-                    Spacer(modifier = Modifier.width(16.dp))
-                    Text("This Device", color = Color.White)
-                }
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 8.dp)) {
-                    Icon(Icons.Default.Bluetooth, contentDescription = null, tint = Color(0xFFB39DDB))
-                    Spacer(modifier = Modifier.width(16.dp))
-                    Text("realme Buds T310", color = Color(0xFFB39DDB), fontWeight = FontWeight.Bold)
+            if (devices.isEmpty()) {
+                Text(
+                    text = "Phone Speaker",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                LazyColumn {
+                    items(devices.size) { index ->
+                        val device = devices[index]
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(vertical = 8.dp)
+                        ) {
+                            val icon = if (
+                                device.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                                device.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+                            ) {
+                                Icons.Default.Bluetooth
+                            } else {
+                                Icons.Default.Speaker
+                            }
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Text(
+                                text = device.productName?.toString()?.takeIf { it.isNotBlank() } ?: "Audio Output",
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
                 }
             }
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Close", color = Color.Gray)
+                Text("Close")
+            }
+        }
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun QuickEqualizerDialog(
+    trackViewModel: TrackViewModel,
+    onDismiss: () -> Unit
+) {
+    val eqState by trackViewModel.equalizerState.collectAsStateWithLifecycle()
+    val presets = listOf("Normal", "Bass Boost", "Vocal", "Rock", "Pop", "Jazz")
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Equalizer",
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Switch(
+                    checked = eqState.isEnabled,
+                    onCheckedChange = { trackViewModel.toggleEqualizer(it) }
+                )
+            }
+        },
+        text = {
+            Column {
+                Text(
+                    text = "Select a sound preset",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 13.sp
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    presets.forEach { preset ->
+                        FilterChip(
+                            selected = eqState.preset == preset,
+                            onClick = { trackViewModel.applyEqualizerPreset(preset) },
+                            label = { Text(preset) },
+                            enabled = eqState.isEnabled
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Done")
             }
         }
     )
@@ -297,49 +258,190 @@ fun OutputDevicesDialog(onDismiss: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MoreOptionsBottomSheet(onDismiss: () -> Unit, currentTrack: Track?, trackViewModel: TrackViewModel) {
+fun MoreOptionsBottomSheet(
+    onDismiss: () -> Unit,
+    currentTrack: Track?,
+    trackViewModel: TrackViewModel
+) {
+    val context = LocalContext.current
+    val playbackSpeed by trackViewModel.playbackSpeed.collectAsStateWithLifecycle(initialValue = 1f)
+    val sleepTimer by trackViewModel.sleepTimerMinutesLeft.collectAsStateWithLifecycle(initialValue = null)
+    val eqState by trackViewModel.equalizerState.collectAsStateWithLifecycle()
+
+    var showDetails by remember { mutableStateOf(false) }
+    var showTimer by remember { mutableStateOf(false) }
+    var showOutputDevices by remember { mutableStateOf(false) }
+    var showEqualizer by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+
+    if (showTimer) {
+        SleepTimerDialog(onDismiss = { showTimer = false; onDismiss() }, trackViewModel = trackViewModel)
+    }
+    if (showOutputDevices) {
+        OutputDevicesDialog(onDismiss = { showOutputDevices = false })
+    }
+    if (showEqualizer) {
+        QuickEqualizerDialog(trackViewModel = trackViewModel, onDismiss = { showEqualizer = false })
+    }
+    if (showDetails && currentTrack != null) {
+        com.example.ui.components.TrackDetailsDialog(track = currentTrack, onDismiss = { showDetails = false })
+    }
+    if (confirmDelete && currentTrack != null) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Delete Track?") },
+            text = { Text("Remove \"${currentTrack.title}\" from GEET's local library?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    trackViewModel.deleteTrack(currentTrack)
+                    confirmDelete = false
+                    onDismiss()
+                }) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF1E1E1E)
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
     ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(bottom = 32.dp)) {
-            val options = listOf(
-                "Add to Playlist" to Icons.Default.PlaylistAdd,
-                "Go to Album" to Icons.Default.Album,
-                "Go to Artist" to Icons.Default.Person,
-                "Share" to Icons.Default.Share,
-                "Delete from Device" to Icons.Default.Delete
-            )
-            options.forEach { (text, icon) ->
-                Row(
-                    modifier = Modifier.fillMaxWidth().clickable { /* Handle action */ onDismiss() }.padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(icon, contentDescription = null, tint = Color.White)
-                    Spacer(modifier = Modifier.width(16.dp))
-                    Text(text, color = Color.White, fontSize = 16.sp)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 28.dp)
+        ) {
+            if (currentTrack != null) {
+                Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+                    Text(
+                        text = currentTrack.title,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = currentTrack.artist,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 13.sp,
+                        maxLines = 1
+                    )
                 }
+                HorizontalDivider(
+                    modifier = Modifier.padding(vertical = 8.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                )
+            }
+
+            PlayerSheetActionRow(
+                icon = Icons.Default.Speed,
+                label = "Playback Speed",
+                trailing = "${playbackSpeed}x",
+                testTag = "player_option_speed",
+                onClick = { trackViewModel.cyclePlaybackSpeed() }
+            )
+            PlayerSheetActionRow(
+                icon = Icons.Default.Timer,
+                label = "Sleep Timer",
+                trailing = sleepTimer?.let { "${it}m left" },
+                testTag = "player_option_sleep_timer",
+                onClick = { showTimer = true }
+            )
+            PlayerSheetActionRow(
+                icon = Icons.Default.Equalizer,
+                label = "Equalizer",
+                trailing = if (eqState.isEnabled) eqState.preset else "Off",
+                testTag = "player_option_equalizer",
+                onClick = { showEqualizer = true }
+            )
+            PlayerSheetActionRow(
+                icon = Icons.Default.Speaker,
+                label = "Output Devices",
+                testTag = "player_option_output_devices",
+                onClick = { showOutputDevices = true }
+            )
+            PlayerSheetActionRow(
+                icon = Icons.AutoMirrored.Filled.PlaylistAdd,
+                label = "Add to Playlist",
+                testTag = "player_option_add_playlist",
+                onClick = {
+                    trackViewModel.triggerAddToPlaylist(currentTrack)
+                    onDismiss()
+                }
+            )
+            PlayerSheetActionRow(
+                icon = Icons.Default.Info,
+                label = "Track Details",
+                testTag = "player_option_details",
+                onClick = { showDetails = true }
+            )
+            PlayerSheetActionRow(
+                icon = Icons.Default.Share,
+                label = "Share",
+                testTag = "player_option_share",
+                onClick = {
+                    trackViewModel.shareTrack(context, currentTrack)
+                    onDismiss()
+                }
+            )
+            if (currentTrack != null) {
+                PlayerSheetActionRow(
+                    icon = Icons.Default.Delete,
+                    label = "Delete from Library",
+                    isDestructive = true,
+                    testTag = "player_option_delete",
+                    onClick = { confirmDelete = true }
+                )
             }
         }
     }
 }
 
-data class LrcLine(val startTimeMs: Long, val text: String)
-
-fun parseLrc(lrcContent: String): List<LrcLine> {
-    val regex = Regex("\\[(\\d{2}):(\\d{2})\\.(\\d{2,3})\\](.*)")
-    val lines = lrcContent.lines()
-    val parsedLines = mutableListOf<LrcLine>()
-    for (line in lines) {
-        val matchResult = regex.matchEntire(line.trim())
-        if (matchResult != null) {
-            val (minStr, secStr, msStr, text) = matchResult.destructured
-            val min = minStr.toLong()
-            val sec = secStr.toLong()
-            val ms = if (msStr.length == 2) msStr.toLong() * 10 else msStr.toLong()
-            val timeMs = min * 60000 + sec * 1000 + ms
-            parsedLines.add(LrcLine(timeMs, text.trim()))
+@Composable
+private fun PlayerSheetActionRow(
+    icon: ImageVector,
+    label: String,
+    trailing: String? = null,
+    isDestructive: Boolean = false,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    val contentColor = if (isDestructive) {
+        MaterialTheme.colorScheme.error
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(testTag)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(imageVector = icon, contentDescription = null, tint = contentColor)
+        Spacer(modifier = Modifier.width(16.dp))
+        Text(
+            text = label,
+            color = contentColor,
+            fontSize = 15.5.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.weight(1f)
+        )
+        if (!trailing.isNullOrBlank()) {
+            Text(
+                text = trailing,
+                color = MaterialTheme.colorScheme.primary,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.SemiBold
+            )
         }
     }
-    return parsedLines
 }

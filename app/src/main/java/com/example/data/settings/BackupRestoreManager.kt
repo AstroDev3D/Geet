@@ -1,0 +1,456 @@
+package com.example.data.settings
+
+import android.content.Context
+import android.net.Uri
+import com.example.data.AppDatabase
+import com.example.data.PlaybackPreferences
+import com.example.data.TrackRepository
+import com.example.ui.components.GlassStyle
+import com.example.ui.theme.ThemeMode
+import com.example.ui.theme.ThemePreferences
+import com.squareup.moshi.Moshi
+import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+
+/**
+ * Pure data snapshot serialized to/from JSON for GEET's offline Backup & Restore feature.
+ * Contains ONLY settings, Liquid Glass customization, playlists + track URI references,
+ * and favorite/pinned metadata — NEVER copies raw audio files.
+ */
+data class GeetBackupPayload(
+    val schemaVersion: Int = CURRENT_SCHEMA_VERSION,
+    val exportedAtMs: Long = System.currentTimeMillis(),
+    val appVersionName: String = "",
+    val themeMode: String = ThemeMode.SYSTEM.name,
+    val amoledTheme: Boolean = false,
+    val colorPalette: String = ThemePreferences.DEFAULT_COLOR_PALETTE,
+    val reduceAnimations: Boolean = false,
+    val reduceBlur: Boolean = false,
+    val playerArtworkColors: Boolean = true,
+    val crossfadeEnabled: Boolean = false,
+    val crossfadeDurationMs: Int = 5000,
+    val autoLoadQueue: Boolean = true,
+    val saveMusicHistory: Boolean = true,
+    val settings: GeetSettingsState = GeetSettingsState(),
+    val playlists: List<BackupPlaylistEntry> = emptyList(),
+    val favoriteTrackUris: List<String> = emptyList(),
+    val pinnedTrackUris: List<String> = emptyList(),
+) {
+    companion object {
+        const val CURRENT_SCHEMA_VERSION = 1
+    }
+}
+
+data class BackupPlaylistEntry(
+    val name: String,
+    val artworkUri: String? = null,
+    val trackSourceUris: List<String> = emptyList(),
+)
+
+data class BackupRestoreSummary(
+    val playlistsRestored: Int,
+    val favoritesRestored: Int,
+    val pinnedRestored: Int,
+    val settingsRestored: Boolean,
+)
+
+private data class BackupThemeDto(
+    val themeMode: String = ThemeMode.SYSTEM.name,
+    val amoledTheme: Boolean = false,
+    val colorPalette: String = ThemePreferences.DEFAULT_COLOR_PALETTE,
+    val reduceAnimations: Boolean = false,
+    val reduceBlur: Boolean = false,
+    val playerArtworkColors: Boolean = true,
+)
+
+private data class BackupPlaybackLegacyDto(
+    val crossfadeEnabled: Boolean = false,
+    val crossfadeDurationMs: Int = 5000,
+    val autoLoadQueue: Boolean = true,
+    val saveMusicHistory: Boolean = true,
+)
+
+private data class BackupSettingsDto(
+    val glassGlobalEnabled: Boolean = true,
+    val glassStyle: String = GlassStyle.LIQUID.name,
+    val glassVibrancy: Float = 1.2f,
+    val glassBlurRadius: Float = 3.0f,
+    val glassLensHeight: Float = 0.42f,
+    val glassLensAmount: Float = 0.58f,
+    val glassChromaticAberration: Boolean = false,
+    val glassDepthEffect: Boolean = false,
+    val glassSurfaceOpacity: Float = 0.50f,
+    val glassSurfaceTintArgb: Long = COLOR_UNSPECIFIED_ARG,
+    val glassHighlightArgb: Long = COLOR_UNSPECIFIED_ARG,
+    val glassHighlightOpacity: Float = 0.55f,
+    val glassPuckArgb: Long = COLOR_UNSPECIFIED_ARG,
+    val glassPuckOpacity: Float = 0.80f,
+    val glassTextArgb: Long = COLOR_UNSPECIFIED_ARG,
+    val glassAdaptiveContrast: Boolean = true,
+    val glassNavBarEnabled: Boolean = true,
+    val glassMiniPlayerEnabled: Boolean = true,
+    val glassPlayerEnabled: Boolean = true,
+    val appFontFamily: String = AppFontFamily.SYSTEM.name,
+    val displayDensity: String = DisplayDensity.COMFORTABLE.name,
+    val defaultStartTab: String = DefaultStartTab.HOME.name,
+    val lyricsAlignment: String = LyricsAlignment.CENTER.name,
+    val hidePlayerVolumeBar: Boolean = false,
+    val compactMiniPlayer: Boolean = false,
+    val keepScreenOnPlayer: Boolean = false,
+    val skipSilence: Boolean = false,
+    val defaultPlaybackSpeed: Float = 1.0f,
+    val seekIntervalSeconds: Int = 10,
+    val rememberShuffleRepeat: Boolean = true,
+    val preventDuplicateQueue: Boolean = true,
+    val autoSkipFailedTracks: Boolean = true,
+    val stopMusicOnTaskClear: Boolean = false,
+    val excludedFolderUris: List<String> = emptyList(),
+    val historyRetention: String = HistoryRetention.FOREVER.name,
+)
+
+private data class BackupDocumentDto(
+    val app: String? = null,
+    val schemaVersion: Int = -1,
+    val exportedAtMs: Long = 0L,
+    val appVersionName: String = "",
+    val theme: BackupThemeDto? = null,
+    val playbackLegacy: BackupPlaybackLegacyDto? = null,
+    val settings: BackupSettingsDto? = null,
+    val playlists: List<BackupPlaylistEntry>? = null,
+    val favoriteTrackUris: List<String>? = null,
+    val pinnedTrackUris: List<String>? = null,
+)
+
+/**
+ * Schema-versioned Moshi JSON serializer/validator & SAF Backup/Restore manager for GEET.
+ */
+object BackupRestoreManager {
+
+    private val moshi: Moshi = Moshi.Builder()
+        .addLast(KotlinJsonAdapterFactory())
+        .build()
+
+    private val documentAdapter = moshi.adapter(BackupDocumentDto::class.java).indent("  ")
+
+    fun serialize(payload: GeetBackupPayload): String {
+        val s = payload.settings
+        val dto = BackupDocumentDto(
+            app = "GEET",
+            schemaVersion = payload.schemaVersion,
+            exportedAtMs = payload.exportedAtMs,
+            appVersionName = payload.appVersionName,
+            theme = BackupThemeDto(
+                themeMode = payload.themeMode,
+                amoledTheme = payload.amoledTheme,
+                colorPalette = payload.colorPalette,
+                reduceAnimations = payload.reduceAnimations,
+                reduceBlur = payload.reduceBlur,
+                playerArtworkColors = payload.playerArtworkColors,
+            ),
+            playbackLegacy = BackupPlaybackLegacyDto(
+                crossfadeEnabled = payload.crossfadeEnabled,
+                crossfadeDurationMs = payload.crossfadeDurationMs,
+                autoLoadQueue = payload.autoLoadQueue,
+                saveMusicHistory = payload.saveMusicHistory,
+            ),
+            settings = BackupSettingsDto(
+                glassGlobalEnabled = s.glassGlobalEnabled,
+                glassStyle = s.glassStyle.name,
+                glassVibrancy = s.glassVibrancy,
+                glassBlurRadius = s.glassBlurRadius,
+                glassLensHeight = s.glassLensHeight,
+                glassLensAmount = s.glassLensAmount,
+                glassChromaticAberration = s.glassChromaticAberration,
+                glassDepthEffect = s.glassDepthEffect,
+                glassSurfaceOpacity = s.glassSurfaceOpacity,
+                glassSurfaceTintArgb = s.glassSurfaceTintArgb,
+                glassHighlightArgb = s.glassHighlightArgb,
+                glassHighlightOpacity = s.glassHighlightOpacity,
+                glassPuckArgb = s.glassPuckArgb,
+                glassPuckOpacity = s.glassPuckOpacity,
+                glassTextArgb = s.glassTextArgb,
+                glassAdaptiveContrast = s.glassAdaptiveContrast,
+                glassNavBarEnabled = s.glassNavBarEnabled,
+                glassMiniPlayerEnabled = s.glassMiniPlayerEnabled,
+                glassPlayerEnabled = s.glassPlayerEnabled,
+                appFontFamily = s.appFontFamily.name,
+                displayDensity = s.displayDensity.name,
+                defaultStartTab = s.defaultStartTab.name,
+                lyricsAlignment = s.lyricsAlignment.name,
+                hidePlayerVolumeBar = s.hidePlayerVolumeBar,
+                compactMiniPlayer = s.compactMiniPlayer,
+                keepScreenOnPlayer = s.keepScreenOnPlayer,
+                skipSilence = s.skipSilence,
+                defaultPlaybackSpeed = s.defaultPlaybackSpeed,
+                seekIntervalSeconds = s.seekIntervalSeconds,
+                rememberShuffleRepeat = s.rememberShuffleRepeat,
+                preventDuplicateQueue = s.preventDuplicateQueue,
+                autoSkipFailedTracks = s.autoSkipFailedTracks,
+                stopMusicOnTaskClear = s.stopMusicOnTaskClear,
+                excludedFolderUris = s.excludedFolderUris.toList(),
+                historyRetention = s.historyRetention.name,
+            ),
+            playlists = payload.playlists,
+            favoriteTrackUris = payload.favoriteTrackUris,
+            pinnedTrackUris = payload.pinnedTrackUris,
+        )
+        return documentAdapter.toJson(dto)
+    }
+
+    fun parseAndValidate(jsonText: String): Result<GeetBackupPayload> = runCatching {
+        require(jsonText.isNotBlank()) { "Backup file is empty." }
+        val doc = documentAdapter.fromJson(jsonText)
+            ?: error("Unable to parse JSON backup document.")
+        require(doc.app == "GEET") { "File is not a valid GEET backup." }
+        require(doc.schemaVersion in 1..GeetBackupPayload.CURRENT_SCHEMA_VERSION) {
+            "Unsupported backup schema version (${doc.schemaVersion})."
+        }
+
+        val theme = doc.theme
+        val legacy = doc.playbackLegacy
+        val sDto = doc.settings
+        val defaults = GeetSettingsState()
+
+        val parsedSettings = if (sDto != null) {
+            GeetSettingsState(
+                glassGlobalEnabled = sDto.glassGlobalEnabled,
+                glassStyle = parseEnum(sDto.glassStyle, defaults.glassStyle),
+                glassVibrancy = sDto.glassVibrancy.coerceIn(0f, 2f),
+                glassBlurRadius = sDto.glassBlurRadius.coerceIn(0f, 12f),
+                glassLensHeight = sDto.glassLensHeight.coerceIn(0f, 1f),
+                glassLensAmount = sDto.glassLensAmount.coerceIn(0f, 1f),
+                glassChromaticAberration = sDto.glassChromaticAberration,
+                glassDepthEffect = sDto.glassDepthEffect,
+                glassSurfaceOpacity = sDto.glassSurfaceOpacity.coerceIn(0.10f, 0.95f),
+                glassSurfaceTintArgb = sDto.glassSurfaceTintArgb,
+                glassHighlightArgb = sDto.glassHighlightArgb,
+                glassHighlightOpacity = sDto.glassHighlightOpacity.coerceIn(0f, 1f),
+                glassPuckArgb = sDto.glassPuckArgb,
+                glassPuckOpacity = sDto.glassPuckOpacity.coerceIn(0.15f, 1f),
+                glassTextArgb = sDto.glassTextArgb,
+                glassAdaptiveContrast = sDto.glassAdaptiveContrast,
+                glassNavBarEnabled = sDto.glassNavBarEnabled,
+                glassMiniPlayerEnabled = sDto.glassMiniPlayerEnabled,
+                glassPlayerEnabled = sDto.glassPlayerEnabled,
+                appFontFamily = parseEnum(sDto.appFontFamily, defaults.appFontFamily),
+                displayDensity = parseEnum(sDto.displayDensity, defaults.displayDensity),
+                defaultStartTab = parseEnum(sDto.defaultStartTab, defaults.defaultStartTab),
+                lyricsAlignment = parseEnum(sDto.lyricsAlignment, defaults.lyricsAlignment),
+                hidePlayerVolumeBar = sDto.hidePlayerVolumeBar,
+                compactMiniPlayer = sDto.compactMiniPlayer,
+                keepScreenOnPlayer = sDto.keepScreenOnPlayer,
+                skipSilence = sDto.skipSilence,
+                defaultPlaybackSpeed = sDto.defaultPlaybackSpeed.coerceIn(0.5f, 2.0f),
+                seekIntervalSeconds = sDto.seekIntervalSeconds.coerceIn(5, 60),
+                rememberShuffleRepeat = sDto.rememberShuffleRepeat,
+                preventDuplicateQueue = sDto.preventDuplicateQueue,
+                autoSkipFailedTracks = sDto.autoSkipFailedTracks,
+                stopMusicOnTaskClear = sDto.stopMusicOnTaskClear,
+                excludedFolderUris = sDto.excludedFolderUris.filter { it.isNotBlank() }.toSet(),
+                historyRetention = parseEnum(sDto.historyRetention, defaults.historyRetention),
+            )
+        } else {
+            defaults
+        }
+
+        GeetBackupPayload(
+            schemaVersion = doc.schemaVersion,
+            exportedAtMs = doc.exportedAtMs,
+            appVersionName = doc.appVersionName,
+            themeMode = theme?.themeMode ?: ThemeMode.SYSTEM.name,
+            amoledTheme = theme?.amoledTheme ?: false,
+            colorPalette = theme?.colorPalette ?: ThemePreferences.DEFAULT_COLOR_PALETTE,
+            reduceAnimations = theme?.reduceAnimations ?: false,
+            reduceBlur = theme?.reduceBlur ?: false,
+            playerArtworkColors = theme?.playerArtworkColors ?: true,
+            crossfadeEnabled = legacy?.crossfadeEnabled ?: false,
+            crossfadeDurationMs = legacy?.crossfadeDurationMs ?: 5000,
+            autoLoadQueue = legacy?.autoLoadQueue ?: true,
+            saveMusicHistory = legacy?.saveMusicHistory ?: true,
+            settings = parsedSettings,
+            playlists = doc.playlists.orEmpty().filter { it.name.isNotBlank() },
+            favoriteTrackUris = doc.favoriteTrackUris.orEmpty().filter { it.isNotBlank() },
+            pinnedTrackUris = doc.pinnedTrackUris.orEmpty().filter { it.isNotBlank() },
+        )
+    }
+
+    suspend fun exportToUri(
+        context: Context,
+        destinationUri: Uri,
+        settingsRepository: GeetSettingsRepository,
+    ): Result<GeetBackupPayload> = withContext(Dispatchers.IO) {
+        runCatching {
+            val themePrefs = ThemePreferences(context)
+            val playbackPrefs = PlaybackPreferences(context)
+            val db = AppDatabase.getDatabase(context)
+            val trackRepo = TrackRepository(db.trackDao(), db.playlistDao())
+
+            val allTracks = trackRepo.allTracks.first()
+            val allPlaylists = trackRepo.allPlaylists.first()
+            val backupPlaylists = allPlaylists.map { pl ->
+                val tracksInPl = trackRepo.getTracksForPlaylist(pl.id).first()
+                BackupPlaylistEntry(
+                    name = pl.name,
+                    artworkUri = pl.customArtworkUri,
+                    trackSourceUris = tracksInPl.mapNotNull { track -> track.sourceUri?.takeIf { it.isNotBlank() } },
+                )
+            }
+            val appVersion = runCatching {
+                context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: ""
+            }.getOrDefault("")
+
+            val payload = GeetBackupPayload(
+                appVersionName = appVersion,
+                themeMode = themePrefs.themeMode.value.name,
+                amoledTheme = themePrefs.amoledTheme.value,
+                colorPalette = themePrefs.colorPalette.value,
+                reduceAnimations = themePrefs.reduceAnimations.value,
+                reduceBlur = themePrefs.reduceBlur.value,
+                playerArtworkColors = themePrefs.playerArtworkColors.value,
+                crossfadeEnabled = playbackPrefs.crossfadeEnabled.value,
+                crossfadeDurationMs = playbackPrefs.crossfadeDurationMs.value,
+                autoLoadQueue = playbackPrefs.autoLoadQueue.value,
+                saveMusicHistory = playbackPrefs.saveMusicHistory.value,
+                settings = settingsRepository.settings.value,
+                playlists = backupPlaylists,
+                favoriteTrackUris = allTracks.filter { it.isFavorite }.mapNotNull { track -> track.sourceUri?.takeIf { it.isNotBlank() } },
+                pinnedTrackUris = allTracks.filter { it.isPinned }.mapNotNull { track -> track.sourceUri?.takeIf { it.isNotBlank() } },
+            )
+
+            val serialized = serialize(payload)
+            context.contentResolver.openOutputStream(destinationUri)?.bufferedWriter()?.use { writer ->
+                writer.write(serialized)
+            } ?: error("Unable to open destination file for writing.")
+
+            payload
+        }
+    }
+
+    suspend fun readFromUri(context: Context, sourceUri: Uri): Result<GeetBackupPayload> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val text = context.contentResolver.openInputStream(sourceUri)?.bufferedReader()?.use { it.readText() }
+                    ?: error("Unable to read selected backup file.")
+                parseAndValidate(text).getOrThrow()
+            }
+        }
+
+    suspend fun applyPayload(
+        context: Context,
+        payload: GeetBackupPayload,
+        settingsRepository: GeetSettingsRepository,
+    ): Result<BackupRestoreSummary> = withContext(Dispatchers.IO) {
+        runCatching {
+            val themePrefs = ThemePreferences(context)
+            val playbackPrefs = PlaybackPreferences(context)
+
+            themePrefs.setThemeMode(parseEnum(payload.themeMode, ThemeMode.SYSTEM))
+            themePrefs.setAmoledTheme(payload.amoledTheme)
+            themePrefs.setColorPalette(payload.colorPalette.ifBlank { ThemePreferences.DEFAULT_COLOR_PALETTE })
+            themePrefs.setReduceAnimations(payload.reduceAnimations)
+            themePrefs.setReduceBlur(payload.reduceBlur)
+            themePrefs.setPlayerArtworkColors(payload.playerArtworkColors)
+
+            playbackPrefs.setCrossfadeEnabled(payload.crossfadeEnabled)
+            playbackPrefs.setCrossfadeDuration(payload.crossfadeDurationMs)
+            playbackPrefs.setAutoLoadQueue(payload.autoLoadQueue)
+            playbackPrefs.setSaveMusicHistory(payload.saveMusicHistory)
+
+            val s = payload.settings
+            settingsRepository.editBlocking { prefs ->
+                prefs[SettingsPreferenceKeys.LiquidGlassGlobalEnabledKey] = s.glassGlobalEnabled
+                prefs[SettingsPreferenceKeys.LiquidGlassStyleKey] = s.glassStyle.name
+                prefs[SettingsPreferenceKeys.LiquidGlassVibrancyKey] = s.glassVibrancy
+                prefs[SettingsPreferenceKeys.LiquidGlassBlurRadiusKey] = s.glassBlurRadius
+                prefs[SettingsPreferenceKeys.LiquidGlassLensHeightKey] = s.glassLensHeight
+                prefs[SettingsPreferenceKeys.LiquidGlassLensAmountKey] = s.glassLensAmount
+                prefs[SettingsPreferenceKeys.LiquidGlassChromaticAberrationKey] = s.glassChromaticAberration
+                prefs[SettingsPreferenceKeys.LiquidGlassDepthEffectKey] = s.glassDepthEffect
+                prefs[SettingsPreferenceKeys.LiquidGlassSurfaceOpacityKey] = s.glassSurfaceOpacity
+                prefs[SettingsPreferenceKeys.LiquidGlassSurfaceTintArgbKey] = s.glassSurfaceTintArgb
+                prefs[SettingsPreferenceKeys.LiquidGlassHighlightArgbKey] = s.glassHighlightArgb
+                prefs[SettingsPreferenceKeys.LiquidGlassHighlightOpacityKey] = s.glassHighlightOpacity
+                prefs[SettingsPreferenceKeys.LiquidGlassPuckArgbKey] = s.glassPuckArgb
+                prefs[SettingsPreferenceKeys.LiquidGlassPuckOpacityKey] = s.glassPuckOpacity
+                prefs[SettingsPreferenceKeys.LiquidGlassTextArgbKey] = s.glassTextArgb
+                prefs[SettingsPreferenceKeys.LiquidGlassAdaptiveContrastKey] = s.glassAdaptiveContrast
+                prefs[SettingsPreferenceKeys.LiquidGlassNavBarEnabledKey] = s.glassNavBarEnabled
+                prefs[SettingsPreferenceKeys.LiquidGlassMiniPlayerEnabledKey] = s.glassMiniPlayerEnabled
+                prefs[SettingsPreferenceKeys.LiquidGlassPlayerEnabledKey] = s.glassPlayerEnabled
+                prefs[SettingsPreferenceKeys.AppFontFamilyKey] = s.appFontFamily.name
+                prefs[SettingsPreferenceKeys.DisplayDensityKey] = s.displayDensity.name
+                prefs[SettingsPreferenceKeys.DefaultStartTabKey] = s.defaultStartTab.name
+                prefs[SettingsPreferenceKeys.LyricsAlignmentKey] = s.lyricsAlignment.name
+                prefs[SettingsPreferenceKeys.HidePlayerVolumeBarKey] = s.hidePlayerVolumeBar
+                prefs[SettingsPreferenceKeys.CompactMiniPlayerKey] = s.compactMiniPlayer
+                prefs[SettingsPreferenceKeys.KeepScreenOnPlayerKey] = s.keepScreenOnPlayer
+                prefs[SettingsPreferenceKeys.SkipSilenceKey] = s.skipSilence
+                prefs[SettingsPreferenceKeys.DefaultPlaybackSpeedKey] = s.defaultPlaybackSpeed
+                prefs[SettingsPreferenceKeys.SeekIntervalSecondsKey] = s.seekIntervalSeconds
+                prefs[SettingsPreferenceKeys.RememberShuffleRepeatKey] = s.rememberShuffleRepeat
+                prefs[SettingsPreferenceKeys.PreventDuplicateQueueKey] = s.preventDuplicateQueue
+                prefs[SettingsPreferenceKeys.AutoSkipFailedTracksKey] = s.autoSkipFailedTracks
+                prefs[SettingsPreferenceKeys.StopMusicOnTaskClearKey] = s.stopMusicOnTaskClear
+                prefs[SettingsPreferenceKeys.ExcludedFolderUrisKey] = s.excludedFolderUris
+                prefs[SettingsPreferenceKeys.HistoryRetentionKey] = s.historyRetention.name
+            }
+
+            // Non-destructively restore playlist links and favorite/pinned flags for existing tracks
+            val db = AppDatabase.getDatabase(context)
+            val trackRepo = TrackRepository(db.trackDao(), db.playlistDao())
+            val existingTracksByUri = trackRepo.allTracks.first()
+                .mapNotNull { track -> track.sourceUri?.takeIf { it.isNotBlank() }?.let { it to track } }
+                .toMap()
+            val existingPlaylistsByName = trackRepo.allPlaylists.first().associateBy { it.name.lowercase() }
+
+            var playlistsRestored = 0
+            for (pl in payload.playlists) {
+                val existingPl = existingPlaylistsByName[pl.name.lowercase()]
+                val targetPlaylistId = existingPl?.id ?: trackRepo.createPlaylist(pl.name).toInt()
+                if (existingPl == null) playlistsRestored++
+                if (!pl.artworkUri.isNullOrBlank() && existingPl?.customArtworkUri.isNullOrBlank()) {
+                    trackRepo.updatePlaylistArtwork(targetPlaylistId, pl.artworkUri)
+                }
+                pl.trackSourceUris.forEach { uri ->
+                    existingTracksByUri[uri]?.let { track ->
+                        runCatching { trackRepo.addTrackToPlaylist(targetPlaylistId, track.id) }
+                    }
+                }
+            }
+
+            var favoritesRestored = 0
+            payload.favoriteTrackUris.forEach { uri ->
+                existingTracksByUri[uri]?.let { track ->
+                    if (!track.isFavorite) {
+                        trackRepo.updateFavorite(track.id, true)
+                        favoritesRestored++
+                    }
+                }
+            }
+
+            var pinnedRestored = 0
+            payload.pinnedTrackUris.forEach { uri ->
+                existingTracksByUri[uri]?.let { track ->
+                    if (!track.isPinned) {
+                        trackRepo.updatePinned(track.id, true)
+                        pinnedRestored++
+                    }
+                }
+            }
+
+            BackupRestoreSummary(
+                playlistsRestored = playlistsRestored,
+                favoritesRestored = favoritesRestored,
+                pinnedRestored = pinnedRestored,
+                settingsRestored = true,
+            )
+        }
+    }
+
+    private inline fun <reified T : Enum<T>> parseEnum(raw: String?, fallback: T): T {
+        if (raw.isNullOrBlank()) return fallback
+        return runCatching { enumValueOf<T>(raw) }.getOrDefault(fallback)
+    }
+}

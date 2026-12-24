@@ -1,11 +1,11 @@
 import re
+with open("app/src/main/java/com/example/data/TrackRepository.kt", "r") as f:
+    text = f.read()
 
-with open('app/src/main/java/com/example/data/TrackRepository.kt', 'r') as f:
-    content = f.read()
+replacement = """    suspend fun updateFavorite(id: Int, isFavorite: Boolean) = trackDao.updateFavorite(id, isFavorite)
+    suspend fun updatePinned(id: Int, isPinned: Boolean) = trackDao.updatePinned(id, isPinned)"""
 
-if "suspend fun updateCoverUrl" not in content:
-    content = content.replace("suspend fun updateLyrics(id: Int, lyrics: String) {", "suspend fun updateCoverUrl(id: Int, coverUrl: String) {\n        trackDao.updateCoverUrl(id, coverUrl)\n    }\n\n    suspend fun updateLyrics(id: Int, lyrics: String) {")
+text = re.sub(r'    suspend fun updateFavorite\(id: Int, isFavorite: Boolean\) = trackDao.updateFavorite\(id, isFavorite\)', replacement, text)
 
-with open('app/src/main/java/com/example/data/TrackRepository.kt', 'w') as f:
-    f.write(content)
-
+with open("app/src/main/java/com/example/data/TrackRepository.kt", "w") as f:
+    f.write(text)

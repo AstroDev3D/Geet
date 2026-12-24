@@ -1,23 +1,12 @@
 import re
 
-def fix_file(filepath):
-    with open(filepath, 'r') as f:
-        lines = f.readlines()
-    
-    # We will just remove duplicate imports
-    seen_imports = set()
-    new_lines = []
-    
-    for line in lines:
-        if line.startswith("import "):
-            if line in seen_imports:
-                continue # skip duplicate
-            seen_imports.add(line)
-        new_lines.append(line)
-        
-    with open(filepath, 'w') as f:
-        f.writelines(new_lines)
+def add_import(filename, import_stmt):
+    with open(filename, "r") as f:
+        text = f.read()
+    if import_stmt not in text:
+        text = text.replace("import com.example.ui.*", "import com.example.ui.*\n" + import_stmt)
+    with open(filename, "w") as f:
+        f.write(text)
 
-fix_file('app/src/main/java/com/example/ui/PlayerScreen.kt')
-fix_file('app/src/main/java/com/example/ui/MiniPlayer.kt')
-fix_file('app/src/main/java/com/example/ui/PlayerSheets.kt')
+add_import("app/src/main/java/com/example/MainActivity.kt", "import com.example.ui.components.bottomNavGlass")
+add_import("app/src/main/java/com/example/ui/MiniPlayer.kt", "import com.example.ui.components.miniPlayerGlass")

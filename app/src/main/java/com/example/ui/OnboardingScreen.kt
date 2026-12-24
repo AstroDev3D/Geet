@@ -44,23 +44,17 @@ fun OnboardingScreen(onNavigateNext: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center
             ) {
-                Box(
+                androidx.compose.foundation.Image(
+                    painter = androidx.compose.ui.res.painterResource(com.example.R.drawable.ic_app_logo),
+                    contentDescription = "Geet Logo",
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                     modifier = Modifier
                         .size(40.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primaryContainer),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.MusicNote,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
+                        .clip(RoundedCornerShape(12.dp))
+                )
                 Spacer(modifier = Modifier.width(12.dp))
                 Text(
-                    text = "luxTune",
+                    text = "Geet",
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 24.sp,
                     color = MaterialTheme.colorScheme.onBackground
@@ -85,20 +79,14 @@ fun OnboardingScreen(onNavigateNext: () -> Unit) {
                         .padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Box(
+                    androidx.compose.foundation.Image(
+                        painter = androidx.compose.ui.res.painterResource(com.example.R.drawable.ic_app_logo),
+                        contentDescription = "Geet App Icon",
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                         modifier = Modifier
-                            .size(72.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.GraphicEq,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(36.dp)
-                        )
-                    }
+                            .size(76.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                    )
 
                     Spacer(modifier = Modifier.height(20.dp))
 

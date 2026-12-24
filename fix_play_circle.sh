@@ -1,0 +1,2 @@
+sed -i -e '/Box(/,+4d' -e '/) { Icon(painter = painterResource(if (isPlaying) Hicon.Pause/i \            androidx.compose.material3.FilledIconButton(onClick = { triggerHaptic(); trackViewModel.togglePlayPause() }, modifier = Modifier.size(80.dp), colors = androidx.compose.material3.IconButtonDefaults.filledIconButtonColors(containerColor = accentColor)) {' app/src/main/java/com/example/ui/PlayerViews.kt
+sed -i 's/tint = Color.Black/tint = Color.Unspecified/g' app/src/main/java/com/example/ui/PlayerViews.kt

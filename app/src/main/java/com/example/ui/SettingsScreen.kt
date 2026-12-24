@@ -1,217 +1,480 @@
 package com.example.ui
 
+import android.os.Build
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.automirrored.outlined.QueueMusic
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.outlined.Backup
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.FolderCopy
+import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Wallpaper
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.BuildConfig
+import com.example.data.settings.GeetSettingsRepository
+import com.example.ui.settings.BackupRestoreSettingsScreen
+import com.example.ui.settings.ExpandedAboutSettingsScreen
+import com.example.ui.settings.ExpandedAppearanceSettingsScreen
+import com.example.ui.settings.ExpandedStorageCacheSettingsScreen
+import com.example.ui.settings.GlassEffectSettingsScreen
+import com.example.ui.settings.LocalLibrarySettingsScreen
+import com.example.ui.settings.Material3SettingsGroup
+import com.example.ui.settings.PlaybackQueueSettingsScreen
+import com.example.ui.settings.PlayerAudioSettingsScreen
+import com.example.ui.settings.PreferenceEntry
+import com.example.ui.settings.PrivacyDataSettingsScreen
+import com.example.ui.settings.SettingsGroupDivider
+import com.example.ui.settings.SettingsRoute
+import com.example.ui.settings.SettingsSearchCatalog
+import com.example.ui.theme.APP_PALETTES
+import com.example.ui.theme.ThemeMode
+import com.example.ui.theme.ThemePreferences
+import com.example.ui.theme.ThemeViewModel
+import com.example.ui.theme.findPaletteInfo
+import com.example.ui.utils.Motion
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun SettingsScreen(
-    isDarkTheme: Boolean,
-    onToggleTheme: () -> Unit,
-    onNavigateBack: () -> Unit,
-    trackViewModel: TrackViewModel? = null
-) {
-    var searchQuery by remember { mutableStateOf("") }
-    var currentSubScreen by remember { mutableStateOf<String?>(null) }
-    
-    currentSubScreen?.let { safeTitle ->
-        SubSettingsScreen(
-            title = safeTitle,
-            trackViewModel = trackViewModel,
-            onNavigateBack = { currentSubScreen = null }
-        )
-        return
-    }
+// -----------------------------------------------------------------------------
+// Shared Legacy Settings Primitives (preserved for ProfileSettingsScreen,
+// HistorySettingsScreen, CoverPhotoSettingsScreen, and ColorPaletteScreen)
+// -----------------------------------------------------------------------------
 
-
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Settings", fontWeight = FontWeight.Bold) },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                )
-            )
-        },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { paddingValues ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .padding(horizontal = 16.dp),
-            contentPadding = PaddingValues(bottom = 80.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            item {
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    placeholder = { Text("Search settings...") },
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search") },
-                    trailingIcon = {
-                        if (searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { searchQuery = "" }) {
-                                Icon(Icons.Default.Clear, contentDescription = "Clear search")
-                            }
-                        }
-                    },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(24.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.tertiary
-                    )
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-            }
-
-            val q = searchQuery.lowercase()
-            val match = { text: String, subtitle: String -> q.isEmpty() || text.lowercase().contains(q) || subtitle.lowercase().contains(q) }
-            val matchSection = { text: String -> q.isEmpty() || text.lowercase().contains(q) }
-
-            if (matchSection("Account") || match("Profile", "Manage your personal information")) {
-                item {
-                    SettingsSection("Account") {
-                        if (match("Profile", "Manage your personal information"))
-                            SettingsRow(Icons.Default.Person, "Profile", onClick = { currentSubScreen = "Profile" }, subtitle = "Manage your personal information")
-                    }
-                }
-            }
-            if (matchSection("Appearance") || match("Theme", "System Default / Light / Dark") || match("Dynamic Player Colors", "Use album art for player theme")) {
-                item {
-                    SettingsSection("Appearance") {
-                        if (match("Theme", "System Default / Light / Dark"))
-                            SettingsRow(Icons.Default.Palette, "Theme", "System Default / Light / Dark", onClick = onToggleTheme)
-                        if (match("Dynamic Player Colors", "Use album art for player theme"))
-                            SettingsRow(Icons.Default.ColorLens, "Dynamic Player Colors", "Use album art for player theme", onClick = { trackViewModel?.toggleDynamicColors() })
-                    }
-                }
-            }
-            if (matchSection("Player and audio") || match("Equalizer", "Adjust audio frequencies") || match("Sleep timer", "Stop playback automatically") || match("Crossfade", "Blend tracks together seamlessly")) {
-                item {
-                    SettingsSection("Player and audio") {
-                        if (match("Equalizer", "Adjust audio frequencies"))
-                            SettingsRow(Icons.Default.Equalizer, "Equalizer", onClick = { currentSubScreen = "Equalizer" }, subtitle = "Adjust audio frequencies")
-                        if (match("Sleep timer", "Stop playback automatically"))
-                            SettingsRow(Icons.Default.Timer, "Sleep timer", onClick = { currentSubScreen = "Sleep timer" }, subtitle = "Stop playback automatically")
-                        if (match("Crossfade", "Blend tracks together seamlessly"))
-                            SettingsRow(Icons.Default.SpeakerGroup, "Crossfade", "Blend tracks together seamlessly", onClick = { trackViewModel?.toggleCrossfade() })
-                    }
-                }
-            }
-            if (matchSection("Content") || match("Music folders", "Manage where to scan for music") || match("Rescan library", "Update library with new files") || match("Lyrics", "Configure lyrics display and sources")) {
-                item {
-                    SettingsSection("Content") {
-                        if (match("Music folders", "Manage where to scan for music"))
-                            SettingsRow(Icons.Default.LibraryMusic, "Music folders", onClick = { currentSubScreen = "Music folders" }, subtitle = "Manage where to scan for music")
-                        if (match("Rescan library", "Update library with new files"))
-                            SettingsRow(Icons.Default.Sync, "Rescan library", onClick = { /* noop */ }, subtitle = "Update library with new files")
-                        if (match("Lyrics", "Configure lyrics display and sources"))
-                            SettingsRow(Icons.Default.Lyrics, "Lyrics", onClick = { currentSubScreen = "Lyrics" }, subtitle = "Configure lyrics display and sources")
-                    }
-                }
-            }
-            if (matchSection("Privacy") || match("Privacy Settings", "Analytics and metadata access")) {
-                item {
-                    SettingsSection("Privacy") {
-                        if (match("Privacy Settings", "Analytics and metadata access"))
-                            SettingsRow(Icons.Default.Security, "Privacy Settings", onClick = { currentSubScreen = "Privacy Settings" }, subtitle = "Analytics and metadata access")
-                    }
-                }
-            }
-            if (matchSection("Storage") || match("Storage Management", "Clear cache and manage downloaded content")) {
-                item {
-                    SettingsSection("Storage") {
-                        if (match("Storage Management", "Clear cache and manage downloaded content"))
-                            SettingsRow(Icons.Default.Storage, "Storage Management", onClick = { currentSubScreen = "Storage Management" }, subtitle = "Clear cache and manage downloaded content")
-                    }
-                }
-            }
-            if (matchSection("About") || match("About Geet", "Version, Build, and Open-Source Licenses")) {
-                item {
-                    SettingsSection("About") {
-                        if (match("About Geet", "Version, Build, and Open-Source Licenses"))
-                            SettingsRow(Icons.Default.Info, "About Geet", onClick = { currentSubScreen = "About Geet" }, subtitle = "Version, Build, and Open-Source Licenses")
-                    }
-                }
-            }
-        }
-    }
+object SettingsRowDefaults {
+    val destructiveTint: Color
+        @Composable
+        get() = MaterialTheme.colorScheme.error
 }
 
 @Composable
-fun SettingsSection(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f))
-            .padding(16.dp)
-    ) {
+internal fun SettingsSection(title: String, content: @Composable () -> Unit) {
+    Column {
         Text(
-            text = title,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(bottom = 12.dp)
+            text = title.uppercase(),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 1.2.sp,
+            modifier = Modifier.padding(start = 8.dp, bottom = 10.dp),
         )
         content()
     }
 }
 
 @Composable
-fun SettingsRow(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit = {}) {
+internal fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        tonalElevation = 2.dp,
+        shadowElevation = 0.dp,
+    ) {
+        Column(
+            modifier = Modifier.padding(6.dp),
+            content = content,
+        )
+    }
+}
+
+@Composable
+internal fun SettingsRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    tint: Color = MaterialTheme.colorScheme.primary,
+    titleColor: Color = MaterialTheme.colorScheme.onBackground,
+    showChevron: Boolean = false,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) 0.97f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+        label = "rowScale",
+    )
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onClick() }
-            .padding(vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .scale(scale)
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(24.dp)
-        )
+        SettingsRowIcon(icon = icon, tint = tint)
         Spacer(modifier = Modifier.width(16.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface
+            Text(text = title, color = titleColor, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(text = subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+        }
+        if (showChevron) {
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(24.dp),
             )
-            Text(
-                text = subtitle,
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+        }
+    }
+}
+
+@Composable
+internal fun SettingsToggleRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    enabled: Boolean,
+    onToggle: (Boolean) -> Unit,
+    tint: Color = MaterialTheme.colorScheme.primary,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) 0.97f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+        label = "toggleScale",
+    )
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .scale(scale)
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(interactionSource = interactionSource, indication = null) { onToggle(!enabled) }
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SettingsRowIcon(icon = icon, tint = tint)
+        Spacer(modifier = Modifier.width(16.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = title, color = MaterialTheme.colorScheme.onBackground, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(text = subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+        }
+        Switch(checked = enabled, onCheckedChange = onToggle)
+    }
+}
+
+@Composable
+private fun SettingsRowIcon(icon: ImageVector, tint: Color) {
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(tint.copy(alpha = 0.12f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = Modifier.size(26.dp))
+    }
+}
+
+@Composable
+internal fun SettingsDivider() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 4.dp)
+            .height(1.dp)
+            .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+    )
+}
+
+@Composable
+internal fun SettingsHubRow(
+    icon: ImageVector,
+    title: String,
+    value: String,
+    onClick: () -> Unit,
+    tint: Color = MaterialTheme.colorScheme.primary,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) 0.97f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+        label = "hubScale",
+    )
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .scale(scale)
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SettingsRowIcon(icon = icon, tint = tint)
+        Spacer(modifier = Modifier.width(16.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = title, color = MaterialTheme.colorScheme.onBackground, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(text = value, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Icon(
+            imageVector = Icons.Rounded.ChevronRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(24.dp),
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun SettingsDetailScaffold(
+    title: String,
+    onBack: () -> Unit,
+    content: LazyListScope.() -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+    ) {
+        TopAppBar(
+            title = {
+                Text(
+                    text = title,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.headlineSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            },
+            navigationIcon = {
+                IconButton(
+                    onClick = onBack,
+                    colors = IconButtonDefaults.iconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = MaterialTheme.colorScheme.onBackground,
+                    ),
+                    modifier = Modifier
+                        .padding(start = 8.dp)
+                        .size(44.dp),
+                ) {
+                    Icon(imageVector = Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                }
+            },
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
+            modifier = Modifier.windowInsetsPadding(WindowInsets.statusBars),
+        )
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+            content = content,
+        )
+    }
+}
+
+// -----------------------------------------------------------------------------
+// BeatWave-Structured Settings Host & Home Screen
+// -----------------------------------------------------------------------------
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsScreen(
+    themeViewModel: ThemeViewModel,
+    onNavigateBack: () -> Unit,
+    trackViewModel: TrackViewModel? = null,
+) {
+    val context = LocalContext.current
+    val settingsRepository = remember(context) { GeetSettingsRepository.getInstance(context) }
+    val themePreferences = remember(context) { ThemePreferences(context) }
+    val profileViewModel: ProfileViewModel = viewModel()
+
+    val backStack = remember { mutableStateListOf(SettingsRoute.HOME) }
+    val currentRoute = backStack.lastOrNull() ?: SettingsRoute.HOME
+
+    fun navigateTo(route: SettingsRoute) {
+        if (backStack.lastOrNull() != route) {
+            backStack.add(route)
+        }
+    }
+
+    fun popRoute() {
+        if (backStack.size > 1) {
+            backStack.removeAt(backStack.lastIndex)
+        } else {
+            onNavigateBack()
+        }
+    }
+
+    BackHandler(enabled = true) {
+        popRoute()
+    }
+
+    AnimatedContent(
+        targetState = currentRoute,
+        transitionSpec = {
+            if (targetState == SettingsRoute.HOME) {
+                (fadeIn(Motion.appear()) + slideInHorizontally(Motion.push()) { -it / 4 }) togetherWith
+                    (fadeOut(Motion.appear()) + slideOutHorizontally(Motion.push()) { it / 3 })
+            } else {
+                (fadeIn(Motion.appear()) + slideInHorizontally(Motion.push()) { it / 3 }) togetherWith
+                    (fadeOut(Motion.appear()) + slideOutHorizontally(Motion.push()) { -it / 4 })
+            }
+        },
+        label = "geetSettingsNavigation",
+    ) { route ->
+        when (route) {
+            SettingsRoute.HOME -> SettingsHomeScreen(
+                themeViewModel = themeViewModel,
+                profileViewModel = profileViewModel,
+                settingsRepository = settingsRepository,
+                themePreferences = themePreferences,
+                trackViewModel = trackViewModel,
+                onNavigateBack = onNavigateBack,
+                onNavigateTo = { navigateTo(it) },
+            )
+
+            SettingsRoute.PROFILE -> ProfileSettingsScreen(
+                profileViewModel = profileViewModel,
+                onBack = { popRoute() },
+            )
+
+            SettingsRoute.APPEARANCE -> ExpandedAppearanceSettingsScreen(
+                themeViewModel = themeViewModel,
+                settingsRepository = settingsRepository,
+                onNavigateBack = { popRoute() },
+                onOpenColorPalette = { navigateTo(SettingsRoute.COLOR_PALETTE) },
+                onOpenCoverPhoto = { navigateTo(SettingsRoute.COVER_PHOTO) },
+                onOpenLiquidGlass = { navigateTo(SettingsRoute.LIQUID_GLASS) },
+            )
+
+            SettingsRoute.COLOR_PALETTE -> ColorPaletteScreen(
+                themeViewModel = themeViewModel,
+                onBack = { popRoute() },
+            )
+
+            SettingsRoute.COVER_PHOTO -> CoverPhotoSettingsScreen(
+                themeViewModel = themeViewModel,
+                onBack = { popRoute() },
+            )
+
+            SettingsRoute.LIQUID_GLASS -> GlassEffectSettingsScreen(
+                settingsRepository = settingsRepository,
+                themePreferences = themePreferences,
+                onNavigateBack = { popRoute() },
+            )
+
+            SettingsRoute.PLAYER_AUDIO -> PlayerAudioSettingsScreen(
+                settingsRepository = settingsRepository,
+                trackViewModel = trackViewModel,
+                onNavigateBack = { popRoute() },
+            )
+
+            SettingsRoute.LOCAL_LIBRARY -> LocalLibrarySettingsScreen(
+                settingsRepository = settingsRepository,
+                trackViewModel = trackViewModel,
+                onNavigateBack = { popRoute() },
+            )
+
+            SettingsRoute.PLAYBACK_QUEUE -> PlaybackQueueSettingsScreen(
+                settingsRepository = settingsRepository,
+                trackViewModel = trackViewModel,
+                onNavigateBack = { popRoute() },
+            )
+
+            SettingsRoute.STORAGE_CACHE -> ExpandedStorageCacheSettingsScreen(
+                onNavigateBack = { popRoute() },
+            )
+
+            SettingsRoute.PRIVACY_DATA -> PrivacyDataSettingsScreen(
+                settingsRepository = settingsRepository,
+                onNavigateBack = { popRoute() },
+                onOpenLocalHistory = { navigateTo(SettingsRoute.HISTORY) },
+            )
+
+            SettingsRoute.HISTORY -> LocalHistorySettingsScreen(
+                onBack = { popRoute() },
+            )
+
+            SettingsRoute.BACKUP_RESTORE -> BackupRestoreSettingsScreen(
+                settingsRepository = settingsRepository,
+                onNavigateBack = { popRoute() },
+            )
+
+            SettingsRoute.ABOUT -> ExpandedAboutSettingsScreen(
+                onNavigateBack = { popRoute() },
             )
         }
     }
@@ -219,260 +482,402 @@ fun SettingsRow(icon: ImageVector, title: String, subtitle: String, onClick: () 
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SubSettingsScreen(title: String, trackViewModel: TrackViewModel? = null, onNavigateBack: () -> Unit) {
+private fun SettingsHomeScreen(
+    themeViewModel: ThemeViewModel,
+    profileViewModel: ProfileViewModel,
+    settingsRepository: GeetSettingsRepository,
+    themePreferences: ThemePreferences,
+    trackViewModel: TrackViewModel?,
+    onNavigateBack: () -> Unit,
+    onNavigateTo: (SettingsRoute) -> Unit,
+) {
+    val context = LocalContext.current
+    val profiles by profileViewModel.profiles.collectAsStateWithLifecycle()
+    val activeProfileId by profileViewModel.activeProfileId.collectAsStateWithLifecycle()
+    val activeProfile = remember(profiles, activeProfileId) {
+        profiles.find { it.id == activeProfileId } ?: profileViewModel.activeProfile()
+    }
+    val themeMode by themeViewModel.themeMode.collectAsStateWithLifecycle()
+    val colorPalette by themeViewModel.colorPalette.collectAsStateWithLifecycle()
+    val reduceBlur by themePreferences.reduceBlur.collectAsStateWithLifecycle()
+    val settings by settingsRepository.settings.collectAsStateWithLifecycle()
+    val trackCount = trackViewModel?.tracks?.collectAsStateWithLifecycle()?.value?.size ?: 0
+
+    var searchQuery by remember { mutableStateOf("") }
+    val searchResults = remember(searchQuery) { SettingsSearchCatalog.search(searchQuery) }
+
+    val versionName = remember(context) {
+        runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        }.getOrNull() ?: BuildConfig.VERSION_NAME
+    }
+    val versionCode = remember(context) {
+        runCatching {
+            val info = context.packageManager.getPackageInfo(context.packageName, 0)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong()
+        }.getOrDefault(BuildConfig.VERSION_CODE.toLong())
+    }
+
+    val themeSummary = buildString {
+        append(
+            when (themeMode) {
+                ThemeMode.SYSTEM -> "System"
+                ThemeMode.LIGHT -> "Light"
+                ThemeMode.DARK -> "Dark"
+            }
+        )
+        append(" · ")
+        append(findPaletteInfo(colorPalette)?.name ?: "Dynamic")
+    }
+
+    val glassSummary = when {
+        !settings.glassGlobalEnabled -> "Off"
+        reduceBlur -> "Reduced Blur"
+        else -> settings.glassStyle.name.lowercase().replaceFirstChar { it.uppercase() }
+    }
+
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = { Text(title, fontWeight = FontWeight.Bold) },
+                title = {
+                    Text(
+                        text = "Settings",
+                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                    )
+                },
                 navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Back")
+                    IconButton(
+                        onClick = onNavigateBack,
+                        modifier = Modifier.testTag("settings_home_back"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back",
+                        )
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                )
+                    containerColor = MaterialTheme.colorScheme.background,
+                    titleContentColor = MaterialTheme.colorScheme.onBackground,
+                ),
             )
         },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { paddingValues ->
-        Box(modifier = Modifier.fillMaxSize().padding(paddingValues).padding(16.dp), contentAlignment = Alignment.Center) {
-            when (title) {
-                "Profile" -> {
-                    val prefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE)
-                    var username by remember { mutableStateOf(prefs.getString("profile_username", "Local User") ?: "Local User") }
-                    var email by remember { mutableStateOf(prefs.getString("profile_email", "user@localhost") ?: "user@localhost") }
-                    var password by remember { mutableStateOf(prefs.getString("profile_password", "password123") ?: "password123") }
-                    var isEditing by remember { mutableStateOf(false) }
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            LazyColumn(
+                modifier = Modifier
+                    .widthIn(max = 680.dp)
+                    .fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                // 1. Live Search Bar indexed via SettingsSearchCatalog
+                item(key = "settings_search_bar") {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = {
+                            Text(
+                                text = "Search settings (glass, AMOLED, EQ, backup...)",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Outlined.Search,
+                                contentDescription = "Search settings",
+                            )
+                        },
+                        trailingIcon = {
+                            if (searchQuery.isNotEmpty()) {
+                                IconButton(
+                                    onClick = { searchQuery = "" },
+                                    modifier = Modifier.testTag("settings_search_clear"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Close,
+                                        contentDescription = "Clear search",
+                                    )
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(22.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            focusedBorderColor = MaterialTheme.colorScheme.primary,
+                            unfocusedBorderColor = Color.Transparent,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_search_input"),
+                    )
+                }
 
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                        Icon(Icons.Default.Person, contentDescription = null, modifier = Modifier.size(64.dp), tint = MaterialTheme.colorScheme.primary)
-                        Spacer(modifier = Modifier.height(16.dp))
-                        
-                        if (isEditing) {
-                            OutlinedTextField(
-                                value = username,
-                                onValueChange = { username = it },
-                                label = { Text("Username") },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            OutlinedTextField(
-                                value = email,
-                                onValueChange = { email = it },
-                                label = { Text("Email") },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            OutlinedTextField(
-                                value = password,
-                                onValueChange = { password = it },
-                                label = { Text("Password") },
-                                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            Spacer(modifier = Modifier.height(24.dp))
-                            Button(onClick = { 
-                                prefs.edit()
-                                    .putString("profile_username", username)
-                                    .putString("profile_email", email)
-                                    .putString("profile_password", password)
-                                    .apply()
-                                isEditing = false 
-                            }, modifier = Modifier.fillMaxWidth()) {
-                                Text("Save Profile")
-                            }
-                        } else {
-                            Text(username, fontWeight = FontWeight.Bold, fontSize = 20.sp)
-                            Text(email, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Spacer(modifier = Modifier.height(32.dp))
-                            Button(onClick = { isEditing = true }) {
-                                Text("Edit Profile")
-                            }
-                        }
-                    }
-                }
-                "Privacy Settings" -> {
-                    Column {
-                        var crashReporting by remember { mutableStateOf(true) }
-                        var analytics by remember { mutableStateOf(true) }
-                        Row(modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("Crash Reporting", modifier = Modifier.weight(1f), fontSize = 16.sp)
-                            Switch(checked = crashReporting, onCheckedChange = { crashReporting = it })
-                        }
-                        Row(modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("Analytics & Metadata", modifier = Modifier.weight(1f), fontSize = 16.sp)
-                            Switch(checked = analytics, onCheckedChange = { analytics = it })
-                        }
-                        Text("These features are processed locally when offline.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.padding(top = 16.dp))
-                    }
-                }
-                "Storage Management" -> {
-                    Column {
-                        Text("Music library size: ~15 MB", modifier = Modifier.padding(vertical = 8.dp))
-                        Text("Artwork cache: ~2 MB", modifier = Modifier.padding(vertical = 8.dp))
-                        Text("Lyrics cache: < 1 MB", modifier = Modifier.padding(vertical = 8.dp))
-                        Spacer(modifier = Modifier.height(24.dp))
-                        Button(onClick = { }, modifier = Modifier.fillMaxWidth()) {
-                            Text("Clear Caches")
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        OutlinedButton(onClick = { }, modifier = Modifier.fillMaxWidth()) {
-                            Text("Rescan Library")
-                        }
-                    }
-                }
-                "About Geet" -> {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                        Icon(Icons.Default.Info, contentDescription = null, modifier = Modifier.size(64.dp), tint = MaterialTheme.colorScheme.primary)
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Text("Geet Music Player", fontWeight = FontWeight.Bold, fontSize = 20.sp)
-                        Text("Version 1.0.0", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(modifier = Modifier.height(32.dp))
-                        Text("Open-source and offline-first.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
-                    }
-                }
-                "Equalizer" -> {
-                    val eqState by trackViewModel?.equalizerState?.collectAsStateWithLifecycle(initialValue = EqualizerState()) ?: remember { mutableStateOf(EqualizerState()) }
-                    Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text("Enable Equalizer", modifier = Modifier.weight(1f), fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                            Switch(
-                                checked = eqState.isEnabled,
-                                onCheckedChange = { trackViewModel?.toggleEqualizer(it) }
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(16.dp))
-                        
-                        val presets = listOf("Normal", "Bass Boost", "Vocal", "Rock", "Pop", "Jazz")
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(presets) { preset ->
-                                val isSelected = eqState.preset == preset
-                                FilterChip(
-                                    selected = isSelected,
-                                    onClick = { trackViewModel?.applyEqualizerPreset(preset) },
-                                    label = { Text(preset) }
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(24.dp))
-                        
-                        val bands = listOf(
-                            "60Hz" to eqState.band60Hz,
-                            "230Hz" to eqState.band230Hz,
-                            "910Hz" to eqState.band910Hz,
-                            "3.6kHz" to eqState.band36kHz,
-                            "14kHz" to eqState.band14kHz
-                        )
-                        
-                        bands.forEachIndexed { index, (label, value) ->
-                            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Text(label, modifier = Modifier.width(60.dp), fontSize = 12.sp)
-                                Slider(
-                                    value = value,
-                                    onValueChange = { trackViewModel?.updateEqualizerBand(index, it) },
-                                    valueRange = -15f..15f,
-                                    modifier = Modifier.weight(1f),
-                                    enabled = eqState.isEnabled
-                                )
-                                Text(String.format("%+.1f dB", value), modifier = Modifier.width(60.dp), fontSize = 12.sp, textAlign = androidx.compose.ui.text.style.TextAlign.End)
-                            }
-                        }
-                    }
-                }
-                "Sleep timer" -> {
-                    val sleepTimer by trackViewModel?.sleepTimerMinutesLeft?.collectAsStateWithLifecycle(initialValue = null) ?: remember { mutableStateOf<Int?>(null) }
-                    var selectedMins by remember { mutableStateOf(30) }
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(16.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        if (sleepTimer != null) {
-                            Text("Sleep Timer Active", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text("$sleepTimer min remaining", fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Spacer(modifier = Modifier.height(24.dp))
-                            Button(
-                                onClick = { trackViewModel?.cancelSleepTimer() },
-                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                            ) {
-                                Text("Cancel Timer")
-                            }
-                        } else {
-                            Text("Start Sleep Timer", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                            Spacer(modifier = Modifier.height(24.dp))
-                            val timerOptions = listOf(5, 10, 15, 20, 30, 45, 60, 90, 120)
-                            LazyRow(
+                if (searchQuery.isNotBlank()) {
+                    item(key = "settings_search_results") {
+                        if (searchResults.isEmpty()) {
+                            Surface(
+                                shape = RoundedCornerShape(24.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally)
                             ) {
-                                items(timerOptions) { mins ->
-                                    val isSelected = selectedMins == mins
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(24.dp))
-                                            .background(if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
-                                            .clickable { selectedMins = mins }
-                                            .padding(horizontal = 24.dp, vertical = 12.dp)
-                                    ) {
-                                        Text(
-                                            text = "$mins min",
-                                            color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                        )
+                                Column(
+                                    modifier = Modifier.padding(24.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    Text(
+                                        text = "No matching settings",
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = "Try searching for \"Liquid Glass\", \"AMOLED\", \"Equalizer\", \"Excluded folders\", or \"Backup\".",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        } else {
+                            Material3SettingsGroup(title = "Search Results (${searchResults.size})") {
+                                searchResults.forEachIndexed { idx, entry ->
+                                    PreferenceEntry(
+                                        title = entry.title,
+                                        subtitle = "${entry.category} · ${entry.subtitle}",
+                                        testTag = "settings_search_result_${entry.id}",
+                                        onClick = {
+                                            searchQuery = ""
+                                            onNavigateTo(entry.route)
+                                        },
+                                    )
+                                    if (idx < searchResults.lastIndex) {
+                                        SettingsGroupDivider()
                                     }
                                 }
                             }
-                            Spacer(modifier = Modifier.height(32.dp))
-                            OutlinedTextField(
-                                value = selectedMins.toString(),
-                                onValueChange = { 
-                                    it.toIntOrNull()?.let { min -> 
-                                        if (min in 1..999) selectedMins = min 
-                                    } 
-                                },
-                                label = { Text("Custom minutes") },
-                                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            Spacer(modifier = Modifier.height(24.dp))
-                            Button(
-                                onClick = { trackViewModel?.startSleepTimer(selectedMins) },
-                                modifier = Modifier.fillMaxWidth()
+                        }
+                    }
+                } else {
+                    // 2. Profile Hero Card
+                    item(key = "settings_profile_card") {
+                        Surface(
+                            shape = RoundedCornerShape(26.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            tonalElevation = 1.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_category_profile")
+                                .clip(RoundedCornerShape(26.dp))
+                                .clickable { onNavigateTo(SettingsRoute.PROFILE) },
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text("Start Timer")
-                            }
-                        }
-                    }
-                }
-                "Diagnostics" -> {
-                    val context = androidx.compose.ui.platform.LocalContext.current
-                    var logs by remember { mutableStateOf(listOf<String>()) }
-                    
-                    androidx.compose.runtime.LaunchedEffect(Unit) {
-                        logs = com.example.util.AppDiagnostics.getLogs(context)
-                    }
-                    
-                    Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-                        Text("Global Exception Logs (Last 50)", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = MaterialTheme.colorScheme.primary)
-                        Spacer(modifier = Modifier.height(16.dp))
-                        if (logs.isEmpty()) {
-                            Text("No logs found.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        } else {
-                            LazyColumn {
-                                items(logs) { log ->
-                                    Text(log, fontSize = 10.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
-                                    androidx.compose.material3.HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                                ProfileAvatar(profile = activeProfile, size = 56)
+                                Spacer(modifier = Modifier.width(14.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = activeProfile?.name ?: "Local Listener",
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = "Offline profile · Name, avatar & local preferences",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                 }
+                                Icon(
+                                    imageVector = Icons.Rounded.ChevronRight,
+                                    contentDescription = "Open Profile settings",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
                         }
                     }
+
+                    // 3. Appearance & Liquid Glass
+                    item(key = "settings_group_visuals") {
+                        Material3SettingsGroup(title = "Appearance & Visuals") {
+                            PreferenceEntry(
+                                title = "Appearance & Personalisation",
+                                subtitle = "Theme, AMOLED black, presets, fonts, cover photo & layout",
+                                icon = Icons.Outlined.Palette,
+                                trailingText = themeSummary,
+                                testTag = "settings_category_appearance",
+                                onClick = { onNavigateTo(SettingsRoute.APPEARANCE) },
+                            )
+                            SettingsGroupDivider()
+                            PreferenceEntry(
+                                title = "Liquid Glass",
+                                subtitle = "Live preview, glass style, blur, lens refraction, tint & puck",
+                                icon = Icons.Default.AutoAwesome,
+                                trailingText = glassSummary,
+                                testTag = "settings_category_liquid_glass",
+                                onClick = { onNavigateTo(SettingsRoute.LIQUID_GLASS) },
+                            )
+                        }
+                    }
+
+                    // 4. Player, Audio, Local Library & Queue
+                    item(key = "settings_group_audio_library") {
+                        Material3SettingsGroup(title = "Audio, Library & Playback") {
+                            PreferenceEntry(
+                                title = "Player & Audio",
+                                subtitle = "Equalizer, skip silence, crossfade, speed, volume bar & wake lock",
+                                icon = Icons.Outlined.GraphicEq,
+                                trailingText = if (settings.skipSilence) "Skip Silence" else "${settings.defaultPlaybackSpeed}x",
+                                testTag = "settings_category_player_audio",
+                                onClick = { onNavigateTo(SettingsRoute.PLAYER_AUDIO) },
+                            )
+                            SettingsGroupDivider()
+                            PreferenceEntry(
+                                title = "Local Music Library",
+                                subtitle = "Import local audio, rescan metadata & excluded SAF folders",
+                                icon = Icons.Outlined.FolderCopy,
+                                trailingText = "$trackCount tracks",
+                                testTag = "settings_category_local_library",
+                                onClick = { onNavigateTo(SettingsRoute.LOCAL_LIBRARY) },
+                            )
+                            SettingsGroupDivider()
+                            PreferenceEntry(
+                                title = "Playback & Queue",
+                                subtitle = "Persistent queue, shuffle/repeat memory, duplicates & task clear",
+                                icon = Icons.AutoMirrored.Outlined.QueueMusic,
+                                testTag = "settings_category_playback_queue",
+                                onClick = { onNavigateTo(SettingsRoute.PLAYBACK_QUEUE) },
+                            )
+                        }
+                    }
+
+                    // 5. Storage, Privacy, Backup & About
+                    item(key = "settings_group_data_system") {
+                        Material3SettingsGroup(title = "Storage, Privacy & System") {
+                            PreferenceEntry(
+                                title = "Storage & Cache",
+                                subtitle = "Artwork & lyrics cache limit, breakdown & safe cleanup",
+                                icon = Icons.Outlined.Storage,
+                                testTag = "settings_category_storage_cache",
+                                onClick = { onNavigateTo(SettingsRoute.STORAGE_CACHE) },
+                            )
+                            SettingsGroupDivider()
+                            PreferenceEntry(
+                                title = "Privacy & Data",
+                                subtitle = "Listening history toggle, retention window & offline guarantee",
+                                icon = Icons.Outlined.Shield,
+                                testTag = "settings_category_privacy_data",
+                                onClick = { onNavigateTo(SettingsRoute.PRIVACY_DATA) },
+                            )
+                            SettingsGroupDivider()
+                            PreferenceEntry(
+                                title = "Backup & Restore",
+                                subtitle = "Export or restore settings, glass studio & playlists as JSON",
+                                icon = Icons.Outlined.Backup,
+                                testTag = "settings_category_backup_restore",
+                                onClick = { onNavigateTo(SettingsRoute.BACKUP_RESTORE) },
+                            )
+                            SettingsGroupDivider()
+                            PreferenceEntry(
+                                title = "About GEET",
+                                subtitle = "Version $versionName (Build $versionCode) · Licenses & credits",
+                                icon = Icons.Outlined.Info,
+                                trailingText = "v$versionName",
+                                testTag = "settings_category_about",
+                                onClick = { onNavigateTo(SettingsRoute.ABOUT) },
+                            )
+                        }
+                    }
+
+                    item(key = "settings_bottom_spacer") {
+                        Spacer(modifier = Modifier.height(28.dp))
+                    }
                 }
-                "Music folders", "Lyrics" -> {
-                    Text("Feature unavailable in current runtime.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+// -----------------------------------------------------------------------------
+// Preserved Color Palette Screen
+// -----------------------------------------------------------------------------
+
+@Composable
+internal fun ColorPaletteScreen(themeViewModel: ThemeViewModel, onBack: () -> Unit) {
+    val colorPalette by themeViewModel.colorPalette.collectAsStateWithLifecycle()
+
+    SettingsDetailScaffold(title = "Color palette", onBack = onBack) {
+        item {
+            SettingsSection(title = "Dynamic") {
+                SettingsCard {
+                    SettingsRow(
+                        icon = Icons.Rounded.Wallpaper,
+                        title = "Dynamic (from wallpaper)",
+                        subtitle = "Extracts colors from your wallpaper",
+                        tint = if (colorPalette == ThemePreferences.DEFAULT_COLOR_PALETTE) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        onClick = { themeViewModel.setColorPalette(ThemePreferences.DEFAULT_COLOR_PALETTE) },
+                    )
                 }
-                else -> {
-                    Text("Settings for $title")
+            }
+        }
+
+        val groupedPalettes = APP_PALETTES.groupBy { it.category }
+        groupedPalettes.forEach { (category, palettes) ->
+            item {
+                SettingsSection(title = category) {
+                    SettingsCard {
+                        palettes.forEachIndexed { index, palette ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { themeViewModel.setColorPalette(palette.id) }
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(palette.primary),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (colorPalette == palette.id) {
+                                        Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White)
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(16.dp))
+                                Text(
+                                    text = palette.name,
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                            if (index < palettes.size - 1) {
+                                SettingsDivider()
+                            }
+                        }
+                    }
                 }
             }
         }

@@ -1,16 +1,22 @@
 package com.example.ui.theme
 
+import android.app.Activity
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.material3.lightColorScheme
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
+import androidx.compose.ui.unit.dp
+import com.example.data.settings.AppFontFamily
+import com.example.ui.settings.resolveComposeFontFamily
 
-private val DarkColorScheme = darkColorScheme(
+val DarkColorScheme = darkColorScheme(
     primary = AccentWhite,
     secondary = AccentWhite,
     tertiary = OutlineDark,
@@ -23,7 +29,7 @@ private val DarkColorScheme = darkColorScheme(
     onSurface = TextWhite,
 )
 
-private val LightColorScheme = lightColorScheme(
+val LightColorScheme = lightColorScheme(
     primary = AccentBlack,
     secondary = AccentBlack,
     tertiary = OutlineLight,
@@ -36,26 +42,96 @@ private val LightColorScheme = lightColorScheme(
     onSurface = TextBlack,
 )
 
+private fun expressiveLightColorScheme(): ColorScheme {
+    return LightColorScheme
+}
+
+val ExpressiveShapes = Shapes(
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(20.dp),
+    large = RoundedCornerShape(28.dp),
+    extraLarge = RoundedCornerShape(36.dp)
+)
+
+private fun ColorScheme.toAmoled(): ColorScheme =
+    copy(
+        background = Color.Black,
+        surface = Color.Black,
+        surfaceDim = Color.Black,
+        surfaceContainerLowest = Color.Black,
+        surfaceContainerLow = Color(0xFF0A0A0A),
+        surfaceContainer = Color(0xFF101010),
+        surfaceContainerHigh = Color(0xFF181818),
+        surfaceContainerHighest = Color(0xFF202020)
+    )
+
+//@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun GeetTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
-    // Dynamic color is available on Android 12+
-    dynamicColor: Boolean = false,
+fun OfflineMusicTheme(
+    darkTheme: Boolean,
+    colorPalette: String,
+    amoledDark: Boolean,
+    fontFamily: AppFontFamily = AppFontFamily.SYSTEM,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        }
+    val useDynamic = colorPalette == ThemePreferences.DEFAULT_COLOR_PALETTE
 
+    val baseColorScheme = when {
+        useDynamic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+            val context = LocalContext.current
+            if (darkTheme) {
+                dynamicDarkColorScheme(context)
+            } else {
+                dynamicLightColorScheme(context)
+            }
+        }
         darkTheme -> DarkColorScheme
-        else -> LightColorScheme
+        else -> expressiveLightColorScheme()
     }
+
+    val palettedScheme = if (useDynamic) {
+        baseColorScheme
+    } else {
+        findPaletteInfo(colorPalette)?.let {
+            buildPaletteColorScheme(it, darkTheme, baseColorScheme)
+        } ?: baseColorScheme
+    }
+
+    val colorScheme = if (darkTheme && amoledDark) {
+        palettedScheme.toAmoled()
+    } else {
+        palettedScheme
+    }
+
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        SideEffect {
+            var currentContext = view.context
+            while (currentContext is android.content.ContextWrapper) {
+                if (currentContext is Activity) break
+                currentContext = currentContext.baseContext
+            }
+            val activity = currentContext as? Activity ?: return@SideEffect
+            val window = activity.window
+            window.statusBarColor = Color.Transparent.toArgb()
+            window.navigationBarColor = Color.Transparent.toArgb()
+
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                window.isStatusBarContrastEnforced = false
+                window.isNavigationBarContrastEnforced = false
+            }
+            WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !darkTheme
+            WindowCompat.getInsetsController(window, view).isAppearanceLightNavigationBars = !darkTheme
+        }
+    }
+
+    val resolvedTypography = typographyForFontFamily(resolveComposeFontFamily(fontFamily))
 
     MaterialTheme(
         colorScheme = colorScheme,
-        typography = Typography,
+        shapes = ExpressiveShapes,
+        typography = resolvedTypography,
         content = content
     )
 }

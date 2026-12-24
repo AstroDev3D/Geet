@@ -16,6 +16,7 @@ data class Track(
     val isPodcast: Boolean = false,
     val downloadedAt: Long = System.currentTimeMillis(),
     val isFavorite: Boolean = false,
+    val isPinned: Boolean = false,
     val lyrics: String? = null,
     val album: String = "Unknown Album",
     val genre: String = "General",
@@ -24,5 +25,8 @@ data class Track(
     val sampleRate: Int? = null,
     val bitrate: Int? = null,
     val bitDepth: Int? = null,
-    val channelCount: Int? = null
+    val channelCount: Int? = null,
+    val lastPlaybackPositionMs: Long = 0L,
+    val lastPlayedAt: Long = 0L,
+    val playCount: Int = 0
 )

@@ -1,0 +1,318 @@
+  1  0 | package com.example.ui
+  2  0 | import com.example.ui.components.Hicon
+  3  0 | import com.example.ui.components.HiconButton
+  4  0 | import androidx.compose.ui.res.painterResource
+  5  0 | import com.example.R
+  6  0 | import androidx.compose.ui.graphics.Color
+  7  0 | import androidx.compose.ui.unit.dp
+  8  0 | 
+  9  0 | import androidx.compose.animation.*
+ 10  0 | import androidx.compose.animation.core.tween
+ 11  0 | import androidx.compose.foundation.background
+ 12  0 | import androidx.compose.foundation.clickable
+ 13  0 | import androidx.compose.foundation.gestures.detectHorizontal
+ 14  0 | import androidx.compose.foundation.layout.*
+ 15  0 | import androidx.compose.foundation.lazy.LazyColumn
+ 16  0 | import androidx.compose.foundation.lazy.LazyListState
+ 17  0 | import androidx.compose.foundation.lazy.itemsIndexed
+ 18  0 | import androidx.compose.foundation.shape.CircleShape
+ 19  0 | import androidx.compose.foundation.shape.RoundedCornerShape
+ 20  0 | import androidx.compose.material.icons.Icons
+ 21  0 | import androidx.compose.material.icons.filled.*
+ 22  0 | import androidx.compose.material3.*
+ 23  0 | import androidx.compose.runtime.*
+ 24  0 | import androidx.compose.ui.Alignment
+ 25  0 | import androidx.compose.ui.Modifier
+ 26  0 | import androidx.compose.ui.draw.clip
+ 27  0 | import androidx.compose.ui.graphics.Color
+ 28  0 | import androidx.compose.ui.input.pointer.pointerInput
+ 29  0 | import androidx.compose.ui.text.font.FontWeight
+ 30  0 | import androidx.compose.ui.text.style.TextAlign
+ 31  0 | import androidx.compose.ui.text.style.TextOverflow
+ 32  0 | import androidx.compose.ui.unit.IntOffset
+ 33  0 | import androidx.compose.ui.unit.dp
+ 34  0 | import androidx.compose.ui.unit.sp
+ 35  0 | import androidx.lifecycle.compose.collectAsStateWithLifecycl
+ 36  0 | import com.example.data.Track
+ 37  0 | import kotlin.math.roundToInt
+ 38  0 | import kotlinx.coroutines.launch
+ 39  0 | 
+ 40  0 | @Composable
+ 41  0 | fun NowPlayingView(
+ 42  0 | currentTrack: Track?,
+ 43  0 | isPlaying: Boolean,
+ 44  0 | progress: Float,
+ 45  0 | positionMs: Long,
+ 46  0 | trackViewModel: TrackViewModel,
+ 47  0 | triggerHaptic: () -> Unit,
+ 48  0 | primaryTextColor: Color,
+ 49  0 | secondaryTextColor: Color,
+ 50  0 | accentColor: Color,
+ 51  0 | controlBgColor: Color,
+ 52  0 | currentVolume: Float,
+ 53  0 | onVolumeChange: (Float) -> Unit,
+ 54  0 | onQueueClick: () -> Unit,
+ 55  0 | onLyricsClick: () -> Unit,
+ 56  0 | onTimerClick: () -> Unit,
+ 57  0 | onDevicesClick: () -> Unit
+ 58  1 | ) {
+ 59  2 | Column(modifier = Modifier.fillMaxSize().padding(horizontal 
+ 60  2 | var offsetX by remember { mutableFloatStateOf(0f) }
+ 61  3 | .pointerInput(Unit) {
+ 62  3 | detectHorizontalDragGestures(
+ 63  4 | onDragEnd = {
+ 64  5 | if (offsetX < -100f) {
+ 65  5 | triggerHaptic()
+ 66  5 | trackViewModel.playNext()
+ 67  5 | } else if (offsetX > 100f) {
+ 68  5 | triggerHaptic()
+ 69  5 | trackViewModel.playPrevious()
+ 70  4 | }
+ 71  4 | offsetX = 0f
+ 72  3 | },
+ 73  3 | onDragCancel = { offsetX = 0f },
+ 74  3 | onHorizontalDrag = { _, dragAmount -> offsetX = (offsetX + d
+ 75  3 | )
+ 76  2 | }
+ 77  2 | .clip(RoundedCornerShape(32.dp))
+ 78  2 | .background(Color(0xFF2A2A2A)),
+ 79  2 | contentAlignment = Alignment.Center
+ 80  3 | ) {
+ 81  3 | TrackCover(coverUrl = currentTrack?.coverUrl, contentDescrip
+ 82  2 | }
+ 83  2 | 
+ 84  2 | Spacer(modifier = Modifier.height(32.dp))
+ 85  2 | 
+ 86  3 | Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = 
+ 87  4 | Column(modifier = Modifier.weight(1f)) {
+ 88  4 | Text(currentTrack?.title ?: "Unknown Audio", fontSize = 24.s
+ 89  4 | Text(currentTrack?.artist ?: "Unknown Artist", fontSize = 16
+ 90  3 | }
+ 91  3 | val isFav = currentTrack?.isFavorite == true
+ 92  4 | IconButton(onClick = { trackViewModel.toggleFavorite(current
+ 93  4 | Icon(painter = painterResource(if (isFav) Hicon.LikeFilled e
+ 94  3 | }
+ 95  2 | }
+ 96  2 | 
+ 97  2 | Spacer(modifier = Modifier.height(24.dp))
+ 98  2 | 
+ 99  2 | Slider(
+100  2 | value = progress,
+101  2 | onValueChange = { trackViewModel.updateProgress(it) },
+102  2 | modifier = Modifier.fillMaxWidth(),
+103  2 | colors = SliderDefaults.colors(thumbColor = accentColor, act
+104  2 | )
+105  2 | 
+106  3 | Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 
+107  3 | val totalSeconds = (currentTrack?.durationMs ?: 180000L) / 1
+108  3 | val currentSeconds = positionMs / 1000
+109  3 | Text(String.format("%02d:%02d", currentSeconds / 60, current
+110  3 | val codecText = currentTrack?.codec ?: currentTrack?.mimeTyp
+111  3 | val isLossless = codecText?.contains("FLAC", ignoreCase = tr
+112  4 | if (codecText != null) {
+113  4 | Text(codecText, fontSize = 10.sp, color = if (isLossless) ac
+114  3 | }
+115  3 | Text(String.format("%02d:%02d", totalSeconds / 60, totalSeco
+116  2 | }
+117  2 | 
+118  2 | Spacer(modifier = Modifier.height(32.dp))
+119  2 | 
+120  3 | Row(modifier = Modifier.fillMaxWidth(), horizontalArrangemen
+121  3 | val isShuffle by trackViewModel.isShuffleEnabled.collectAsSt
+122  3 | val repeatMode by trackViewModel.repeatMode.collectAsStateWi
+123  3 | 
+124  3 | HiconButton(icon = Hicon.Shuffle, contentDescription = "Shuf
+125  3 | HiconButton(icon = Hicon.Previous, contentDescription = "Pre
+126  3 | 
+127  4 | androidx.compose.material3.FilledIconButton(onClick = { trig
+128  4 | Icon(painter = painterResource(if (isPlaying) Hicon.Pause el
+129  3 | }
+130  3 | 
+131  3 | HiconButton(icon = Hicon.Next, contentDescription = "Next", 
+132  3 | 
+133  4 | IconButton(onClick = { triggerHaptic(); trackViewModel.cycle
+134  4 | val repeatIcon = if (repeatMode == RepeatMode.ONE) Hicon.Rep
+135  4 | Icon(painter = painterResource(repeatIcon), contentDescripti
+136  3 | }
+137  2 | }
+138  1 | }
+139  1 | 
+140  1 | Spacer(modifier = Modifier.weight(1f))
+141  1 | 
+142  2 | Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = 
+143  2 | Icon(Icons.Default.VolumeDown, "Volume Down", tint = seconda
+144  2 | Spacer(modifier = Modifier.width(8.dp))
+145  2 | Slider(value = currentVolume, onValueChange = onVolumeChange
+146  2 | Spacer(modifier = Modifier.width(8.dp))
+147  2 | Icon(Icons.Default.VolumeUp, "Volume Up", tint = secondaryTe
+148  1 | }
+149  1 | 
+150  1 | Spacer(modifier = Modifier.height(24.dp))
+151  1 | 
+152  2 | Row(modifier = Modifier.fillMaxWidth().padding(bottom = 32.d
+153  2 | HiconButton(icon = Hicon.Queue, contentDescription = "Queue"
+154  2 | IconButton(onClick = onDevicesClick) { Icon(Icons.Default.Bl
+155  3 | IconButton(onClick = onTimerClick) {
+156  3 | val sleepTimer by trackViewModel.sleepTimerMinutesLeft.colle
+157  3 | Icon(if (sleepTimer != null) Icons.Default.Timer else Icons.
+158  2 | }
+159  2 | HiconButton(icon = Hicon.Lyrics, contentDescription = "Lyric
+160  1 | }
+161  0 | }
+162 -1 | }
+163 -1 | 
+164 -1 | @OptIn(ExperimentalMaterial3Api::class)
+165 -1 | @Composable
+166  0 | fun QueueView(queueListState: LazyListState, trackViewModel:
+167  0 | val queue by trackViewModel.queue.collectAsStateWithLifecycl
+168  0 | 
+169  0 | // Stable keys by generating occurrences
+170  1 | val keys = remember(queue) {
+171  1 | val occurrences = mutableMapOf<Int, Int>()
+172  2 | queue.map { track ->
+173  2 | val count = (occurrences[track.id] ?: 0) + 1
+174  2 | occurrences[track.id] = count
+175  2 | "queue_${track.id}_$count"
+176  1 | }
+177  0 | }
+178  0 | 
+179  1 | if (queue.isEmpty()) {
+180  1 | state = queueListState,
+181  1 | modifier = Modifier.fillMaxSize(),
+182  1 | contentPadding = PaddingValues(start = 16.dp, top = 12.dp, e
+183  1 | verticalArrangement = Arrangement.spacedBy(8.dp)
+184  2 | ) {
+185  3 | itemsIndexed(queue, key = { index, _ -> keys.getOrNull(index
+186  3 | val isCurrent = track.id == currentTrack?.id
+187  3 | val dismissState = rememberSwipeToDismissBoxState(
+188  4 | confirmValueChange = {
+189  5 | if (it == SwipeToDismissBoxValue.EndToStart || it == SwipeTo
+190  5 | trackViewModel.removeFromQueue(track)
+191  5 | true
+192  4 | } else false
+193  3 | }
+194  3 | )
+195  3 | 
+196  2 | }
+197  1 | },
+198  1 | modifier = Modifier.animateItem()
+199  2 | ) {
+200  2 | Row(
+201  2 | modifier = Modifier.fillMaxWidth().background(Color.Transpar
+202  2 | verticalAlignment = Alignment.CenterVertically
+203  3 | ) {
+204  3 | TrackCover(coverUrl = track.coverUrl, contentDescription = n
+205  3 | Spacer(modifier = Modifier.width(12.dp))
+206  4 | Column(modifier = Modifier.weight(1f)) {
+207  4 | Text(track.title, color = if (isCurrent) Color(0xFFB39DDB) e
+208  4 | Text(track.artist, color = Color.Gray, fontSize = 14.sp, max
+209  3 | }
+210  4 | if (index > 0) {
+211  4 | IconButton(onClick = { trackViewModel.reorderQueue(index, in
+212  3 | }
+213  4 | if (index < queue.size - 1) {
+214  4 | IconButton(onClick = { trackViewModel.reorderQueue(index, in
+215  3 | }
+216  2 | }
+217  1 | }
+218  0 | }
+219 -1 | }
+220 -2 | }
+221 -3 | }
+222 -3 | 
+223 -3 | @Composable
+224 -2 | fun LyricsView(lyricsListState: LazyListState, trackViewMode
+225 -2 | val rawLyrics = currentTrack?.lyrics
+226 -1 | if (rawLyrics.isNullOrBlank()) {
+227 -2 | }
+228 -3 | }
+229 -3 | } else {
+230 -3 | val parsedLrc = remember(rawLyrics) { parseLrc(rawLyrics) }
+231 -2 | if (parsedLrc.isNotEmpty()) {
+232 -2 | var followCurrentLyric by remember { mutableStateOf(true) }
+233 -2 | 
+234 -2 | // Recompute active line robustly
+235 -1 | val currentLineIndex = remember(parsedLrc, positionMs) {
+236 -1 | parsedLrc.indexOfLast { it.startTimeMs <= positionMs }.coerc
+237 -2 | }
+238 -2 | 
+239 -2 | // Detect user scrolling to suspend follow mode
+240 -1 | LaunchedEffect(lyricsListState.isScrollInProgress) {
+241  0 | if (lyricsListState.isScrollInProgress) {
+242  0 | followCurrentLyric = false
+243 -1 | }
+244 -2 | }
+245 -2 | 
+246 -2 | // Auto-scroll when active line changes and follow mode is e
+247 -1 | LaunchedEffect(currentLineIndex, followCurrentLyric) {
+248  0 | if (followCurrentLyric && parsedLrc.isNotEmpty()) {
+249  0 | val index = currentLineIndex.coerceIn(0, parsedLrc.size - 1)
+250  0 | val viewportHeight = lyricsListState.layoutInfo.viewportEndO
+251  1 | if (viewportHeight > 0) {
+252  1 | lyricsListState.animateScrollToItem(index, scrollOffset = -v
+253  1 | } else {
+254  1 | lyricsListState.animateScrollToItem(maxOf(0, index - 2))
+255  0 | }
+256 -1 | }
+257 -2 | }
+258 -2 | 
+259 -2 | horizontalAlignment = Alignment.CenterHorizontally
+260 -1 | ) {
+261  0 | itemsIndexed(parsedLrc, key = { index, _ -> "lyric_$index" }
+262  0 | val isCurrent = index == currentLineIndex
+263  0 | Text(
+264  0 | text = line.text,
+265  0 | color = if (isCurrent) Color.White else Color.Gray.copy(alph
+266  0 | fontSize = if (isCurrent) 24.sp else 18.sp,
+267  0 | fontWeight = if (isCurrent) FontWeight.ExtraBold else FontWe
+268  0 | textAlign = TextAlign.Center,
+269  0 | modifier = Modifier
+270  0 | .fillMaxWidth()
+271  0 | .padding(vertical = 12.dp)
+272  1 | .clickable {
+273  1 | followCurrentLyric = true
+274  1 | val targetP = line.startTimeMs.toFloat() / (currentTrack?.du
+275  1 | trackViewModel.updateProgress(targetP)
+276  0 | }
+277  0 | )
+278 -1 | }
+279 -2 | }
+280 -2 | 
+281 -2 | // Floating "Jump to current" button
+282 -2 | AnimatedVisibility(
+283 -2 | visible = !followCurrentLyric,
+284 -2 | enter = fadeIn() + slideInVertically { it },
+285 -2 | exit = fadeOut() + slideOutVertically { it },
+286 -2 | modifier = Modifier.align(Alignment.BottomCenter).padding(bo
+287 -1 | ) {
+288 -1 | ExtendedFloatingActionButton(
+289 -1 | onClick = { followCurrentLyric = true },
+290 -1 | containerColor = Color(0xFFB39DDB),
+291 -1 | contentColor = Color.Black,
+292 -1 | icon = { Icon(Icons.Default.MyLocation, "Jump to current lyr
+293 -1 | text = { Text("Current lyric", fontWeight = FontWeight.Bold)
+294 -1 | )
+295 -2 | }
+296 -3 | }
+297 -3 | } else {
+298 -4 | }
+299 -4 | 
+300 -4 | data class LrcLine(val startTimeMs: Long, val text: String)
+301 -4 | 
+302 -3 | fun parseLrc(lrcContent: String): List<LrcLine> {
+303 -3 | val regex = Regex("\\[(\\d{2}):(\\d{2})\\.(\\d{2,3})\\](.*)"
+304 -3 | val lines = lrcContent.lines()
+305 -3 | val parsedLines = mutableListOf<LrcLine>()
+306 -2 | for (line in lines) {
+307 -2 | val matchResult = regex.matchEntire(line.trim())
+308 -1 | if (matchResult != null) {
+309 -1 | val (minStr, secStr, msStr, text) = matchResult.destructured
+310 -1 | val min = minStr.toLong()
+311 -1 | val sec = secStr.toLong()
+312 -1 | val ms = if (msStr.length == 2) msStr.toLong() * 10 else msS
+313 -1 | val timeMs = min * 60000 + sec * 1000 + ms
+314 -1 | parsedLines.add(LrcLine(timeMs, text.trim()))
+315 -2 | }
+316 -3 | }
+317 -3 | return parsedLines
+318 -4 | }

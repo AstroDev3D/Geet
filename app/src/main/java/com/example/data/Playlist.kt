@@ -17,5 +17,6 @@ data class Playlist(
 )
 data class PlaylistTrackCrossRef(
     val playlistId: Int,
-    val trackId: Int
+    val trackId: Int,
+    val sortOrder: Long = System.currentTimeMillis()
 )

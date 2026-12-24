@@ -1,62 +1,127 @@
 package com.example.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.DragHandle
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.RemoveCircleOutline
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil.compose.AsyncImage
 import com.example.data.Track
-import com.example.data.Playlist
-import kotlinx.coroutines.flow.map
+import com.example.ui.components.Hicon
+import com.example.ui.components.SongActionMenu
+import com.example.ui.components.TrackDetailsDialog
+import org.burnoutcrew.reorderable.ReorderableItem
+import org.burnoutcrew.reorderable.detectReorder
+import org.burnoutcrew.reorderable.rememberReorderableLazyListState
+import org.burnoutcrew.reorderable.reorderable
 
-@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun PlaylistDetailScreen(
     playlistId: Long,
     onNavigateBack: () -> Unit,
-    trackViewModel: TrackViewModel?
+    trackViewModel: TrackViewModel,
+    bottomInset: PaddingValues = PaddingValues(0.dp)
 ) {
-    val playlists by trackViewModel?.playlists?.collectAsStateWithLifecycle(initialValue = emptyList()) ?: remember { mutableStateOf(emptyList()) }
+    val playlists by trackViewModel.playlists.collectAsStateWithLifecycle(initialValue = emptyList())
     val playlist = playlists.find { it.id == playlistId.toInt() }
-    
-    val tracksFlow = remember(playlistId) { trackViewModel?.getTracksForPlaylist(playlistId.toInt()) }
-    val tracks by tracksFlow?.collectAsStateWithLifecycle(initialValue = emptyList()) ?: remember { mutableStateOf(emptyList()) }
-    
-    val currentTrack by trackViewModel?.currentTrack?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(null) }
-    val isPlaying by trackViewModel?.isPlaying?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(false) }
+
+    var sortMode by remember { mutableStateOf<SortMode?>(null) }
+
+    val tracksFlow = remember(playlistId) { trackViewModel.getTracksForPlaylist(playlistId.toInt()) }
+    val tracks by tracksFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+
+    var localTracks by remember { mutableStateOf(emptyList<Track>()) }
+    LaunchedEffect(tracks, sortMode) {
+        localTracks = if (sortMode != null) {
+            tracks.sortedByMode(sortMode!!)
+        } else {
+            tracks
+        }
+    }
+
+    val state = rememberReorderableLazyListState(
+        onMove = { from, to ->
+            localTracks = localTracks.toMutableList().apply {
+                val fromIndex = from.index - 1
+                val toIndex = to.index - 1
+                if (fromIndex in indices && toIndex in indices) {
+                    add(toIndex, removeAt(fromIndex))
+                }
+            }
+        },
+        onDragEnd = { _, _ ->
+            trackViewModel.reorderPlaylistTracks(playlistId.toInt(), localTracks.map { it.id })
+        }
+    )
+
+    val currentTrack by trackViewModel.currentTrack.collectAsStateWithLifecycle()
 
     var showTrackMenu by remember { mutableStateOf<Track?>(null) }
+    var showTrackDetails by remember { mutableStateOf<Track?>(null) }
     var showAddToPlaylistTrack by remember { mutableStateOf<Track?>(null) }
 
-    val bgColor = Color(0xFF121212)
-    val headerColor = Color(0xFF282828)
-    val primaryTextColor = Color.White
-    val secondaryTextColor = Color.White.copy(alpha = 0.6f)
-    val controlBgColor = Color(0xFF333333)
-    val accentColor = Color(0xFFBB86FC)
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val bgColor = MaterialTheme.colorScheme.background
+    val headerColor = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.22f else 0.12f)
+    val primaryTextColor = MaterialTheme.colorScheme.onBackground
+    val secondaryTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val controlBgColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    val accentColor = MaterialTheme.colorScheme.primary
 
     Box(modifier = Modifier.fillMaxSize().background(bgColor)) {
         if (playlist == null) {
-            Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
                 Text("Playlist not found", color = primaryTextColor)
                 Spacer(modifier = Modifier.height(16.dp))
                 Button(onClick = onNavigateBack) { Text("Go Back") }
@@ -65,31 +130,63 @@ fun PlaylistDetailScreen(
         }
 
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 16.dp)
+            state = state.listState,
+            modifier = Modifier
+                .fillMaxSize()
+                .reorderable(state),
+            contentPadding = PaddingValues(bottom = bottomInset.calculateBottomPadding() + 16.dp)
         ) {
-            item {
-                Box(modifier = Modifier.fillMaxWidth().background(Brush.verticalGradient(colors = listOf(headerColor, bgColor))).padding(top = 48.dp, bottom = 24.dp)) {
+            item(key = "playlist_header") {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Brush.verticalGradient(colors = listOf(headerColor, bgColor)))
+                        .statusBarsPadding()
+                        .padding(top = 8.dp, bottom = 20.dp)
+                ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
-                        Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = onNavigateBack) {
-                                Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = primaryTextColor)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconButton(onClick = onNavigateBack, modifier = Modifier.size(48.dp)) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = "Back",
+                                    tint = primaryTextColor
+                                )
                             }
                             Spacer(modifier = Modifier.weight(1f))
                         }
-                        
-                        Row(modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp)) {
-                            Surface(shape = RoundedCornerShape(16.dp), color = controlBgColor, modifier = Modifier.size(120.dp)) {
-                                if (tracks.isNotEmpty()) {
-                                    TrackCover(coverUrl = tracks.first().coverUrl, contentDescription = null, modifier = Modifier.fillMaxSize())
+
+                        Row(modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp)) {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = controlBgColor,
+                                modifier = Modifier.size(116.dp)
+                            ) {
+                                val cover = playlist.customArtworkUri?.takeIf { it.isNotBlank() }
+                                    ?: tracks.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl
+                                if (cover != null) {
+                                    TrackCover(coverUrl = cover, contentDescription = null, modifier = Modifier.fillMaxSize())
                                 } else {
                                     Box(contentAlignment = Alignment.Center) {
-                                        Icon(Icons.Default.QueueMusic, contentDescription = null, tint = secondaryTextColor, modifier = Modifier.size(48.dp))
+                                        Icon(
+                                            painter = painterResource(Hicon.Queue),
+                                            contentDescription = null,
+                                            tint = secondaryTextColor,
+                                            modifier = Modifier.size(44.dp)
+                                        )
                                     }
                                 }
                             }
-                            Spacer(modifier = Modifier.width(24.dp))
-                            Column(verticalArrangement = Arrangement.Center, modifier = Modifier.height(120.dp)) {
+                            Spacer(modifier = Modifier.width(20.dp))
+                            Column(
+                                verticalArrangement = Arrangement.Center,
+                                modifier = Modifier.height(116.dp)
+                            ) {
                                 Text(
                                     text = playlist.name,
                                     color = primaryTextColor,
@@ -98,7 +195,7 @@ fun PlaylistDetailScreen(
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                Spacer(modifier = Modifier.height(8.dp))
+                                Spacer(modifier = Modifier.height(6.dp))
                                 val totalDurSecs = tracks.sumOf { it.durationMs } / 1000
                                 val totalDurStr = if (totalDurSecs > 3600) {
                                     String.format("%d:%02d:%02d", totalDurSecs / 3600, (totalDurSecs % 3600) / 60, totalDurSecs % 60)
@@ -106,146 +203,175 @@ fun PlaylistDetailScreen(
                                     String.format("%d:%02d", totalDurSecs / 60, totalDurSecs % 60)
                                 }
                                 Text(
-                                    text = "${tracks.size} songs • $totalDurStr",
+                                    text = "${tracks.size} ${if (tracks.size == 1) "song" else "songs"} • $totalDurStr",
                                     color = secondaryTextColor,
                                     fontSize = 14.sp
                                 )
                             }
                         }
-                        
-                        Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                            Button(
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            SortButton(
+                                currentSortMode = sortMode ?: SortMode.DATE_OLDEST,
+                                onSortModeChange = { sortMode = it },
+                                primaryTextColor = primaryTextColor,
+                                controlBgColor = controlBgColor
+                            )
+                            FilledTonalButton(
                                 onClick = {
-                                    if (tracks.isNotEmpty()) {
-                                        trackViewModel?.setQueue(tracks.shuffled())
-                                        trackViewModel?.playTrack(tracks.random())
+                                    if (localTracks.isNotEmpty()) {
+                                        val shuffled = localTracks.shuffled()
+                                        trackViewModel.setQueue(shuffled)
+                                        trackViewModel.playTrack(shuffled.first())
                                     }
                                 },
-                                colors = ButtonDefaults.buttonColors(containerColor = controlBgColor),
                                 shape = CircleShape,
-                                modifier = Modifier.weight(1f).height(48.dp)
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
                             ) {
-                                Icon(Icons.Default.Shuffle, contentDescription = null, tint = primaryTextColor)
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Shuffle", color = primaryTextColor)
+                                Icon(painter = painterResource(Hicon.Shuffle), contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Shuffle", fontWeight = FontWeight.SemiBold)
                             }
                             Button(
                                 onClick = {
-                                    if (tracks.isNotEmpty()) {
-                                        trackViewModel?.setQueue(tracks)
-                                        trackViewModel?.playTrack(tracks.first())
+                                    if (localTracks.isNotEmpty()) {
+                                        trackViewModel.setQueue(localTracks)
+                                        trackViewModel.playTrack(localTracks.first())
                                     }
                                 },
-                                colors = ButtonDefaults.buttonColors(containerColor = primaryTextColor),
                                 shape = CircleShape,
-                                modifier = Modifier.weight(1f).height(48.dp)
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
                             ) {
-                                Icon(Icons.Default.PlayArrow, contentDescription = null, tint = bgColor)
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Play", color = bgColor)
+                                Icon(painter = painterResource(Hicon.Play), contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Play", fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
                 }
             }
-            
-            items(tracks) { track ->
-                val isPlayingTrack = currentTrack?.id == track.id
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .combinedClickable(
-                            onClick = {
-                                trackViewModel?.setQueue(tracks)
-                                trackViewModel?.playTrack(track)
-                            },
-                            onLongClick = { showTrackMenu = track }
-                        )
-                        .background(if (isPlayingTrack) Color.White.copy(alpha = 0.05f) else Color.Transparent)
-                        .padding(horizontal = 24.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(modifier = Modifier.size(50.dp)) {
-                        TrackCover(coverUrl = track.coverUrl, contentDescription = null, modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp)))
-                    }
-                    Spacer(modifier = Modifier.width(16.dp))
-                    Column(modifier = Modifier.weight(1f)) {
+
+            if (localTracks.isEmpty()) {
+                item(key = "playlist_empty") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 32.dp, vertical = 48.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
                         Text(
-                            text = track.title,
-                            color = if (isPlayingTrack) accentColor else primaryTextColor,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = track.artist,
+                            text = "No songs in this playlist yet.",
                             color = secondaryTextColor,
-                            fontSize = 13.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            fontSize = 15.sp
                         )
-                    }
-                    IconButton(onClick = { showTrackMenu = track }) {
-                        Icon(Icons.Default.MoreVert, contentDescription = "More", tint = secondaryTextColor)
                     }
                 }
             }
-        }
-    }
-    
-    if (showTrackMenu != null) {
-        val track = showTrackMenu!!
-        ModalBottomSheet(
-            onDismissRequest = { showTrackMenu = null },
-            containerColor = Color(0xFF1E1E1E)
-        ) {
-            Column(modifier = Modifier.fillMaxWidth().padding(bottom = 32.dp)) {
-                val isFav = track.isFavorite
-                val options = listOf(
-                    "Play Next" to Icons.Default.PlaylistPlay,
-                    "Add to Queue" to Icons.Default.QueueMusic,
-                    if (isFav) "Remove from Favorites" to Icons.Default.FavoriteBorder else "Add to Favorites" to Icons.Default.Favorite,
-                    "Add to Playlist" to Icons.Default.PlaylistAdd,
-                    "Remove from Playlist" to Icons.Default.RemoveCircleOutline
-                )
-                options.forEach { (text, icon) ->
+
+            items(localTracks, key = { it.id }) { track ->
+                ReorderableItem(state, key = track.id) { isDragging ->
+                    val elevation = if (isDragging) 8.dp else 0.dp
+                    val isPlayingTrack = currentTrack?.id == track.id
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable {
-                                when (text) {
-                                    "Play Next" -> { /* Implement play next */ }
-                                    "Add to Queue" -> { /* Implement add to queue */ }
-                                    "Remove from Favorites", "Add to Favorites" -> trackViewModel?.toggleFavorite(track)
-                                    "Add to Playlist" -> showAddToPlaylistTrack = track
-                                    "Remove from Playlist" -> {
-                                        trackViewModel?.removeTrackFromPlaylist(playlistId.toInt(), track.id)
-                                        showTrackMenu = null
-                                    }
+                            .shadow(elevation)
+                            .background(
+                                when {
+                                    isPlayingTrack -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
+                                    isDragging -> controlBgColor
+                                    else -> Color.Transparent
                                 }
-                                showTrackMenu = null
-                            }
-                            .padding(16.dp),
+                            )
+                            .combinedClickable(
+                                onClick = {
+                                    trackViewModel.setQueue(localTracks)
+                                    trackViewModel.playTrack(track)
+                                },
+                                onLongClick = { showTrackMenu = track }
+                            )
+                            .padding(horizontal = 20.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(icon, contentDescription = null, tint = if (text.contains("Favorite") && isFav) accentColor else Color.White)
-                        Spacer(modifier = Modifier.width(16.dp))
-                        Text(text, color = Color.White, fontSize = 16.sp)
+                        Box(modifier = Modifier.size(50.dp)) {
+                            TrackCover(
+                                coverUrl = track.coverUrl,
+                                contentDescription = "${track.title} cover",
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(RoundedCornerShape(10.dp))
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = track.title,
+                                color = if (isPlayingTrack) accentColor else primaryTextColor,
+                                fontSize = 15.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.height(3.dp))
+                            Text(
+                                text = track.artist,
+                                color = secondaryTextColor,
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        IconButton(onClick = { showTrackMenu = track }, modifier = Modifier.size(48.dp)) {
+                            Icon(Icons.Default.MoreVert, contentDescription = "More", tint = secondaryTextColor)
+                        }
+                        Icon(
+                            imageVector = Icons.Default.DragHandle,
+                            contentDescription = "Drag to reorder",
+                            tint = secondaryTextColor,
+                            modifier = Modifier
+                                .padding(horizontal = 4.dp)
+                                .detectReorder(state)
+                        )
                     }
                 }
             }
         }
     }
-    
+
+    showTrackMenu?.let { track ->
+        SongActionMenu(
+            track = track,
+            trackViewModel = trackViewModel,
+            onDismiss = { showTrackMenu = null },
+            showLibrary = false,
+            onDetails = { showTrackDetails = it },
+            onAddToPlaylist = { showAddToPlaylistTrack = it },
+            onDeleteTrack = {
+                trackViewModel.removeTrackFromPlaylist(playlistId.toInt(), it.id)
+            },
+            deleteActionLabel = "Remove from Playlist"
+        )
+    }
+
+    showTrackDetails?.let { track ->
+        TrackDetailsDialog(track = track, onDismiss = { showTrackDetails = null })
+    }
+
     showAddToPlaylistTrack?.let { safeTrack ->
-        if (trackViewModel != null) {
-            AddToPlaylistDialog(
-                track = safeTrack,
-                trackViewModel = trackViewModel,
-                onDismissRequest = { showAddToPlaylistTrack = null }
-            )
-        }
+        AddToPlaylistDialog(
+            track = safeTrack,
+            trackViewModel = trackViewModel,
+            onDismissRequest = { showAddToPlaylistTrack = null }
+        )
     }
 }

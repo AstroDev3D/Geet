@@ -1,0 +1,1 @@
+sed -i '/val allMusic/a \    val likedTracks: StateFlow<List<Track>> = repository.likedTracks.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())' app/src/main/java/com/example/ui/TrackViewModel.kt

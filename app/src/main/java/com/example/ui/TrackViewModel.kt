@@ -1,6 +1,7 @@
 package com.example.ui
 
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.widget.Toast
@@ -13,6 +14,12 @@ import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModel
+
+import android.provider.OpenableColumns
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.MediaItem
@@ -33,10 +40,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+
+
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
 
 enum class RepeatMode { OFF, ALL, ONE }
 
@@ -70,12 +79,18 @@ sealed interface ImportState {
     data class Failed(val message: String) : ImportState
 }
 
+
+enum class SortOrder {
+    TITLE_ASC, TITLE_DESC, ARTIST_ASC, ARTIST_DESC, DATE_ADDED_ASC, DATE_ADDED_DESC
+}
+
 class TrackViewModel(
     application: android.app.Application,
     private val repository: com.example.data.TrackRepository
 ) : androidx.lifecycle.AndroidViewModel(application) {
 
     private val diagnosticsExceptionHandler = com.example.util.GlobalExceptionHandler.getCoroutineExceptionHandler(application)
+    private val settingsRepository = com.example.data.settings.GeetSettingsRepository.getInstance(application)
 
     private var mediaControllerFuture: ListenableFuture<MediaController>? = null
     
@@ -96,10 +111,25 @@ class TrackViewModel(
 
     private val _sleepTimerMinutesLeft = MutableStateFlow<Int?>(null)
 
-    private val _useCrossfade = MutableStateFlow(false)
-    val useCrossfade: StateFlow<Boolean> = _useCrossfade.asStateFlow()
+    private val playbackPrefs = com.example.data.PlaybackPreferences(application)
+    val useCrossfade: StateFlow<Boolean> = playbackPrefs.crossfadeEnabled
     private val _queue = MutableStateFlow<List<Track>>(emptyList())
     val queue: StateFlow<List<Track>> = _queue.asStateFlow()
+
+    private val _lockedQueueItems = MutableStateFlow<Set<String>>(emptySet())
+    val lockedQueueItems: StateFlow<Set<String>> = _lockedQueueItems.asStateFlow()
+    
+    fun toggleQueueItemLock(key: String) {
+        val current = _lockedQueueItems.value.toMutableSet()
+        if (current.contains(key)) {
+            current.remove(key)
+        } else {
+            current.add(key)
+        }
+        _lockedQueueItems.value = current
+    }
+    
+
 
     
     fun startSleepTimer(minutes: Int) {
@@ -123,9 +153,7 @@ class TrackViewModel(
         _sleepTimerMinutesLeft.value = null
     }
 
-    fun toggleCrossfade() {
-        _useCrossfade.value = !_useCrossfade.value
-    }
+    fun toggleCrossfade() { playbackPrefs.setCrossfadeEnabled(!useCrossfade.value) }
     
     private val _useDynamicColors = MutableStateFlow(true)
     val useDynamicColors: StateFlow<Boolean> = _useDynamicColors.asStateFlow()
@@ -157,6 +185,8 @@ class TrackViewModel(
     val isPlaying: StateFlow<Boolean> = _isPlaying
 
     private val _progress = MutableStateFlow(0f)
+    private val _playbackPositionMs = MutableStateFlow(0L)
+    val playbackPositionMs: StateFlow<Long> = _playbackPositionMs.asStateFlow()
     val progress: StateFlow<Float> = _progress
 
     private val _playbackSpeed = MutableStateFlow(1f)
@@ -182,37 +212,55 @@ class TrackViewModel(
         )
 
     @kotlinx.coroutines.ExperimentalCoroutinesApi
-    val tracks: StateFlow<List<Track>> = _searchQuery
-        .flatMapLatest { query ->
-            if (query.isBlank()) {
-                repository.allTracks
-            } else {
-                repository.searchTracks(query)
+    private val _sortOrder = MutableStateFlow(SortOrder.DATE_ADDED_DESC)
+    val sortOrder: StateFlow<SortOrder> = _sortOrder.asStateFlow()
+
+    fun setSortOrder(order: SortOrder) {
+        _sortOrder.value = order
+    }
+
+    val tracks: StateFlow<List<Track>> = kotlinx.coroutines.flow.combine(_searchQuery, _sortOrder) { query, order ->
+        Pair(query, order)
+    }.flatMapLatest { (query, order) ->
+        val baseFlow = if (query.isBlank()) repository.allTracks else repository.searchTracks(query)
+        baseFlow.map { list ->
+            when (order) {
+                SortOrder.TITLE_ASC -> list.sortedBy { it.title.lowercase() }
+                SortOrder.TITLE_DESC -> list.sortedByDescending { it.title.lowercase() }
+                SortOrder.ARTIST_ASC -> list.sortedBy { it.artist.lowercase() }
+                SortOrder.ARTIST_DESC -> list.sortedByDescending { it.artist.lowercase() }
+                SortOrder.DATE_ADDED_ASC -> list.sortedBy { it.id }
+                SortOrder.DATE_ADDED_DESC -> list.sortedByDescending { it.id }
             }
         }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
-            initialValue = emptyList()
-        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList()
+    )
+
+    val favoriteTracks: kotlinx.coroutines.flow.StateFlow<List<com.example.data.Track>> = repository.favoriteTracks
+        .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val pinnedTracks: kotlinx.coroutines.flow.StateFlow<List<com.example.data.Track>> = repository.pinnedTracks
+        .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5000), emptyList())
+
+    
+
+    val recentTracks: kotlinx.coroutines.flow.StateFlow<List<com.example.data.Track>> = repository.recentTracksByDate.stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5000), emptyList())
+
+    
+
 
     init {
-        val sessionToken = SessionToken(
-            getApplication(),
-            ComponentName(getApplication(), PlaybackService::class.java)
-        )
-        val controllerFuture = MediaController.Builder(getApplication(), sessionToken).buildAsync()
-        mediaControllerFuture = controllerFuture
-        
-        _controllerState.value = ControllerState.CONNECTING
-
-        viewModelScope.launch {
-            val tracksList = repository.allTracks.first()
-            run {
+        viewModelScope.launch(diagnosticsExceptionHandler) {
+            try {
+                val tracksList = repository.allTracks.first()
                 for (track in tracksList) {
                     if (track.coverUrl.isEmpty()) {
                         val file = java.io.File(track.localFilePath)
-                        if (file.exists()) {
+                        val exists = try { file.exists() } catch (e: Exception) { false }
+                        if (exists) {
                             val metadata = com.example.util.AudioMetadataExtractor.extractFromFile(getApplication(), file)
                             if (!metadata.coverPath.isNullOrEmpty()) {
                                 repository.updateCoverUrl(track.id, "file://${metadata.coverPath}")
@@ -220,15 +268,69 @@ class TrackViewModel(
                         }
                     }
                 }
+            } catch (e: Exception) {
+                android.util.Log.w("TrackViewModel", "Startup track cover scan encountered non-fatal error: ${e.message}")
             }
         }
 
-        
-        controllerFuture.addListener({
-            try {
-                val controller = controllerFuture.get()
+        try {
+            val sessionToken = SessionToken(
+                getApplication(),
+                ComponentName(getApplication(), PlaybackService::class.java)
+            )
+            val controllerFuture = MediaController.Builder(getApplication(), sessionToken).buildAsync()
+            mediaControllerFuture = controllerFuture
+            
+            _controllerState.value = ControllerState.CONNECTING
+
+            controllerFuture.addListener({
+                try {
+                    val controller = controllerFuture.get()
                 mediaController = controller
                 _controllerState.value = ControllerState.CONNECTED
+                
+                try {
+                    val savedSettings = settingsRepository.settings.value
+                    if (savedSettings.rememberShuffleRepeat) {
+                        controller.shuffleModeEnabled = savedSettings.savedShuffleEnabled
+                        controller.repeatMode = when (savedSettings.savedRepeatMode) {
+                            1 -> Player.REPEAT_MODE_ALL
+                            2 -> Player.REPEAT_MODE_ONE
+                            else -> Player.REPEAT_MODE_OFF
+                        }
+                    }
+                    val targetSpeed = savedSettings.defaultPlaybackSpeed.coerceIn(0.5f, 2.0f)
+                    if (targetSpeed != 1.0f) {
+                        _playbackSpeed.value = targetSpeed
+                        controller.setPlaybackParameters(PlaybackParameters(targetSpeed))
+                    }
+                    _isShuffleEnabled.value = controller.shuffleModeEnabled
+                    _repeatMode.value = when (controller.repeatMode) {
+                        Player.REPEAT_MODE_ALL -> RepeatMode.ALL
+                        Player.REPEAT_MODE_ONE -> RepeatMode.ONE
+                        else -> RepeatMode.OFF
+                    }
+                    _isPlaying.value = controller.isPlaying
+                } catch (e: Throwable) {
+                    android.util.Log.w("TrackViewModel", "Initial controller state read error: ${e.message}")
+                }
+                
+                try {
+                    controller.currentMediaItem?.mediaId?.toIntOrNull()?.let { id ->
+                        viewModelScope.launch {
+                            val tracksList = repository.allTracks.first()
+                            val track = tracksList.find { it.id == id }
+                            if (track != null) {
+                                _currentTrack.value = track
+                                com.example.util.AppDiagnostics.currentTrackName = track.title
+                            }
+                        }
+                    }
+                } catch (e: Throwable) {
+                    android.util.Log.w("TrackViewModel", "Initial media item check error: ${e.message}")
+                }
+                
+                startProgressUpdater()
                 
                 controller.addListener(object : Player.Listener {
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -239,11 +341,14 @@ class TrackViewModel(
                         super.onMediaItemTransition(mediaItem, reason)
                         android.util.Log.i("GeetPlayback", "onMediaItemTransition: reason=$reason, mediaId=${mediaItem?.mediaId}")
                         mediaItem?.mediaId?.toIntOrNull()?.let { id ->
-                            val currentList = if (_queue.value.isNotEmpty()) _queue.value else tracks.value
-                            val track = currentList.find { it.id == id }
-                            if (track != null) {
-                                _currentTrack.value = track
-                                com.example.util.AppDiagnostics.currentTrackName = track.title
+                            viewModelScope.launch {
+                                val tracksList = repository.allTracks.first()
+                                val track = tracksList.find { it.id == id }
+                                if (track != null) {
+                                    _currentTrack.value = track
+                                    com.example.util.AppDiagnostics.currentTrackName = track.title
+                                    if (playbackPrefs.saveMusicHistory.value) { repository.updateLastPlayed(track.id, System.currentTimeMillis()) }
+                                }
                             }
                         }
                     }
@@ -252,17 +357,30 @@ class TrackViewModel(
                         // STATE_ENDED is handled natively by ExoPlayer if queue is synced
                     }
                     
+                    override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+                        _isShuffleEnabled.value = shuffleModeEnabled
+                    }
+                    
+                    override fun onRepeatModeChanged(repeatMode: Int) {
+                        _repeatMode.value = when (repeatMode) {
+                            Player.REPEAT_MODE_ALL -> RepeatMode.ALL
+                            Player.REPEAT_MODE_ONE -> RepeatMode.ONE
+                            else -> RepeatMode.OFF
+                        }
+                    }
+                    
                     override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                         android.util.Log.e("GeetPlayback", "PLAYER_ERROR code=${error.errorCode} name=${error.errorCodeName} message=${error.message}")
                         _isPlaying.value = false
                         
-                        // Automatically skip to next track if file is missing/unreadable to prevent being stuck
-                        if (error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND) {
+                        val autoSkip = settingsRepository.settings.value.autoSkipFailedTracks
+                        val isUnreadable = error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND
+                        if (autoSkip || isUnreadable) {
                             playNext()
                         }
                         
                         viewModelScope.launch(kotlinx.coroutines.Dispatchers.Main) {
-                            val msg = if (error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND) "Skipping unreadable track" else "Playback error: ${error.message}"
+                            val msg = if (autoSkip || isUnreadable) "Skipping unreadable track" else "Playback error: ${error.message}"
                             android.widget.Toast.makeText(getApplication(), msg, android.widget.Toast.LENGTH_SHORT).show()
                         }
                     }
@@ -273,11 +391,15 @@ class TrackViewModel(
                         playMedia(track)
                     }
                 }
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 android.util.Log.e("GeetPlayback", "CONTROLLER_FAILED", e)
                 _controllerState.value = ControllerState.FAILED
             }
-        }, MoreExecutors.directExecutor())
+        }, androidx.core.content.ContextCompat.getMainExecutor(getApplication()))
+        } catch (e: Throwable) {
+            android.util.Log.e("GeetPlayback", "Failed to initialize MediaController in ViewModel", e)
+            _controllerState.value = ControllerState.FAILED
+        }
     }
 fun updateSearchQuery(query: String) {
         _searchQuery.value = query
@@ -291,6 +413,21 @@ fun updateSearchQuery(query: String) {
                 playTrack(tracksList.first())
             }
         }
+    }
+
+    fun syncPlayerState() {
+        val controller = mediaController ?: return
+        controller.currentMediaItem?.mediaId?.toIntOrNull()?.let { id ->
+            viewModelScope.launch {
+                val tracksList = repository.allTracks.first()
+                val track = tracksList.find { it.id == id }
+                if (track != null) {
+                    _currentTrack.value = track
+                    com.example.util.AppDiagnostics.currentTrackName = track.title
+                }
+            }
+        }
+        _isPlaying.value = controller.isPlaying
     }
 
     fun playTrack(track: Track) {
@@ -349,11 +486,11 @@ fun updateSearchQuery(query: String) {
             
             // Fade out current track if playing
             if (controller.isPlaying) {
-                if (_useCrossfade.value) {
+                if (useCrossfade.value) {
                     for (i in 20 downTo 1) {
                         if (!isActive) return@launch
                         controller.volume = (i / 20f)
-                        delay(25) // 500ms fade out
+                        delay((playbackPrefs.crossfadeDurationMs.value / 20).toLong())
                     }
                 } else {
                     controller.stop()
@@ -374,7 +511,7 @@ fun updateSearchQuery(query: String) {
                 val mediaItem = MediaItem.fromUri(uri)
                 
                 controller.volume = 1f
-                if (_useCrossfade.value) {
+                if (useCrossfade.value) {
                     controller.volume = 0f
                 }
                 
@@ -387,11 +524,11 @@ fun updateSearchQuery(query: String) {
                 startProgressUpdater()
                 
                 // Fade in new track
-                if (_useCrossfade.value) {
+                if (useCrossfade.value) {
                     for (i in 1..20) {
                         if (!isActive) return@launch
                         controller.volume = (i / 20f)
-                        delay(25) // 500ms fade in
+                        delay((playbackPrefs.crossfadeDurationMs.value / 20).toLong())
                     }
                     controller.volume = 1f
                 }
@@ -412,13 +549,16 @@ fun updateSearchQuery(query: String) {
             while (isActive) {
                 val controller = mediaController
                 if (controller != null && controller.isPlaying) {
-                    val pos = controller.currentPosition.toFloat()
-                    val dur = controller.duration.toFloat()
-                    if (dur > 0 && controller.duration != androidx.media3.common.C.TIME_UNSET) {
-                        _progress.value = (pos / dur).coerceIn(0f, 1f)
+                    val pos = controller.currentPosition
+                    val dur = controller.duration
+                    if (dur > 0 && dur != androidx.media3.common.C.TIME_UNSET) {
+                        _progress.value = (pos.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
                     }
+                    _playbackPositionMs.value = pos
+                } else if (controller != null && !controller.isPlaying) {
+                    _playbackPositionMs.value = controller.currentPosition
                 }
-                delay(500)
+                delay(32)
             }
         }
     }
@@ -426,6 +566,9 @@ fun updateSearchQuery(query: String) {
     fun toggleShuffle() {
         _isShuffleEnabled.value = !_isShuffleEnabled.value
         mediaController?.shuffleModeEnabled = _isShuffleEnabled.value
+        if (settingsRepository.settings.value.rememberShuffleRepeat) {
+            settingsRepository.saveShuffleState(_isShuffleEnabled.value)
+        }
     }
 
     fun cycleRepeatMode() {
@@ -440,6 +583,14 @@ fun updateSearchQuery(query: String) {
             RepeatMode.ONE -> Player.REPEAT_MODE_ONE
         }
         mediaController?.repeatMode = exoRepeatMode
+        if (settingsRepository.settings.value.rememberShuffleRepeat) {
+            val savedOrdinal = when (_repeatMode.value) {
+                RepeatMode.OFF -> 0
+                RepeatMode.ALL -> 1
+                RepeatMode.ONE -> 2
+            }
+            settingsRepository.saveRepeatMode(savedOrdinal)
+        }
     }
 
     fun setLibraryGrouping(grouping: LibraryGrouping) {
@@ -488,6 +639,12 @@ fun updateSearchQuery(query: String) {
 
     fun getTracksForPlaylist(playlistId: Int): Flow<List<Track>> {
         return repository.getTracksForPlaylist(playlistId)
+    }
+
+    fun reorderPlaylistTracks(playlistId: Int, trackIds: List<Int>) {
+        viewModelScope.launch {
+            repository.reorderPlaylistTracks(playlistId, trackIds)
+        }
     }
 
     fun toggleEqualizer(enabled: Boolean) {
@@ -574,6 +731,37 @@ fun updateSearchQuery(query: String) {
         }
     }
 
+
+    fun enqueueNext(track: Track) {
+        val currentQueue = if (_queue.value.isNotEmpty()) _queue.value.toMutableList() else tracks.value.toMutableList()
+        if (settingsRepository.settings.value.preventDuplicateQueue && currentQueue.any { it.id == track.id }) {
+            return
+        }
+        val currentIndex = currentTrack.value?.let { current -> currentQueue.indexOfFirst { it.id == current.id } } ?: -1
+        val insertIndex = if (currentIndex != -1) currentIndex + 1 else 0
+        currentQueue.add(insertIndex, track)
+        _queue.value = currentQueue
+        val mediaItem = androidx.media3.common.MediaItem.Builder()
+            .setMediaId(track.id.toString())
+            .setUri(android.net.Uri.fromFile(java.io.File(track.localFilePath)))
+            .build()
+        mediaController?.addMediaItem(insertIndex, mediaItem)
+    }
+
+    fun enqueue(track: Track) {
+        val currentQueue = if (_queue.value.isNotEmpty()) _queue.value.toMutableList() else tracks.value.toMutableList()
+        if (settingsRepository.settings.value.preventDuplicateQueue && currentQueue.any { it.id == track.id }) {
+            return
+        }
+        currentQueue.add(track)
+        _queue.value = currentQueue
+        val mediaItem = androidx.media3.common.MediaItem.Builder()
+            .setMediaId(track.id.toString())
+            .setUri(android.net.Uri.fromFile(java.io.File(track.localFilePath)))
+            .build()
+        mediaController?.addMediaItem(mediaItem)
+    }
+
     fun playNext() {
         val controller = mediaController
         if (controller != null && controller.hasNextMediaItem()) {
@@ -595,13 +783,20 @@ fun updateSearchQuery(query: String) {
         }
     }
 
-    fun setQueue(newQueue: List<Track>) {
-        android.util.Log.i("GeetPlayback", "setQueue: new queue size=${newQueue.size}")
+fun setQueue(newQueue: List<Track>) {
         _queue.value = newQueue
         syncQueueToPlayer()
     }
-    
+
     fun reorderQueue(fromIndex: Int, toIndex: Int) {
+        val currentQueue = _queue.value.toMutableList()
+        val item = currentQueue.removeAt(fromIndex)
+        currentQueue.add(toIndex, item)
+        _queue.value = currentQueue
+        mediaController?.moveMediaItem(fromIndex, toIndex)
+    }
+
+    fun moveQueueItem(fromIndex: Int, toIndex: Int) {
         val currentQueue = _queue.value.toMutableList()
         if (fromIndex in currentQueue.indices && toIndex in currentQueue.indices) {
             val item = currentQueue.removeAt(fromIndex)
@@ -611,6 +806,28 @@ fun updateSearchQuery(query: String) {
         }
     }
     
+    fun swapQueueItems(idx1: Int, idx2: Int) {
+        val currentQueue = _queue.value.toMutableList()
+        if (idx1 !in currentQueue.indices || idx2 !in currentQueue.indices || idx1 == idx2) return
+        
+        val temp = currentQueue[idx1]
+        currentQueue[idx1] = currentQueue[idx2]
+        currentQueue[idx2] = temp
+        _queue.value = currentQueue
+        
+        val minIdx = minOf(idx1, idx2)
+        val maxIdx = maxOf(idx1, idx2)
+        
+        if (maxIdx - minIdx == 1) {
+            // Adjacent items, only 1 move needed
+            mediaController?.moveMediaItem(maxIdx, minIdx)
+        } else {
+            // Non-adjacent swap requires 2 moves to preserve middle items
+            mediaController?.moveMediaItem(maxIdx, minIdx)
+            mediaController?.moveMediaItem(minIdx + 1, maxIdx)
+        }
+    }
+
     fun removeFromQueue(track: Track) {
         val currentQueue = _queue.value.toMutableList()
         val index = currentQueue.indexOf(track)
@@ -620,7 +837,16 @@ fun updateSearchQuery(query: String) {
             mediaController?.removeMediaItem(index)
         }
     }
-    
+
+    fun removeFromQueueAt(index: Int) {
+        val currentQueue = _queue.value.toMutableList()
+        if (index in currentQueue.indices) {
+            currentQueue.removeAt(index)
+            _queue.value = currentQueue
+            mediaController?.removeMediaItem(index)
+        }
+    }
+
     fun clearQueue() {
         _queue.value = emptyList()
         mediaController?.clearMediaItems()
@@ -653,6 +879,35 @@ fun updateSearchQuery(query: String) {
         if (controller != null && controller.duration > 0) {
             val targetMs = (p * controller.duration).toLong()
             controller.seekTo(targetMs)
+            _playbackPositionMs.value = targetMs
+        }
+    }
+
+    fun setPlaybackSpeed(speed: Float) {
+        val clamped = speed.coerceIn(0.5f, 2.0f)
+        _playbackSpeed.value = clamped
+        mediaController?.setPlaybackParameters(PlaybackParameters(clamped))
+    }
+
+    fun rescanLibraryMetadata() {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO + diagnosticsExceptionHandler) {
+            try {
+                val tracksList = repository.allTracks.first()
+                for (track in tracksList) {
+                    val file = java.io.File(track.localFilePath)
+                    if (file.exists() && (track.coverUrl.isEmpty() || track.lyrics.isNullOrBlank())) {
+                        val metadata = com.example.util.AudioMetadataExtractor.extractFromFile(getApplication(), file)
+                        if (track.coverUrl.isEmpty() && !metadata.coverPath.isNullOrEmpty()) {
+                            repository.updateCoverUrl(track.id, "file://${metadata.coverPath}")
+                        }
+                        if (track.lyrics.isNullOrBlank() && !metadata.lyrics.isNullOrBlank()) {
+                            repository.updateLyrics(track.id, metadata.lyrics)
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                android.util.Log.w("TrackViewModel", "Library metadata rescan error: ${e.message}")
+            }
         }
     }
 
@@ -663,8 +918,7 @@ fun updateSearchQuery(query: String) {
             1.5f -> 2f
             else -> 0.5f
         }
-        _playbackSpeed.value = newSpeed
-        mediaController?.setPlaybackParameters(PlaybackParameters(newSpeed))
+        setPlaybackSpeed(newSpeed)
     }
 
     fun updateTrackLyrics(trackId: Int, lyrics: String) {
@@ -678,12 +932,41 @@ fun updateSearchQuery(query: String) {
         }
     }
 
+    fun toggleSpeedDial(track: Track) {
+        viewModelScope.launch {
+            val newPinned = !track.isPinned
+            val updated = track.copy(isPinned = newPinned)
+            repository.updatePinned(track.id, newPinned)
+            if (_currentTrack.value?.id == track.id) {
+                _currentTrack.value = updated
+            }
+            val currentQueue = _queue.value.toMutableList()
+            val index = currentQueue.indexOfFirst { it.id == track.id }
+            if (index != -1) {
+                currentQueue[index] = updated
+                _queue.value = currentQueue
+            }
+        }
+    }
+
+        fun addToLibrary(track: Track) {
+        // The track is already in the database/library if we are viewing it here.
+        Toast.makeText(getApplication(), "${track.title} added to Library", Toast.LENGTH_SHORT).show()
+    }
+
     fun toggleFavorite(track: Track) {
         viewModelScope.launch {
             val newFav = !track.isFavorite
+            val updated = track.copy(isFavorite = newFav)
             repository.updateFavorite(track.id, newFav)
             if (_currentTrack.value?.id == track.id) {
-                _currentTrack.value = _currentTrack.value?.copy(isFavorite = newFav)
+                _currentTrack.value = updated
+            }
+            val currentQueue = _queue.value.toMutableList()
+            val index = currentQueue.indexOfFirst { it.id == track.id }
+            if (index != -1) {
+                currentQueue[index] = updated
+                _queue.value = currentQueue
             }
         }
     }
@@ -703,6 +986,20 @@ fun updateSearchQuery(query: String) {
                 e.printStackTrace()
             }
         }
+    }
+
+
+    private val _showAddToPlaylistTrack = kotlinx.coroutines.flow.MutableStateFlow<Track?>(null)
+    val showAddToPlaylistTrack: kotlinx.coroutines.flow.StateFlow<Track?> = _showAddToPlaylistTrack
+    fun triggerAddToPlaylist(track: Track?) { _showAddToPlaylistTrack.value = track }
+
+    fun shareTrack(context: android.content.Context, track: Track?) {
+        if (track == null) return
+        val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+            type = "audio/*"
+            putExtra(android.content.Intent.EXTRA_STREAM, android.net.Uri.parse("file://" + track.localFilePath))
+        }
+        context.startActivity(android.content.Intent.createChooser(intent, "Share Audio"))
     }
 
     fun deleteTrack(track: Track) {
@@ -744,6 +1041,14 @@ fun updateSearchQuery(query: String) {
                     com.example.util.AppDiagnostics.currentImportUri = uri.toString()
                     com.example.util.AppDiagnostics.currentImportStage = "Copying file ${index + 1} of ${uris.size} ($displayName)"
                     
+                    // Skip files belonging to user-excluded SAF folders
+                    val excludedFolders = settingsRepository.settings.value.excludedFolderUris
+                    if (com.example.data.settings.ExcludedFolderMatcher.isUriExcluded(uri.toString(), excludedFolders)) {
+                        skipped++
+                        _importState.value = ImportState.Importing(imported + skipped + failed, uris.size, displayName, errorsList.toList())
+                        continue
+                    }
+
                     // Prevent duplicate imports based on original URI
                     val existing = repository.getTrackByUri(uri.toString())
                     if (existing != null) {
@@ -833,7 +1138,65 @@ fun updateSearchQuery(query: String) {
         mediaController = null
         
         mediaControllerFuture?.let { 
-            androidx.media3.session.MediaController.releaseFuture(it) 
+            androidx.media3.session.MediaController.releaseFuture(it)
+        }
+    }
+
+    fun createPlaylistWithTracks(name: String, uris: List<android.net.Uri>) {
+        val appContext = getApplication<android.app.Application>()
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO + diagnosticsExceptionHandler) {
+            if (uris.isEmpty()) {
+                val pId = repository.createPlaylist(name).toInt()
+                return@launch
+            }
+            
+            val playlistId = repository.createPlaylist(name).toInt()
+            var firstArtworkUri: String? = null
+            
+            for (uri in uris) {
+                if (!isActive) break
+                val existing = repository.getTrackByUri(uri.toString())
+                var trackId = existing?.id
+                var coverUrl = existing?.coverUrl
+                
+                if (existing == null) {
+                    val localFile = com.example.util.AudioFileStorage.copyFromUri(appContext, uri)
+                    if (localFile != null) {
+                        val metadata = com.example.util.AudioMetadataExtractor.extractFromFile(appContext, localFile)
+                        val track = com.example.data.Track(
+                            title = metadata.title ?: "Unknown Title",
+                            artist = metadata.artist ?: "Unknown Artist",
+                            album = metadata.album ?: "Unknown Album",
+                            coverUrl = if (metadata.coverPath != null) "file://${metadata.coverPath}" else "",
+                            localFilePath = localFile.absolutePath,
+                            sourceUri = uri.toString(),
+                            durationMs = metadata.durationMs,
+                            mimeType = metadata.mimeType,
+                            codec = metadata.codec,
+                            sampleRate = metadata.sampleRate,
+                            bitrate = metadata.bitrate,
+                            bitDepth = metadata.bitDepth,
+                            channelCount = metadata.channelCount
+                        )
+                        trackId = repository.insertTrack(track).toInt()
+                        coverUrl = track.coverUrl
+                    }
+                }
+                
+                if (trackId != null) {
+                    try {
+                        repository.addTrackToPlaylist(playlistId, trackId)
+                    } catch (e: Exception) {}
+                    
+                    if (firstArtworkUri == null && !coverUrl.isNullOrEmpty()) {
+                        firstArtworkUri = coverUrl
+                    }
+                }
+            }
+            
+            if (firstArtworkUri != null) {
+                repository.updatePlaylistArtwork(playlistId, firstArtworkUri)
+            }
         }
     }
 }
@@ -850,3 +1213,4 @@ class TrackViewModelFactory(
         throw IllegalArgumentException("Unknown ViewModel class")
     }
 }
+

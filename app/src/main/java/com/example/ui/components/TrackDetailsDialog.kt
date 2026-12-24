@@ -1,0 +1,68 @@
+package com.example.ui.components
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.data.Track
+
+@Composable
+fun TrackDetailsDialog(track: Track, onDismiss: () -> Unit) {
+    val totalSecs = (track.durationMs / 1000L).coerceAtLeast(0L)
+    val durationFormatted = String.format("%d:%02d", totalSecs / 60, totalSecs % 60)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        title = {
+            Text(
+                text = "Track Details",
+                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.SemiBold
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                DetailLine("Title", track.title)
+                DetailLine("Artist", track.artist)
+                DetailLine("Album", track.album)
+                DetailLine("Genre", track.genre)
+                DetailLine("Duration", durationFormatted)
+                DetailLine("Format", track.codec ?: track.mimeType ?: "Unknown")
+                DetailLine("Bitrate", track.bitrate?.let { "$it kbps" } ?: "Unknown")
+                DetailLine("Sample Rate", track.sampleRate?.let { "$it Hz" } ?: "Unknown")
+                DetailLine("Channels", track.channelCount?.toString() ?: "Unknown")
+                DetailLine("Bit Depth", track.bitDepth?.let { "$it-bit" } ?: "Unknown")
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "File: ${track.localFilePath}",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 12.sp
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close")
+            }
+        }
+    )
+}
+
+@Composable
+private fun DetailLine(label: String, value: String) {
+    Text(
+        text = "$label: $value",
+        color = MaterialTheme.colorScheme.onSurface,
+        fontSize = 14.sp
+    )
+}

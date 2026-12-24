@@ -17,8 +17,8 @@ android {
     applicationId = "com.aistudio.luxtune.kxmpzq"
     minSdk = 24
     targetSdk = 36
-    versionCode = 1
-    versionName = "1.0"
+    versionCode = 11
+    versionName = "1.3.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -97,6 +97,7 @@ dependencies {
   implementation(libs.androidx.room.runtime)
   implementation(libs.androidx.work.runtime.ktx)
   implementation(libs.coil.compose)
+  implementation("org.burnoutcrew.composereorderable:reorderable:0.9.6")
     implementation("androidx.palette:palette-ktx:1.0.0")
   implementation(libs.converter.moshi)
   implementation(libs.firebase.ai)

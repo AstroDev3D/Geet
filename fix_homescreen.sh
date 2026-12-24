@@ -1,0 +1,3 @@
+sed -i 's/onNavigateToDownloaded: () -> Unit,/onNavigateToDownloaded: () -> Unit,\n    onNavigateToLiked: () -> Unit,\n    onNavigateToRecent: () -> Unit,/g' app/src/main/java/com/example/ui/HomeScreen.kt
+sed -i 's/LibraryActionItem(Icons.Default.Favorite, "Liked", onClick = {})/LibraryActionItem(Icons.Default.Favorite, "Liked", onClick = onNavigateToLiked)/g' app/src/main/java/com/example/ui/HomeScreen.kt
+sed -i 's/LibraryActionItem(Icons.Default.History, "Recent", onClick = {})/LibraryActionItem(Icons.Default.History, "Recent", onClick = onNavigateToRecent)/g' app/src/main/java/com/example/ui/HomeScreen.kt
