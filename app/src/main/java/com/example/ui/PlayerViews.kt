@@ -123,6 +123,8 @@ fun NowPlayingView(
         maxTravelPx = with(density) { 26.dp.toPx() },
     )
 
+    val reduceMotion = com.example.ui.utils.LocalReduceMotion.current
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -131,21 +133,39 @@ fun NowPlayingView(
     ) {
         Spacer(modifier = Modifier.height(6.dp))
 
-        var swipeOffsetX by remember { mutableFloatStateOf(0f) }
-        val animatedSwipeX by animateFloatAsState(
-            targetValue = swipeOffsetX,
-            animationSpec = Motion.puckSpring(),
-            label = "playerArtSwipeX",
-        )
+        // Conflated swipe pipeline (zero recompositions per pointer move during track skip)
+        val swipeSettle = remember { androidx.compose.animation.core.Animatable(0f) }
+        val swipeTargets = remember { kotlinx.coroutines.channels.Channel<Float>(kotlinx.coroutines.channels.Channel.CONFLATED) }
+        LaunchedEffect(swipeTargets, reduceMotion) {
+            for (target in swipeTargets) {
+                val newest = swipeTargets.tryReceive().getOrNull() ?: target
+                if (newest != swipeSettle.targetValue) {
+                    val spec = if (reduceMotion) {
+                        androidx.compose.animation.core.tween<Float>(Motion.ReducedMotionFadeMs)
+                    } else {
+                        androidx.compose.animation.core.spring(stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow)
+                    }
+                    swipeSettle.animateTo(newest, spec)
+                }
+            }
+        }
 
         val artScale by animateFloatAsState(
             targetValue = if (isPlaying) 1f else 0.88f,
-            animationSpec = Motion.artworkSpring(),
+            animationSpec = if (reduceMotion) {
+                androidx.compose.animation.core.tween(Motion.ReducedMotionFadeMs)
+            } else {
+                Motion.artworkSpring()
+            },
             label = "artScale",
         )
         val artElevationDp by animateFloatAsState(
             targetValue = if (isPlaying) 28f else 10f,
-            animationSpec = Motion.artworkSpring(),
+            animationSpec = if (reduceMotion) {
+                androidx.compose.animation.core.tween(Motion.ReducedMotionFadeMs)
+            } else {
+                Motion.artworkSpring()
+            },
             label = "artElevation",
         )
 
@@ -158,29 +178,34 @@ fun NowPlayingView(
                 .weight(1f, fill = false)
                 .aspectRatio(1f)
                 .registerFullArtworkBounds(cornerRadius = 24.dp)
-                .offset { IntOffset(animatedSwipeX.roundToInt(), 0) }
                 .pointerInput(currentTrack?.id) {
+                    var dragX = 0f
                     detectHorizontalDragGestures(
                         onDragEnd = {
-                            if (swipeOffsetX < -96f) {
+                            if (dragX < -96f) {
                                 triggerHaptic()
                                 trackViewModel.playNext()
-                            } else if (swipeOffsetX > 96f) {
+                            } else if (dragX > 96f) {
                                 triggerHaptic()
                                 trackViewModel.playPrevious()
                             }
-                            swipeOffsetX = 0f
+                            dragX = 0f
+                            swipeTargets.trySend(0f)
                         },
-                        onDragCancel = { swipeOffsetX = 0f },
+                        onDragCancel = {
+                            dragX = 0f
+                            swipeTargets.trySend(0f)
+                        },
                         onHorizontalDrag = { _, dragAmount ->
-                            swipeOffsetX = (swipeOffsetX + dragAmount * 0.8f).coerceIn(-220f, 220f)
+                            dragX = (dragX + dragAmount * 0.8f).coerceIn(-220f, 220f)
+                            swipeTargets.trySend(dragX)
                         },
                     )
                 }
                 .graphicsLayer {
+                    translationX = swipeSettle.value
                     scaleX = artScale
                     scaleY = artScale
-                    // Suppress inline artwork during active morph flight so the elevated overlay flies solo
                     alpha = if (isMorphing) 0f else 1f
                     shape = artShape
                     clip = true
@@ -196,7 +221,9 @@ fun NowPlayingView(
             AnimatedContent(
                 targetState = currentTrack?.coverUrl,
                 transitionSpec = {
-                    fadeIn(Motion.appear()) togetherWith fadeOut(Motion.appear())
+                    val dur = if (reduceMotion) Motion.ReducedMotionFadeMs else Motion.AppearDurationMs
+                    fadeIn(androidx.compose.animation.core.tween(dur)) togetherWith
+                        fadeOut(androidx.compose.animation.core.tween(dur))
                 },
                 label = "playerArtCrossfade",
             ) { coverUrl ->
@@ -210,17 +237,18 @@ fun NowPlayingView(
 
         Spacer(modifier = Modifier.height(20.dp))
 
-        // Lower player chrome settles in smoothly along morph curve
+        // Lower player chrome uses ModulateAlpha so fading never double-blends/flashes on last frame
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .graphicsLayer {
                     alpha = chromeAlpha
                     translationY = chromeTranslateY
+                    compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
                 },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // Track Title, Artist & BeatWave GlassCircleButton Favorite
+            // Track Title, Artist & GlassCircleButton Favorite
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -228,8 +256,13 @@ fun NowPlayingView(
                 AnimatedContent(
                     targetState = currentTrack?.id to ((currentTrack?.title ?: "No Track Playing") to (currentTrack?.artist ?: "Select a track from your library")),
                     transitionSpec = {
-                        (fadeIn(Motion.appear()) + slideInVertically(Motion.appear()) { it / 4 }) togetherWith
-                            (fadeOut(Motion.appear()) + slideOutVertically(Motion.appear()) { -it / 4 })
+                        if (reduceMotion) {
+                            fadeIn(androidx.compose.animation.core.tween(Motion.ReducedMotionFadeMs)) togetherWith
+                                fadeOut(androidx.compose.animation.core.tween(Motion.ReducedMotionFadeMs))
+                        } else {
+                            (fadeIn(Motion.appear()) + slideInVertically(Motion.appear()) { it / 4 }) togetherWith
+                                (fadeOut(Motion.appear()) + slideOutVertically(Motion.appear()) { -it / 4 })
+                        }
                     },
                     modifier = Modifier.weight(1f),
                     label = "playerTitleMetaTransition",
@@ -317,6 +350,7 @@ fun NowPlayingView(
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                     color = secondaryTextColor,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
                 )
 
                 Row(
@@ -359,6 +393,7 @@ fun NowPlayingView(
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                     color = secondaryTextColor,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
                 )
             }
 
@@ -369,8 +404,9 @@ fun NowPlayingView(
             val playInteraction = remember { MutableInteractionSource() }
             val prevInteraction = remember { MutableInteractionSource() }
             val nextInteraction = remember { MutableInteractionSource() }
+            var lastShuffleTapMs by remember { androidx.compose.runtime.mutableLongStateOf(0L) }
 
-            // BeatWave 5-Button Transport Controls
+            // 5-Button Transport Controls
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -378,16 +414,24 @@ fun NowPlayingView(
             ) {
                 GlassCircleButton(
                     onClick = {
-                        triggerHaptic()
-                        trackViewModel.toggleShuffle()
+                        // 400ms debounce guard from PlayerControls.kt prevents live-queue jitter
+                        val now = android.os.SystemClock.uptimeMillis()
+                        if (now - lastShuffleTapMs >= 400L) {
+                            lastShuffleTapMs = now
+                            triggerHaptic()
+                            trackViewModel.toggleShuffle()
+                        }
                     },
                     size = 42.dp,
                     selected = isShuffle,
                     accentColor = accentColor,
+                    isOnDarkSurface = true,
                     modifier = Modifier.testTag("player_shuffle_button"),
                 ) {
                     Icon(
-                        painter = painterResource(Hicon.Shuffle),
+                        painter = painterResource(
+                            if (isShuffle) com.example.ui.components.SolarIcons.ShuffleBold else com.example.ui.components.SolarIcons.Shuffle
+                        ),
                         contentDescription = if (isShuffle) "Shuffle on" else "Shuffle off",
                         modifier = Modifier.size(20.dp),
                         tint = if (isShuffle) accentColor else secondaryTextColor,
@@ -418,7 +462,7 @@ fun NowPlayingView(
                     )
                 }
 
-                // Hero Play/Pause Circle with tactile BeatWave press spring
+                // Hero Play/Pause Circle with tactile press spring
                 Box(
                     modifier = Modifier
                         .size(72.dp)
@@ -483,9 +527,14 @@ fun NowPlayingView(
                     size = 42.dp,
                     selected = repeatMode != RepeatMode.OFF,
                     accentColor = accentColor,
+                    isOnDarkSurface = true,
                     modifier = Modifier.testTag("player_repeat_button"),
                 ) {
-                    val repeatIcon = if (repeatMode == RepeatMode.ONE) Hicon.RepeatOne else Hicon.Repeat
+                    val repeatIcon = when (repeatMode) {
+                        RepeatMode.ONE -> com.example.ui.components.SolarIcons.RepeatOneBold
+                        RepeatMode.ALL -> com.example.ui.components.SolarIcons.RepeatBold
+                        RepeatMode.OFF -> com.example.ui.components.SolarIcons.Repeat
+                    }
                     Icon(
                         painter = painterResource(repeatIcon),
                         contentDescription = "Repeat mode ${repeatMode.name}",
@@ -499,13 +548,16 @@ fun NowPlayingView(
             if (!hideVolumeBar) {
                 Spacer(modifier = Modifier.height(6.dp))
 
-                // Liquid Glass Volume Slider
+                // Liquid Glass Volume Slider with unified Solar volume triad
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Filled.VolumeDown,
+                        painter = painterResource(
+                            if (currentVolume <= 0.01f) com.example.ui.components.SolarIcons.VolumeMute
+                            else com.example.ui.components.SolarIcons.VolumeLow
+                        ),
                         contentDescription = "Volume Down",
                         tint = secondaryTextColor,
                         modifier = Modifier.size(20.dp),
@@ -520,7 +572,7 @@ fun NowPlayingView(
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Icon(
-                        imageVector = Icons.AutoMirrored.Filled.VolumeUp,
+                        painter = painterResource(com.example.ui.components.SolarIcons.Volume),
                         contentDescription = "Volume Up",
                         tint = secondaryTextColor,
                         modifier = Modifier.size(20.dp),

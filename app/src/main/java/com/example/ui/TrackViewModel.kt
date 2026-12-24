@@ -484,14 +484,18 @@ fun updateSearchQuery(query: String) {
         crossfadeJob = viewModelScope.launch {
             val controller = mediaController ?: return@launch
             
-            // Fade out current track if playing
+            // Smooth equal-power fade-out (adapted from CrossfadeController sin/cos law)
             if (controller.isPlaying) {
                 if (useCrossfade.value) {
-                    for (i in 20 downTo 1) {
-                        if (!isActive) return@launch
-                        controller.volume = (i / 20f)
-                        delay((playbackPrefs.crossfadeDurationMs.value / 20).toLong())
+                    val fadeMs = playbackPrefs.crossfadeDurationMs.value.toLong().coerceIn(80L, 4000L)
+                    val startMs = android.os.SystemClock.uptimeMillis()
+                    while (isActive) {
+                        val t = ((android.os.SystemClock.uptimeMillis() - startMs).toFloat() / fadeMs).coerceIn(0f, 1f)
+                        controller.volume = kotlin.math.cos(t * (Math.PI.toFloat() * 0.5f)).coerceIn(0f, 1f)
+                        if (t >= 1f) break
+                        delay(16L)
                     }
+                    controller.volume = 0f
                 } else {
                     controller.stop()
                 }
@@ -510,10 +514,7 @@ fun updateSearchQuery(query: String) {
 
                 val mediaItem = MediaItem.fromUri(uri)
                 
-                controller.volume = 1f
-                if (useCrossfade.value) {
-                    controller.volume = 0f
-                }
+                controller.volume = if (useCrossfade.value) 0f else 1f
                 
                 controller.setMediaItem(mediaItem)
                 controller.setPlaybackParameters(PlaybackParameters(_playbackSpeed.value))
@@ -523,12 +524,15 @@ fun updateSearchQuery(query: String) {
                 
                 startProgressUpdater()
                 
-                // Fade in new track
+                // Smooth equal-power fade-in (~60Hz, clickless, dip-free)
                 if (useCrossfade.value) {
-                    for (i in 1..20) {
-                        if (!isActive) return@launch
-                        controller.volume = (i / 20f)
-                        delay((playbackPrefs.crossfadeDurationMs.value / 20).toLong())
+                    val fadeMs = playbackPrefs.crossfadeDurationMs.value.toLong().coerceIn(80L, 4000L)
+                    val startMs = android.os.SystemClock.uptimeMillis()
+                    while (isActive) {
+                        val t = ((android.os.SystemClock.uptimeMillis() - startMs).toFloat() / fadeMs).coerceIn(0f, 1f)
+                        controller.volume = kotlin.math.sin(t * (Math.PI.toFloat() * 0.5f)).coerceIn(0f, 1f)
+                        if (t >= 1f) break
+                        delay(16L)
                     }
                     controller.volume = 1f
                 }

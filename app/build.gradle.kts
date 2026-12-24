@@ -17,8 +17,8 @@ android {
     applicationId = "com.aistudio.luxtune.kxmpzq"
     minSdk = 24
     targetSdk = 36
-    versionCode = 13
-    versionName = "1.5.0"
+    versionCode = 14
+    versionName = "1.5.1"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

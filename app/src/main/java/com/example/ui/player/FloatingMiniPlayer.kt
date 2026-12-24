@@ -2,13 +2,16 @@ package com.example.ui.player
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -19,11 +22,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -33,13 +34,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
@@ -53,10 +55,12 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.settings.COLOR_UNSPECIFIED_ARG
+import com.example.data.settings.LocalGeetSettings
+import com.example.data.settings.argbIntToColor
 import com.example.ui.TrackCover
 import com.example.ui.TrackViewModel
 import com.example.ui.components.GlassStyle
@@ -65,27 +69,22 @@ import com.example.ui.components.LocalGlassEffectConfig
 import com.example.ui.components.glassContentColorFor
 import com.example.ui.components.miniPlayerGlass
 import com.example.ui.components.normalizeGlassAccentTint
-import com.example.data.settings.COLOR_UNSPECIFIED_ARG
-import com.example.data.settings.LocalGeetSettings
-import com.example.data.settings.argbIntToColor
 import com.example.ui.rememberArtworkPalette
 import com.example.ui.theme.ThemePreferences
+import com.example.ui.utils.LocalReduceMotion
 import com.example.ui.utils.Motion
 import com.example.ui.utils.pressScale
-import kotlin.math.roundToInt
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
 
 /**
- * BeatWave's floating/docked liquid-glass now-playing pill (`AppFloatingNowPlayingPill` /
- * `FloatingMiniPlayer`) adapted to GEET's real [TrackViewModel] playback state.
+ * Floating/docked liquid-glass now-playing pill with zero-recomposition drag & progress.
  *
- * Features:
- * - True BeatWave Liquid Glass surface sampling [com.example.ui.components.LocalAppBackdrop]
- *   with dynamic artwork tinting and theme-aware content contrast.
- * - Registers pill bounds & 46.dp artwork bounds into [LocalPlayerLayoutRegistry] so the
- *   full-screen player physically morphs straight out of this pill.
- * - Supports tap-to-expand, interactive swipe-up-to-morph into the full player, and
- *   horizontal swipe left/right to skip next/previous tracks with spring bounce-back.
- * - Smooth `AnimatedContent` track metadata & artwork transitions on track changes.
+ * Anti-jank upgrades adapted from BitChord's `NowPlayingScreen` & `PlayerControls`:
+ * - Horizontal swipe uses a conflated `Channel<Float>` + `Animatable` read strictly inside
+ *   `graphicsLayer { translationX = ... }` — zero recompositions per pointer move.
+ * - Playback progress hairline is isolated in [MiniPlayerProgressHairline] and drawn via
+ *   `Canvas`, so progress ticks never recompose artwork, text, buttons, or Liquid Glass.
  */
 @Composable
 fun FloatingMiniPlayer(
@@ -100,6 +99,7 @@ fun FloatingMiniPlayer(
 
     val context = LocalContext.current
     val view = LocalView.current
+    val reduceMotion = LocalReduceMotion.current
     val themePrefs = remember { ThemePreferences(context) }
     val useDynamicColors by themePrefs.playerArtworkColors.collectAsStateWithLifecycle()
     val reduceBlurPref by themePrefs.reduceBlur.collectAsStateWithLifecycle()
@@ -107,8 +107,6 @@ fun FloatingMiniPlayer(
     val reduceBlur = glassConfig.style == GlassStyle.TRANSPARENT || reduceBlurPref
 
     val isPlaying by trackViewModel.isPlaying.collectAsStateWithLifecycle()
-    val playbackProgress by trackViewModel.progress.collectAsStateWithLifecycle()
-
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val behindColor = MaterialTheme.colorScheme.background
 
@@ -155,12 +153,20 @@ fun FloatingMiniPlayer(
     }
     val secondaryTextColor = primaryTextColor.copy(alpha = if (isDark) 0.68f else 0.62f)
 
-    var dragOffsetX by remember { mutableFloatStateOf(0f) }
-    val animatedOffsetX by animateFloatAsState(
-        targetValue = dragOffsetX,
-        animationSpec = Motion.puckSpring(),
-        label = "floatingMiniSwipeX",
-    )
+    // Conflated drag pipeline: zero recompositions during horizontal skip swipe
+    val swipeSettle = remember { Animatable(0f) }
+    val swipeTargets = remember { Channel<Float>(Channel.CONFLATED) }
+    LaunchedEffect(swipeTargets, reduceMotion) {
+        for (target in swipeTargets) {
+            val newest = swipeTargets.tryReceive().getOrNull() ?: target
+            launch {
+                if (newest != swipeSettle.targetValue) {
+                    val spec = if (reduceMotion) tween<Float>(Motion.ReducedMotionFadeMs) else spring(stiffness = Spring.StiffnessMediumLow)
+                    swipeSettle.animateTo(newest, spec)
+                }
+            }
+        }
+    }
 
     val morphProgress = sheetState?.progress ?: 0f
     val isMorphing = PlayerMorphMath.isMorphInFlight(morphProgress)
@@ -174,31 +180,32 @@ fun FloatingMiniPlayer(
             .fillMaxWidth()
             .height(pillHeight)
             .registerMiniPillBounds(cornerRadius = 26.dp)
-            .offset { IntOffset(animatedOffsetX.roundToInt(), 0) }
-            .pressScale(interactionSource = pillInteraction, pressedScale = 0.985f)
             .graphicsLayer {
-                // Fade out seamlessly once the morphing container takes over above the bar
+                translationX = swipeSettle.value
                 alpha = if (morphProgress > 0.04f) (1f - (morphProgress / 0.14f)).coerceIn(0f, 1f) else 1f
             }
+            .pressScale(interactionSource = pillInteraction, pressedScale = 0.985f)
             .pointerInput(track.id) {
+                var offsetX = 0f
                 detectHorizontalDragGestures(
                     onDragEnd = {
-                        if (dragOffsetX < -92f) {
-                            runCatching {
-                                view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
-                            }
+                        if (offsetX < -92f) {
+                            runCatching { view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY) }
                             trackViewModel.playNext()
-                        } else if (dragOffsetX > 92f) {
-                            runCatching {
-                                view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
-                            }
+                        } else if (offsetX > 92f) {
+                            runCatching { view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY) }
                             trackViewModel.playPrevious()
                         }
-                        dragOffsetX = 0f
+                        offsetX = 0f
+                        swipeTargets.trySend(0f)
                     },
-                    onDragCancel = { dragOffsetX = 0f },
+                    onDragCancel = {
+                        offsetX = 0f
+                        swipeTargets.trySend(0f)
+                    },
                     onHorizontalDrag = { _, dragAmount ->
-                        dragOffsetX = (dragOffsetX + dragAmount * 0.72f).coerceIn(-170f, 170f)
+                        offsetX = (offsetX + dragAmount * 0.72f).coerceIn(-170f, 170f)
+                        swipeTargets.trySend(offsetX)
                     },
                 )
             }
@@ -249,25 +256,18 @@ fun FloatingMiniPlayer(
                 onClick = onExpandPlayer,
             ),
     ) {
-        // Inset capsule progress hairline
-        Box(
+        // Recomposition-isolated Canvas progress hairline
+        MiniPlayerProgressHairline(
+            trackViewModel = trackViewModel,
+            trackColor = primaryTextColor.copy(alpha = 0.14f),
+            progressColor = accentProgressColor,
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .fillMaxWidth()
                 .padding(horizontal = 24.dp, vertical = 2.dp)
                 .height(2.5.dp)
-                .graphicsLayer { alpha = pillContentAlpha }
-                .clip(CircleShape)
-                .background(primaryTextColor.copy(alpha = 0.14f))
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .fillMaxWidth(playbackProgress.coerceIn(0f, 1f))
-                    .clip(CircleShape)
-                    .background(accentProgressColor)
-            )
-        }
+                .graphicsLayer { alpha = pillContentAlpha },
+        )
 
         Row(
             modifier = Modifier
@@ -275,13 +275,11 @@ fun FloatingMiniPlayer(
                 .padding(start = 10.dp, end = 6.dp, top = 7.dp, bottom = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // Album Artwork (source rect registered for BeatWave container+artwork morph)
             Box(
                 modifier = Modifier
                     .size(artSize)
                     .registerMiniArtworkBounds(cornerRadius = 13.dp)
                     .graphicsLayer {
-                        // Hide inline artwork while the single elevated morph layer is in flight
                         alpha = if (isMorphing) 0f else 1f
                     }
                     .clip(RoundedCornerShape(13.dp))
@@ -294,7 +292,8 @@ fun FloatingMiniPlayer(
                 AnimatedContent(
                     targetState = track.coverUrl,
                     transitionSpec = {
-                        fadeIn(Motion.appear()) togetherWith fadeOut(Motion.appear())
+                        val dur = if (reduceMotion) Motion.ReducedMotionFadeMs else Motion.AppearDurationMs
+                        fadeIn(tween(dur)) togetherWith fadeOut(tween(dur))
                     },
                     label = "miniArtCrossfade",
                 ) { cover ->
@@ -308,12 +307,15 @@ fun FloatingMiniPlayer(
 
             Spacer(modifier = Modifier.width(12.dp))
 
-            // Animated Track Title & Artist
             AnimatedContent(
                 targetState = track.id to (track.title to track.artist),
                 transitionSpec = {
-                    (fadeIn(Motion.appear()) + slideInVertically(Motion.appear()) { it / 3 }) togetherWith
-                        (fadeOut(Motion.appear()) + slideOutVertically(Motion.appear()) { -it / 3 })
+                    if (reduceMotion) {
+                        fadeIn(tween(Motion.ReducedMotionFadeMs)) togetherWith fadeOut(tween(Motion.ReducedMotionFadeMs))
+                    } else {
+                        (fadeIn(Motion.appear()) + slideInVertically(Motion.appear()) { it / 3 }) togetherWith
+                            (fadeOut(Motion.appear()) + slideOutVertically(Motion.appear()) { -it / 3 })
+                    }
                 },
                 modifier = Modifier
                     .weight(1f)
@@ -348,7 +350,6 @@ fun FloatingMiniPlayer(
 
             Spacer(modifier = Modifier.width(2.dp))
 
-            // Tactile Play/Pause button (48dp accessible touch target)
             Box(
                 modifier = Modifier
                     .size(48.dp)
@@ -376,7 +377,6 @@ fun FloatingMiniPlayer(
                 )
             }
 
-            // Tactile Next Track button (48dp accessible touch target)
             Box(
                 modifier = Modifier
                     .size(48.dp)
@@ -403,6 +403,36 @@ fun FloatingMiniPlayer(
                     modifier = Modifier.size(23.dp),
                 )
             }
+        }
+    }
+}
+
+/**
+ * Isolated progress hairline so playback ticks only redraw this tiny Canvas instead of
+ * recomposing the entire [FloatingMiniPlayer] and its Liquid Glass shader surface.
+ */
+@Composable
+private fun MiniPlayerProgressHairline(
+    trackViewModel: TrackViewModel,
+    trackColor: Color,
+    progressColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    val progress by trackViewModel.progress.collectAsStateWithLifecycle()
+    Canvas(modifier = modifier) {
+        val radius = CornerRadius(size.height * 0.5f, size.height * 0.5f)
+        drawRoundRect(
+            color = trackColor,
+            size = size,
+            cornerRadius = radius,
+        )
+        val fillW = size.width * progress.coerceIn(0f, 1f)
+        if (fillW > 0.5f) {
+            drawRoundRect(
+                color = progressColor,
+                size = Size(fillW, size.height),
+                cornerRadius = radius,
+            )
         }
     }
 }

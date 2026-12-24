@@ -1,13 +1,13 @@
 package com.example.ui.components
 
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.background
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -21,7 +21,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -34,16 +36,17 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.example.ui.utils.LocalReduceMotion
 import com.example.ui.utils.Motion
 import kotlin.math.roundToInt
 
 /**
- * BeatWave Liquid Glass scrubbing slider for the full music player.
+ * Zero-relayout, draw-phase scrubbing slider for the full music player.
  *
- * Features Apple Music / BeatWave elastic expansion when touched or scrubbed:
- * - Rests as a sleek 6.dp frosted glass channel with a luminous white fill.
- * - Expands fluidly to 13.dp on touch/drag with a glowing specular pill thumb
- *   so seeking feels direct, tactile, and completely jitter-free.
+ * Adapted from BitChord's `ThinSlider` recomposition-isolation pattern:
+ * - Track height stays fixed in layout; elastic expansion on touch runs exclusively in
+ *   the GPU draw phase (`Canvas`), eliminating per-frame measure/layout jitter at 120fps.
+ * - Active fill renders directly inside `Canvas` (no `fillMaxWidth(fraction)` relayouts).
  */
 @Composable
 fun PlayerSlider(
@@ -58,17 +61,19 @@ fun PlayerSlider(
     var widthPx by remember { mutableFloatStateOf(0f) }
     var isScrubbing by remember { mutableStateOf(false) }
     val density = LocalDensity.current
+    val reduceMotion = LocalReduceMotion.current
 
     val clampedValue = value.coerceIn(0f, 1f)
 
-    val trackHeight by animateDpAsState(
-        targetValue = if (isScrubbing) 13.dp else 6.5.dp,
-        animationSpec = Motion.puckSpring(),
-        label = "playerSliderHeight",
+    // Animate 0..1 expansion factor purely in draw phase — zero relayouts!
+    val expandFactor by animateFloatAsState(
+        targetValue = if (isScrubbing) 1f else 0f,
+        animationSpec = if (reduceMotion) tween(Motion.ReducedMotionFadeMs) else Motion.puckSpring(),
+        label = "playerSliderExpand",
     )
     val thumbScale by animateFloatAsState(
         targetValue = if (isScrubbing) 1f else 0f,
-        animationSpec = Motion.pressSpring(),
+        animationSpec = if (reduceMotion) tween(Motion.ReducedMotionFadeMs) else Motion.pressSpring(),
         label = "playerSliderThumbScale",
     )
 
@@ -120,49 +125,51 @@ fun PlayerSlider(
             },
         contentAlignment = Alignment.CenterStart,
     ) {
-        // Frosted glass track channel
-        Box(
+        // Pure draw-phase channel + active fill (zero layout invalidation per tick)
+        Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(trackHeight)
-                .clip(CircleShape)
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            trackTint.copy(alpha = if (isScrubbing) 0.24f else 0.19f),
-                            trackTint.copy(alpha = if (isScrubbing) 0.14f else 0.11f),
-                        )
-                    )
-                )
-                .border(
-                    width = 0.6.dp,
-                    brush = Brush.verticalGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = if (isScrubbing) 0.36f else 0.22f),
-                            Color.White.copy(alpha = 0.06f),
-                        )
-                    ),
-                    shape = CircleShape,
-                )
+                .height(14.dp),
         ) {
-            // Active luminous glass fill
-            Box(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .fillMaxWidth(clampedValue)
-                    .clip(CircleShape)
-                    .background(
-                        Brush.horizontalGradient(
-                            colors = listOf(
-                                activeColor.copy(alpha = if (isScrubbing) 0.92f else 0.80f),
-                                if (isScrubbing) accentGlowColor else activeColor.copy(alpha = 0.95f),
-                            )
-                        )
-                    )
+            val restH = 6.dp.toPx()
+            val activeH = 12.dp.toPx()
+            val h = restH + (activeH - restH) * expandFactor
+            val top = (size.height - h) * 0.5f
+            val corner = CornerRadius(h * 0.5f, h * 0.5f)
+
+            drawRoundRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        trackTint.copy(alpha = 0.19f + 0.05f * expandFactor),
+                        trackTint.copy(alpha = 0.11f + 0.03f * expandFactor),
+                    ),
+                    startY = top,
+                    endY = top + h,
+                ),
+                topLeft = Offset(0f, top),
+                size = Size(size.width, h),
+                cornerRadius = corner,
             )
+
+            val fillWidth = (size.width * clampedValue).coerceIn(0f, size.width)
+            if (fillWidth > 0.5f) {
+                drawRoundRect(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(
+                            activeColor.copy(alpha = 0.82f + 0.12f * expandFactor),
+                            if (expandFactor > 0.15f) accentGlowColor else activeColor.copy(alpha = 0.95f),
+                        ),
+                        startX = 0f,
+                        endX = fillWidth.coerceAtLeast(1f),
+                    ),
+                    topLeft = Offset(0f, top),
+                    size = Size(fillWidth, h),
+                    cornerRadius = corner,
+                )
+            }
         }
 
-        // Specular glass thumb that emerges cleanly while scrubbing
+        // Specular glass thumb rendered purely in graphicsLayer
         if (thumbScale > 0.01f && widthPx > 0f) {
             val thumbSizePx = with(density) { 18.dp.toPx() }
             val thumbX = (clampedValue * widthPx - thumbSizePx * 0.5f)
