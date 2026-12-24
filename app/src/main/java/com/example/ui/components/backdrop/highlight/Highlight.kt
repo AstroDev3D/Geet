@@ -17,8 +17,9 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Specular rim highlight drawn along the inside perimeter of a liquid glass surface,
- * matching BeatWave's `Highlight` + `HighlightStyle.Default` API.
+ * Specular rim highlight drawn along the inside perimeter of a liquid glass surface.
+ * [blurRadius] expands the subtle outer sheen halo; [HighlightStyle.Default.angle]
+ * supports dynamic shifting during interactive pointer presses or drags.
  */
 @Immutable
 data class Highlight(
@@ -30,6 +31,7 @@ data class Highlight(
     companion object {
         val Default = Highlight(
             width = 0.8.dp,
+            blurRadius = 1.2.dp,
             style = HighlightStyle.Default(),
         )
     }

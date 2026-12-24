@@ -96,8 +96,8 @@ enum class AppearancePreset(
         surfaceTintArgb = COLOR_UNSPECIFIED_ARG,
         puckColorArgb = COLOR_UNSPECIFIED_ARG,
         highlightColorArgb = COLOR_UNSPECIFIED_ARG,
-        accentPreviewHex = 0xFF6750A4,
-        backgroundPreviewHex = 0xFF141218,
+        accentPreviewHex = 0xFFFA2D48,
+        backgroundPreviewHex = 0xFF0A0A0D,
     ),
     AMOLED_OBSIDIAN(
         title = "Obsidian Glass",
@@ -277,7 +277,7 @@ data class GeetSettingsState(
             puckOpacity = glassPuckOpacity.coerceIn(0.15f, 1f),
             surfaceOpacity = glassSurfaceOpacity.coerceIn(0.10f, 0.95f),
             textColor = if (glassAdaptiveContrast || glassTextArgb == COLOR_UNSPECIFIED_ARG) {
-                Color.White
+                Color.Unspecified
             } else {
                 argbIntToColor(glassTextArgb)
             },

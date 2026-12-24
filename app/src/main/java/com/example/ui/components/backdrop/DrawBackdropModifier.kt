@@ -7,6 +7,7 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -288,12 +289,25 @@ private class DrawBackdropNode(
                 // 4. Surface tint overlay
                 onDrawSurface?.invoke(this)
 
-                // 5. Specular rim highlight
+                // 5. Optional inner shadow rim for depth
+                innerShadow?.invoke()?.let { inner ->
+                    val innerPx = inner.radius.toPx()
+                    if (innerPx > 0f && inner.color.alpha > 0.004f) {
+                        drawOutline(
+                            outline = outline,
+                            color = inner.color.copy(alpha = inner.color.alpha * 0.45f),
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = innerPx.coerceAtMost(8f)),
+                        )
+                    }
+                }
+
+                // 6. Specular rim highlight
                 highlight?.invoke()?.let { hl ->
+                    val effectiveWidth = (hl.width + hl.blurRadius * 0.25f).toPx()
                     with(hl.style) {
                         drawHighlight(
                             outline = outline,
-                            strokeWidthPx = hl.width.toPx(),
+                            strokeWidthPx = effectiveWidth,
                             alphaMultiplier = hl.alpha,
                         )
                     }
@@ -304,10 +318,11 @@ private class DrawBackdropNode(
             clipPath(clipPath) {
                 onDrawSurface?.invoke(this)
                 highlight?.invoke()?.let { hl ->
+                    val effectiveWidth = (hl.width + hl.blurRadius * 0.25f).toPx()
                     with(hl.style) {
                         drawHighlight(
                             outline = outline,
-                            strokeWidthPx = hl.width.toPx(),
+                            strokeWidthPx = effectiveWidth,
                             alphaMultiplier = hl.alpha,
                         )
                     }
@@ -315,49 +330,57 @@ private class DrawBackdropNode(
             }
         }
 
-        // 6. Foreground content (icons, text, sliders, etc.)
+        // 7. Foreground content (icons, text, sliders, etc.)
         drawContent()
     }
 
+    /**
+     * Hardware-safe soft ambient drop shadow using concentric translucent outline passes.
+     * Avoids `Color.Transparent` + `setShadowLayer`, which Skia frequently suppresses on
+     * hardware-accelerated OEM canvases.
+     */
     private fun DrawScope.drawSoftShadow(outline: Outline, dropShadow: Shadow) {
         val radiusPx = dropShadow.radius.toPx()
-        if (radiusPx <= 0f || dropShadow.color.alpha <= 0.004f) return
+        val baseAlpha = dropShadow.color.alpha
+        if (radiusPx <= 0f || baseAlpha <= 0.004f) return
 
         val dx = dropShadow.offset.x.toPx()
         val dy = dropShadow.offset.y.toPx()
+        val layers = 3
 
         drawIntoCanvas { canvas ->
             val frameworkPaint = shadowPaint.asFrameworkPaint()
             frameworkPaint.reset()
             frameworkPaint.isAntiAlias = true
-            frameworkPaint.color = Color.Transparent.toArgb()
-            frameworkPaint.setShadowLayer(
-                radiusPx,
-                dx,
-                dy,
-                dropShadow.color.toArgb(),
-            )
-            when (outline) {
-                is Outline.Rounded -> {
-                    val rr = outline.roundRect
-                    val rx = rr.topLeftCornerRadius.x
-                    val ry = rr.topLeftCornerRadius.y
-                    canvas.drawRoundRect(
-                        left = rr.left,
-                        top = rr.top,
-                        right = rr.right,
-                        bottom = rr.bottom,
-                        radiusX = rx,
-                        radiusY = ry,
-                        paint = shadowPaint,
-                    )
+            frameworkPaint.style = android.graphics.Paint.Style.STROKE
+
+            for (i in layers downTo 1) {
+                val fraction = i.toFloat() / layers.toFloat()
+                val layerStroke = radiusPx * fraction * 1.15f
+                val layerAlpha = (baseAlpha * (1f - fraction * 0.62f) / layers.toFloat())
+                    .coerceIn(0f, 1f)
+                frameworkPaint.strokeWidth = layerStroke
+                frameworkPaint.color = dropShadow.color.copy(alpha = layerAlpha).toArgb()
+
+                canvas.save()
+                canvas.translate(dx * fraction * 0.55f, dy * fraction * 0.55f)
+                when (outline) {
+                    is Outline.Rounded -> {
+                        val rr = outline.roundRect
+                        canvas.drawRoundRect(
+                            left = rr.left,
+                            top = rr.top,
+                            right = rr.right,
+                            bottom = rr.bottom,
+                            radiusX = rr.topLeftCornerRadius.x,
+                            radiusY = rr.topLeftCornerRadius.y,
+                            paint = shadowPaint,
+                        )
+                    }
+                    is Outline.Rectangle -> canvas.drawRect(outline.rect, shadowPaint)
+                    is Outline.Generic -> canvas.drawPath(outline.path, shadowPaint)
                 }
-                is Outline.Rectangle -> {
-                    canvas.drawRect(outline.rect, shadowPaint)
-                }
-                is Outline.Generic -> {
-                    canvas.drawPath(outline.path, shadowPaint)
-                }
+                canvas.restore()
             }
         }
     }

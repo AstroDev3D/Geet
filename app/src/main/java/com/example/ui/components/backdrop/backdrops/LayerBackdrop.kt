@@ -159,19 +159,21 @@ private class LayerBackdropNode(
 }
 
 /**
- * Scroll/fling backdrop freeze controller matching BeatWave's non-snapshot timestamp design.
+ * Transition-only backdrop freeze controller.
  *
- * Uses plain `@Volatile` [SystemClock.uptimeMillis] deadlines so calling [frozen] inside
- * the draw phase NEVER registers a Compose snapshot dependency (preventing idle redraw loops).
+ * Per the iOS 26 Liquid Glass benchmark, active scrolling and flinging must keep
+ * [LayerBackdrop] continuously updated so album art and lists refract in real time
+ * with zero stale pop-in. [connection] is kept as a no-op for API compatibility.
  */
 @Stable
 class BackdropFreeze(
-    private val settleWindowMs: Long = 140L,
+    private val settleWindowMs: Long = 0L,
 ) {
     @Volatile
     private var freezeUntilUptimeMs: Long = 0L
 
     fun freezeFor(durationMs: Long) {
+        if (durationMs <= 0L) return
         val target = SystemClock.uptimeMillis() + durationMs
         if (target > freezeUntilUptimeMs) {
             freezeUntilUptimeMs = target
@@ -181,33 +183,10 @@ class BackdropFreeze(
     fun frozen(): Boolean = SystemClock.uptimeMillis() < freezeUntilUptimeMs
 
     val connection: NestedScrollConnection = object : NestedScrollConnection {
-        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-            if (available.y != 0f || available.x != 0f) {
-                freezeFor(settleWindowMs)
-            }
-            return Offset.Zero
-        }
-
-        override fun onPostScroll(
-            consumed: Offset,
-            available: Offset,
-            source: NestedScrollSource,
-        ): Offset {
-            if (consumed.y != 0f || consumed.x != 0f) {
-                freezeFor(settleWindowMs)
-            }
-            return Offset.Zero
-        }
-
-        override suspend fun onPreFling(available: Velocity): Velocity {
-            freezeFor(220L)
-            return Velocity.Zero
-        }
-
-        override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-            freezeFor(settleWindowMs)
-            return Velocity.Zero
-        }
+        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset = Offset.Zero
+        override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset = Offset.Zero
+        override suspend fun onPreFling(available: Velocity): Velocity = Velocity.Zero
+        override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity = Velocity.Zero
     }
 }
 

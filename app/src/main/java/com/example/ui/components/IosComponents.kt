@@ -260,7 +260,9 @@ fun SoundWaveEqualizer(
     height: Dp = 14.dp,
     barWidth: Dp = 3.dp,
 ) {
-    val phase = if (isPlaying) {
+    val reduceMotion = com.example.ui.utils.LocalReduceMotion.current
+    val animateBars = isPlaying && !reduceMotion
+    val phase = if (animateBars) {
         val transition = rememberInfiniteTransition(label = "soundWave")
         transition.animateFloat(
             initialValue = 0f,
@@ -281,11 +283,13 @@ fun SoundWaveEqualizer(
         verticalAlignment = Alignment.Bottom,
     ) {
         repeat(barCount) { index ->
-            val fraction = if (isPlaying) {
-                val offset = index * 1.15f
-                0.28f + 0.72f * abs(sin((phase + offset).toDouble())).toFloat()
-            } else {
-                0.24f
+            val fraction = when {
+                animateBars -> {
+                    val offset = index * 1.15f
+                    0.28f + 0.72f * abs(sin((phase + offset).toDouble())).toFloat()
+                }
+                isPlaying -> if (index % 2 == 1) 0.78f else 0.48f
+                else -> 0.24f
             }
             Box(
                 modifier = Modifier

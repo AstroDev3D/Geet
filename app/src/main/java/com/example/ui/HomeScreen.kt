@@ -52,9 +52,6 @@ import com.example.data.Track
 import com.example.ui.components.IosCircularIconButton
 import com.example.ui.components.SolarIcons
 import com.example.ui.components.SoundWaveEqualizer
-import com.example.ui.openui.GeetOpenUISchema
-import com.example.ui.openui.OpenUIAction
-import com.example.ui.openui.OpenUIView
 import com.example.ui.theme.ThemeViewModel
 import com.example.ui.utils.pressScale
 import com.example.ui.utils.staggeredAppear
@@ -79,8 +76,6 @@ fun HomeScreen(
     themeViewModel: ThemeViewModel? = null,
     bottomInset: PaddingValues = PaddingValues(0.dp)
 ) {
-    val tracks by trackViewModel.tracks.collectAsStateWithLifecycle(initialValue = emptyList())
-    val favoriteTracks by trackViewModel.favoriteTracks.collectAsStateWithLifecycle(initialValue = emptyList())
     val playlists by trackViewModel.playlists.collectAsStateWithLifecycle(initialValue = emptyList())
     val queue by trackViewModel.queue.collectAsStateWithLifecycle(initialValue = emptyList())
     val pinnedTracks by trackViewModel.pinnedTracks.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -90,33 +85,6 @@ fun HomeScreen(
     val greeting = rememberCurrentGreeting()
     val coverPhotoPath by (themeViewModel?.coverPhotoPath?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(null) })
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-
-    val losslessCount = remember(tracks) {
-        tracks.count { t ->
-            val codec = t.codec ?: t.mimeType?.substringAfter("audio/")
-            codec?.contains("FLAC", ignoreCase = true) == true ||
-                codec?.contains("ALAC", ignoreCase = true) == true ||
-                codec?.contains("WAV", ignoreCase = true) == true
-        }
-    }
-    val totalDurationLabel = remember(tracks) {
-        val totalMinutes = tracks.sumOf { it.durationMs.coerceAtLeast(0L) } / 60_000L
-        when {
-            totalMinutes >= 60 -> "${totalMinutes / 60}h ${totalMinutes % 60}m"
-            totalMinutes > 0 -> "$totalMinutes min"
-            else -> "Ready offline"
-        }
-    }
-
-    val openUiScript = remember(tracks.size, favoriteTracks.size, playlists.size, losslessCount, totalDurationLabel) {
-        GeetOpenUISchema.librarySnapshotScript(
-            trackCount = tracks.size,
-            likedCount = favoriteTracks.size,
-            playlistCount = playlists.size,
-            losslessCount = losslessCount,
-            totalDurationLabel = totalDurationLabel,
-        )
-    }
 
     LazyColumn(
         modifier = Modifier
@@ -326,26 +294,6 @@ fun HomeScreen(
             }
 
             Spacer(modifier = Modifier.height(22.dp))
-        }
-
-        // OpenUI Lang Generative Bento Snapshot (live local library metrics)
-        item {
-            IosSectionTitle(title = "At a Glance")
-            OpenUIView(
-                source = openUiScript,
-                modifier = Modifier.padding(horizontal = 16.dp),
-                onAction = { action ->
-                    if (action is OpenUIAction.Navigate) {
-                        when (action.route) {
-                            "downloaded" -> onNavigateToDownloaded()
-                            "liked" -> onNavigateToLiked()
-                            "playlists" -> onNavigateToPlaylists()
-                            "recent" -> onNavigateToRecent()
-                        }
-                    }
-                },
-            )
-            Spacer(modifier = Modifier.height(24.dp))
         }
 
         if (pinnedTracks.isNotEmpty()) {

@@ -2,7 +2,7 @@
 
 **Geet** is an offline-first Android music player crafted with an **iOS 26 / Apple Music-inspired design language** on top of Jetpack Compose, Material 3, Media3 (ExoPlayer), and real-time Liquid Glass surfaces.
 
-> **Current Release:** `v1.4.0` (`versionCode = 12`)
+> **Current Release:** `v1.5.0` (`versionCode = 13`)
 
 ---
 

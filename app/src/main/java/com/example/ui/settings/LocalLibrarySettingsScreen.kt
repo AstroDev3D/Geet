@@ -118,7 +118,37 @@ fun LocalLibrarySettingsScreen(
         title = "Local Music Library",
         onNavigateBack = onNavigateBack,
     ) {
-        // 1. Library Summary
+        // 1. Live OpenUI Library Snapshot (moved from HomeScreen for content-first Home IA)
+        val losslessCount = remember(allTracks) {
+            allTracks.count { t ->
+                val codec = t.codec ?: t.mimeType?.substringAfter("audio/")
+                codec?.contains("FLAC", ignoreCase = true) == true ||
+                    codec?.contains("ALAC", ignoreCase = true) == true ||
+                    codec?.contains("WAV", ignoreCase = true) == true
+            }
+        }
+        val likedCount = remember(allTracks) { allTracks.count { it.isFavorite } }
+        val totalDurationLabel = remember(allTracks) {
+            val totalMinutes = allTracks.sumOf { it.durationMs.coerceAtLeast(0L) } / 60_000L
+            when {
+                totalMinutes >= 60 -> "${totalMinutes / 60}h ${totalMinutes % 60}m"
+                totalMinutes > 0 -> "$totalMinutes min"
+                else -> "Ready offline"
+            }
+        }
+        val playlistsCount = trackViewModel?.playlists?.collectAsStateWithLifecycle(initialValue = emptyList())?.value?.size ?: 0
+        val snapshotScript = remember(allTracks.size, likedCount, playlistsCount, losslessCount, totalDurationLabel) {
+            com.example.ui.openui.GeetOpenUISchema.librarySnapshotScript(
+                trackCount = allTracks.size,
+                likedCount = likedCount,
+                playlistCount = playlistsCount,
+                losslessCount = losslessCount,
+                totalDurationLabel = totalDurationLabel,
+            )
+        }
+        com.example.ui.openui.OpenUIView(source = snapshotScript)
+
+        // 2. Library Summary
         Material3SettingsGroup(title = "Library Status") {
             PreferenceEntry(
                 title = "Offline Library Index",

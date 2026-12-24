@@ -228,10 +228,23 @@ fun GlassEffectSettingsScreen(
             )
         }
 
-        // 3. Optical Parameters
-        val opticsEnabled = state.glassGlobalEnabled && !reduceBlur && state.glassStyle != GlassStyle.TRANSPARENT
-        val lensControlsEnabled = opticsEnabled && state.glassStyle == GlassStyle.LIQUID && supportsAgslLens
-        Material3SettingsGroup(title = "Optics & Refraction") {
+        // 3. Curated default: tuck raw shader sliders behind Developer / Advanced toggle
+        var showAdvancedShaderControls by remember { mutableStateOf(false) }
+        Material3SettingsGroup(title = "Advanced / Labs") {
+            SwitchPreference(
+                title = "Developer Shader Controls",
+                subtitle = "Expose raw blur, vibrancy, refraction lens, and tint overrides",
+                icon = Icons.Outlined.Tune,
+                checked = showAdvancedShaderControls,
+                onCheckedChange = { showAdvancedShaderControls = it },
+                testTag = "glass_advanced_toggle",
+            )
+        }
+
+        if (showAdvancedShaderControls) {
+            val opticsEnabled = state.glassGlobalEnabled && !reduceBlur && state.glassStyle != GlassStyle.TRANSPARENT
+            val lensControlsEnabled = opticsEnabled && state.glassStyle == GlassStyle.LIQUID && supportsAgslLens
+            Material3SettingsGroup(title = "Optics & Refraction") {
             SliderPreference(
                 title = "Blur Radius",
                 subtitle = "Gaussian backdrop blur radius in dp",
@@ -421,6 +434,7 @@ fun GlassEffectSettingsScreen(
                 testTag = "glass_component_player",
             )
         }
+        } // end showAdvancedShaderControls
 
         // 6. Reset Card
         Material3SettingsGroup {

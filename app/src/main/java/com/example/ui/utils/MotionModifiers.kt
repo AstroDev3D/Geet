@@ -80,6 +80,7 @@ fun Modifier.staggeredAppear(
     offsetYDp: Float = 18f,
     stepDelayMs: Int = 38,
 ): Modifier = composed {
+    if (LocalReduceMotion.current) return@composed this
     val progress = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
         val waitMs = Motion.staggerDelayMs(index, stepMs = stepDelayMs)
@@ -100,21 +101,22 @@ fun Modifier.staggeredAppear(
 }
 
 /**
- * Playful iOS-style pop bounce triggered whenever [activeKey] transitions to true
- * (e.g. liking a song or toggling shuffle/repeat).
+ * Single crisp SF Symbols-style spring pop triggered once when [active] transitions to true
+ * (e.g. liking a song or selecting a tab). Settles cleanly at 1.0f.
  */
 fun Modifier.springPop(
     active: Boolean,
-    peakScale: Float = 1.24f,
+    peakScale: Float = 1.12f,
 ): Modifier = composed {
+    if (LocalReduceMotion.current) return@composed this
     val scale = remember { Animatable(1f) }
     LaunchedEffect(active) {
         if (active) {
-            scale.snapTo(0.86f)
-            scale.animateTo(peakScale, animationSpec = tween(durationMillis = 90))
-            scale.animateTo(1f, animationSpec = Motion.iosBouncySpring())
+            scale.snapTo(0.92f)
+            scale.animateTo(peakScale, animationSpec = tween(durationMillis = 85))
+            scale.animateTo(1f, animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.62f, stiffness = 420f))
         } else {
-            scale.animateTo(1f, animationSpec = Motion.pressSpring())
+            scale.snapTo(1f)
         }
     }
     this.graphicsLayer {

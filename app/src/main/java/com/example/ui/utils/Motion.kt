@@ -7,9 +7,16 @@ import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.TweenSpec
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import kotlin.math.roundToInt
+
+/**
+ * Global accessibility motion preference combining GEET's in-app `reduceAnimations`
+ * setting with Android's `Settings.Global.ANIMATOR_DURATION_SCALE == 0f`.
+ */
+val LocalReduceMotion = staticCompositionLocalOf { false }
 
 /**
  * Unified 60fps iOS-inspired motion language for GEET.
@@ -19,6 +26,9 @@ import kotlin.math.roundToInt
  * parallax navigation curves) while keeping all animations strictly GPU-composited.
  */
 object Motion {
+    /** Rapid 150ms crossfade duration used when Reduce Motion is active. */
+    const val ReducedMotionFadeMs: Int = 150
+
     /** Emulates iOS / Apple Music fluid deceleration curve for push & appear transitions. */
     val FluidEasing = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
 

@@ -96,7 +96,8 @@ fun DownloadedScreen(
     onNavigateBack: () -> Unit,
     onNavigateToSettings: () -> Unit = {},
     trackViewModel: TrackViewModel,
-    bottomInset: PaddingValues = PaddingValues(0.dp)
+    bottomInset: PaddingValues = PaddingValues(0.dp),
+    searchTriggerId: Int = 0,
 ) {
     val tracks by trackViewModel.tracks.collectAsStateWithLifecycle(initialValue = emptyList())
     val currentTrack by trackViewModel.currentTrack.collectAsStateWithLifecycle()
@@ -112,6 +113,12 @@ fun DownloadedScreen(
     var showTrackMenu by remember { mutableStateOf<Track?>(null) }
     var isSearchActive by remember { mutableStateOf(false) }
     var localSearchQuery by remember { mutableStateOf("") }
+
+    androidx.compose.runtime.LaunchedEffect(searchTriggerId) {
+        if (searchTriggerId > 0) {
+            isSearchActive = true
+        }
+    }
 
     BackHandler(enabled = selectedGroupName != null || isSearchActive) {
         when {

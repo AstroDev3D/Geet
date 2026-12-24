@@ -82,6 +82,9 @@ class GeetSettingsRepository private constructor(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    private val _isLoaded = kotlinx.coroutines.flow.MutableStateFlow(false)
+    val isLoaded: StateFlow<Boolean> = _isLoaded
+
     val settings: StateFlow<GeetSettingsState> = dataStore.data
         .catch { exception ->
             if (exception is IOException) {
@@ -90,7 +93,11 @@ class GeetSettingsRepository private constructor(
                 throw exception
             }
         }
-        .map { prefs -> mapPreferencesToState(prefs) }
+        .map { prefs ->
+            val mapped = mapPreferencesToState(prefs)
+            _isLoaded.value = true
+            mapped
+        }
         .stateIn(
             scope = scope,
             started = SharingStarted.Eagerly,

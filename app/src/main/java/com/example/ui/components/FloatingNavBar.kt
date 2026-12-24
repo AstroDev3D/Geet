@@ -1,14 +1,17 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -26,6 +29,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
@@ -35,6 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -47,7 +52,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.pointer.pointerInput
@@ -57,6 +61,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -64,13 +69,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.utils.LocalReduceMotion
 import com.example.ui.utils.Motion
+import com.example.ui.utils.pressScale
 import com.example.ui.utils.springPop
 import kotlin.math.roundToInt
 
 /**
- * Scroll connection for BeatWave's floating tab bar, tracking subtle scroll direction
- * so the bar remains lightweight and responsive during vertical library scrolling.
+ * Scroll connection driving iOS 26's `tabBarMinimizeBehavior(.onScrollDown)`:
+ * collapses the floating tab bar to a leading compact pill and docks the Mini Player
+ * inline during downward scroll, restoring the full stacked assembly on upward scroll.
  */
 @Stable
 class FloatingTabBarScrollConnection : NestedScrollConnection {
@@ -78,9 +86,9 @@ class FloatingTabBarScrollConnection : NestedScrollConnection {
         private set
 
     override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-        if (available.y < -6f) {
+        if (available.y < -8f) {
             isScrollingDown = true
-        } else if (available.y > 6f) {
+        } else if (available.y > 8f) {
             isScrollingDown = false
         }
         return Offset.Zero
@@ -96,15 +104,12 @@ fun rememberFloatingTabBarScrollConnection(): FloatingTabBarScrollConnection =
     remember { FloatingTabBarScrollConnection() }
 
 /**
- * BeatWave's `AppFloatingNavBar` adapted for GEET's 5 primary destinations.
- *
- * Hosts the docked floating Mini Player accessory directly above the floating Liquid Glass
- * tab capsule as one cohesive floating chrome assembly (matching BeatWave's `MainActivity.kt`
- * `AppFloatingNavBar(showPlayerAccessory = ...)` architecture).
- *
- * Critically, when the full-screen player begins morphing open (`playerAboveBars = true`),
- * this bar holds STILL so the morphing container expands cleanly out of the docked pill's
- * measured rect without the source bounds sliding out from underneath!
+ * iOS 26-inspired floating navigation assembly:
+ * - Expanded state: docked [FloatingMiniPlayer] above the split Liquid Glass tab capsule +
+ *   detached circular Search island.
+ * - Minimized state (on scroll down when player accessory is visible): compact circular
+ *   active-tab pill on the leading edge + inline Mini Player in a single 56.dp row!
+ *   Tapping the compact pill expands back to the full tab capsule.
  */
 @Composable
 fun AppFloatingNavBar(
@@ -116,59 +121,264 @@ fun AppFloatingNavBar(
     playerAccessory: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     isReducedTransparency: Boolean = false,
+    isMinimized: Boolean = false,
+    onExpandBar: () -> Unit = {},
+    onSearchClick: (() -> Unit)? = null,
     backdropFrozen: () -> Boolean = { false },
 ) {
+    val reduceMotion = LocalReduceMotion.current
+    val effectiveMinimized = showNavigationBar && isMinimized && !reduceMotion
+
     Column(
         modifier = modifier
             .widthIn(max = 500.dp)
             .fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        AnimatedVisibility(
-            visible = showPlayerAccessory,
-            enter = fadeIn(Motion.appear()) + slideInVertically(
-                animationSpec = Motion.puckSpring(),
-                initialOffsetY = { it / 2 },
-            ),
-            exit = fadeOut(Motion.appear()) + slideOutVertically(
-                animationSpec = Motion.appear(),
-                targetOffsetY = { it / 2 },
-            ),
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                playerAccessory()
-                if (showNavigationBar) {
-                    Spacer(modifier = Modifier.height(8.dp))
+        AnimatedContent(
+            targetState = effectiveMinimized,
+            transitionSpec = {
+                fadeIn(tween(if (reduceMotion) Motion.ReducedMotionFadeMs else 200)) togetherWith
+                    fadeOut(tween(if (reduceMotion) Motion.ReducedMotionFadeMs else 160))
+            },
+            label = "floatingNavMinimize",
+        ) { minimized ->
+            if (minimized && showPlayerAccessory) {
+                // iOS 26 minimized inline row: compact active-tab circle + inline Mini Player
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val activeItem = items.firstOrNull { it.route == currentRoute } ?: items.firstOrNull()
+                    if (activeItem != null) {
+                        CompactTabCircle(
+                            item = activeItem,
+                            onClick = onExpandBar,
+                            isReducedTransparency = isReducedTransparency,
+                            backdropFrozen = backdropFrozen,
+                        )
+                    }
+                    Box(modifier = Modifier.weight(1f)) {
+                        playerAccessory()
+                    }
+                    if (onSearchClick != null) {
+                        DetachedSearchCircle(
+                            onClick = onSearchClick,
+                            isReducedTransparency = isReducedTransparency,
+                            backdropFrozen = backdropFrozen,
+                            sizeDp = 56,
+                        )
+                    }
+                }
+            } else {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    AnimatedVisibility(
+                        visible = showPlayerAccessory,
+                        enter = if (reduceMotion) {
+                            fadeIn(tween(Motion.ReducedMotionFadeMs))
+                        } else {
+                            fadeIn(Motion.appear()) + slideInVertically(
+                                animationSpec = Motion.puckSpring(),
+                                initialOffsetY = { it / 2 },
+                            )
+                        },
+                        exit = if (reduceMotion) {
+                            fadeOut(tween(Motion.ReducedMotionFadeMs))
+                        } else {
+                            fadeOut(Motion.appear()) + slideOutVertically(
+                                animationSpec = Motion.appear(),
+                                targetOffsetY = { it / 2 },
+                            )
+                        },
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            playerAccessory()
+                            if (showNavigationBar) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                            }
+                        }
+                    }
+
+                    AnimatedVisibility(
+                        visible = showNavigationBar,
+                        enter = if (reduceMotion) {
+                            fadeIn(tween(Motion.ReducedMotionFadeMs))
+                        } else {
+                            fadeIn(Motion.appear()) + slideInVertically(
+                                animationSpec = Motion.puckSpring(),
+                                initialOffsetY = { it / 2 },
+                            )
+                        },
+                        exit = if (reduceMotion) {
+                            fadeOut(tween(Motion.ReducedMotionFadeMs))
+                        } else {
+                            fadeOut(Motion.appear()) + slideOutVertically(
+                                animationSpec = Motion.appear(),
+                                targetOffsetY = { it / 2 },
+                            )
+                        },
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            FloatingTabBar(
+                                items = items,
+                                currentRoute = currentRoute,
+                                onNavigate = onNavigate,
+                                isReducedTransparency = isReducedTransparency,
+                                backdropFrozen = backdropFrozen,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (onSearchClick != null) {
+                                DetachedSearchCircle(
+                                    onClick = onSearchClick,
+                                    isReducedTransparency = isReducedTransparency,
+                                    backdropFrozen = backdropFrozen,
+                                    sizeDp = 60,
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
+    }
+}
 
-        AnimatedVisibility(
-            visible = showNavigationBar,
-            enter = fadeIn(Motion.appear()) + slideInVertically(
-                animationSpec = Motion.puckSpring(),
-                initialOffsetY = { it / 2 },
+@Composable
+private fun CompactTabCircle(
+    item: NavItemData,
+    onClick: () -> Unit,
+    isReducedTransparency: Boolean,
+    backdropFrozen: () -> Boolean,
+) {
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val glassConfig = LocalGlassEffectConfig.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val effectiveConfig = rememberNavGlassConfig(glassConfig, isDark, isReducedTransparency)
+
+    Box(
+        modifier = Modifier
+            .size(56.dp)
+            .pressScale(interactionSource = interactionSource, pressedScale = 0.92f)
+            .liquidGlass(
+                config = effectiveConfig,
+                shape = CircleShape,
+                applyEdgeEffects = true,
+                highlightAlpha = if (isDark) 0.44f else 0.72f,
+                backdropScale = 0.5f,
+                frozen = backdropFrozen,
+            )
+            .semantics { contentDescription = "Expand navigation bar (${item.label})" }
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
             ),
-            exit = fadeOut(Motion.appear()) + slideOutVertically(
-                animationSpec = Motion.appear(),
-                targetOffsetY = { it / 2 },
-            ),
-        ) {
-            FloatingTabBar(
-                items = items,
-                currentRoute = currentRoute,
-                onNavigate = onNavigate,
-                isReducedTransparency = isReducedTransparency,
-                backdropFrozen = backdropFrozen,
+        contentAlignment = Alignment.Center,
+    ) {
+        val iconRes = item.selectedIconRes ?: item.unselectedIconRes
+        if (iconRes != null) {
+            Icon(
+                painter = painterResource(iconRes),
+                contentDescription = item.label,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(22.dp),
             )
         }
     }
 }
 
+@Composable
+private fun DetachedSearchCircle(
+    onClick: () -> Unit,
+    isReducedTransparency: Boolean,
+    backdropFrozen: () -> Boolean,
+    sizeDp: Int = 60,
+) {
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val glassConfig = LocalGlassEffectConfig.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val effectiveConfig = rememberNavGlassConfig(glassConfig, isDark, isReducedTransparency)
+    val iconColor = MaterialTheme.colorScheme.onSurface
+
+    Box(
+        modifier = Modifier
+            .size(sizeDp.dp)
+            .pressScale(interactionSource = interactionSource, pressedScale = 0.92f)
+            .liquidGlass(
+                config = effectiveConfig,
+                shape = CircleShape,
+                applyEdgeEffects = true,
+                highlightAlpha = if (isDark) 0.44f else 0.72f,
+                backdropScale = 0.5f,
+                frozen = backdropFrozen,
+            )
+            .testTag("bottom_nav_search_island")
+            .semantics { contentDescription = "Search library" }
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painter = painterResource(SolarIcons.Search),
+            contentDescription = "Search",
+            tint = iconColor,
+            modifier = Modifier.size(22.dp),
+        )
+    }
+}
+
+@Composable
+private fun rememberNavGlassConfig(
+    glassConfig: GlassEffectConfig,
+    isDark: Boolean,
+    isReducedTransparency: Boolean,
+): GlassEffectConfig {
+    val navGlassEnabled = glassConfig.isEnabledFor(GlassComponent.NAV_BAR)
+    return remember(glassConfig, isDark, isReducedTransparency, navGlassEnabled) {
+        val resolvedStyle = when {
+            !navGlassEnabled || isReducedTransparency -> GlassStyle.TRANSPARENT
+            else -> glassConfig.style
+        }
+        glassConfig.copy(
+            style = resolvedStyle,
+            surfaceTintColor = if (glassConfig.surfaceTintColor.isSpecified) {
+                glassConfig.surfaceTintColor
+            } else if (isDark) {
+                Color(0xFF1C1C22)
+            } else {
+                Color(0xFFF7F7FB)
+            },
+            surfaceOpacity = if (!navGlassEnabled) {
+                0.92f
+            } else if (isDark) {
+                glassConfig.surfaceOpacity.coerceIn(0.28f, 0.72f)
+            } else {
+                glassConfig.surfaceOpacity.coerceIn(0.45f, 0.80f)
+            },
+        )
+    }
+}
+
 /**
- * BeatWave's `FloatingTabBar` with real Liquid Glass backdrop capture, AGSL lens refraction
- * (API 33+), specular rim highlights, and an interactive spring-driven glass selection puck
- * that physically glides AND supports direct horizontal finger-scrubbing across tabs!
+ * iOS 26 Liquid Glass tab capsule:
+ * - Lean 60.dp capsule height with concentric 4.dp puck inset.
+ * - Scrub-preview horizontal dragging: hovering moves the luminous glass lens + fires
+ *   `CLOCK_TICK` haptics, committing `onNavigate()` **strictly once on release (`onDragEnd`)**.
+ * - High-contrast neutral glass selection puck in both Dark and Light modes.
+ * - Single SF Symbols-style bounce per tab icon (no compound double-spring overshoot).
  */
 @Composable
 fun FloatingTabBar(
@@ -186,6 +396,7 @@ fun FloatingTabBar(
     val primaryColor = MaterialTheme.colorScheme.primary
     val density = LocalDensity.current
     val view = LocalView.current
+    val reduceMotion = LocalReduceMotion.current
 
     var totalWidthPx by remember { mutableFloatStateOf(0f) }
     var totalHeightPx by remember { mutableFloatStateOf(0f) }
@@ -199,24 +410,27 @@ fun FloatingTabBar(
     val hasSelection = selectedIndex >= 0
     val safeSelectedIndex = selectedIndex.coerceAtLeast(0)
 
-    // Interactive horizontal drag-scrubbing state for BeatWave's liquid-glass puck
+    // Decoupled scrub-preview state — navigation commits only on release
     var isDraggingPuck by remember { mutableStateOf(false) }
     var dragPuckCenterX by remember { mutableFloatStateOf(0f) }
-    var lastHoveredDragIndex by remember { mutableStateOf(-1) }
+    var lastHoveredDragIndex by remember { mutableIntStateOf(-1) }
 
     val targetOffsetPx = if (isDraggingPuck && slotWidthPx > 0f) {
         (dragPuckCenterX - slotWidthPx * 0.5f)
-            .coerceIn(horizontalInsetPx, (totalWidthPx - horizontalInsetPx - slotWidthPx).coerceAtLeast(horizontalInsetPx))
+            .coerceIn(
+                horizontalInsetPx,
+                (totalWidthPx - horizontalInsetPx - slotWidthPx).coerceAtLeast(horizontalInsetPx),
+            )
     } else {
         horizontalInsetPx + safeSelectedIndex * slotWidthPx
     }
 
     val puckOffsetPx by animateFloatAsState(
         targetValue = targetOffsetPx,
-        animationSpec = if (isDraggingPuck) {
-            spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessHigh)
-        } else {
-            Motion.puckSpring()
+        animationSpec = when {
+            reduceMotion -> tween(Motion.ReducedMotionFadeMs)
+            isDraggingPuck -> spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessHigh)
+            else -> Motion.puckSpring()
         },
         label = "floatingTabPuckOffset",
     )
@@ -225,45 +439,18 @@ fun FloatingTabBar(
         animationSpec = Motion.appear(),
         label = "floatingTabPuckAlpha",
     )
+    // Keep vertical scale <= 1.02f so the puck maintains concentric clearance inside the rim
     val puckScaleX by animateFloatAsState(
-        targetValue = if (isDraggingPuck) 1.07f else 1f,
+        targetValue = if (isDraggingPuck && !reduceMotion) 1.03f else 1f,
         animationSpec = Motion.pressSpring(),
         label = "floatingTabPuckScaleX",
     )
     val puckScaleY by animateFloatAsState(
-        targetValue = if (isDraggingPuck) 1.06f else 1f,
+        targetValue = if (isDraggingPuck && !reduceMotion) 1.015f else 1f,
         animationSpec = Motion.pressSpring(),
         label = "floatingTabPuckScaleY",
     )
-    // BeatWave detail: puck wash eases toward clearer glass while actively dragged/pressed
-    val puckWashFraction by animateFloatAsState(
-        targetValue = if (isDraggingPuck) 0.48f else glassConfig.puckOpacity.coerceIn(0.25f, 1f),
-        animationSpec = Motion.appear(),
-        label = "floatingTabPuckWash",
-    )
-
-    val navGlassEnabled = glassConfig.isEnabledFor(GlassComponent.NAV_BAR)
-    val effectiveConfig = remember(glassConfig, isDark, isReducedTransparency, navGlassEnabled) {
-        val resolvedStyle = when {
-            !navGlassEnabled || isReducedTransparency -> GlassStyle.TRANSPARENT
-            else -> glassConfig.style
-        }
-        glassConfig.copy(
-            style = resolvedStyle,
-            surfaceTintColor = if (glassConfig.surfaceTintColor.isSpecified) {
-                glassConfig.surfaceTintColor
-            } else if (isDark) {
-                Color(0xFF1A1A22)
-            } else {
-                Color(0xFFF6F6FA)
-            },
-            surfaceOpacity = if (!navGlassEnabled) {
-                0.92f
-            } else {
-                glassConfig.surfaceOpacity.coerceIn(0.15f, 0.92f)
-            },
-        )
-    }
+    val effectiveConfig = rememberNavGlassConfig(glassConfig, isDark, isReducedTransparency)
 
     val activeVisualIndex = if (isDraggingPuck && lastHoveredDragIndex in items.indices) {
         lastHoveredDragIndex
@@ -273,15 +460,13 @@ fun FloatingTabBar(
 
     Box(
         modifier = modifier
-            .widthIn(max = 500.dp)
-            .fillMaxWidth()
-            .height(68.dp)
+            .height(60.dp)
             .testTag("bottom_navigation_bar")
             .onSizeChanged {
                 totalWidthPx = it.width.toFloat()
                 totalHeightPx = it.height.toFloat()
             }
-            .pointerInput(items, slotWidthPx, horizontalInsetPx) {
+            .pointerInput(items, slotWidthPx, horizontalInsetPx, selectedIndex) {
                 if (items.isEmpty() || slotWidthPx <= 0f) return@pointerInput
                 detectHorizontalDragGestures(
                     onDragStart = { startOffset ->
@@ -296,7 +481,8 @@ fun FloatingTabBar(
                         val targetIdx = lastHoveredDragIndex
                         isDraggingPuck = false
                         lastHoveredDragIndex = -1
-                        if (targetIdx in items.indices) {
+                        // Commit strictly once on release — eliminates mid-drag route thrashing
+                        if (targetIdx in items.indices && targetIdx != selectedIndex) {
                             onNavigate(items[targetIdx].route)
                         }
                     },
@@ -315,13 +501,12 @@ fun FloatingTabBar(
                             runCatching {
                                 view.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
                             }
-                            onNavigate(items[idx].route)
                         }
                     },
                 )
             },
     ) {
-        // 1. BeatWave Liquid Glass outer capsule sampling live backdrop
+        // 1. Live Liquid Glass outer capsule
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -329,36 +514,33 @@ fun FloatingTabBar(
                     config = effectiveConfig,
                     shape = capsuleShape,
                     applyEdgeEffects = true,
-                    highlightAlpha = if (isDark) 0.44f else 0.66f,
+                    highlightAlpha = if (isDark) (if (isDraggingPuck) 0.56f else 0.42f) else 0.72f,
+                    backdropScale = 0.5f,
                     frozen = backdropFrozen,
                 )
         )
 
-        // 2. BeatWave interactive Liquid Glass selection puck
+        // 2. Neutral luminous glass selection puck (high foreground contrast in both themes)
         if ((hasSelection || isDraggingPuck) && totalWidthPx > 0f && totalHeightPx > 0f && slotWidthPx > 4f) {
             val puckWidthDp = with(density) { (slotWidthPx - 2f).coerceAtLeast(0f).toDp() }
             val puckHeightDp = with(density) { (totalHeightPx - verticalInsetPx * 2f).coerceAtLeast(0f).toDp() }
 
-            val customPuckBase = if (glassConfig.puckColor.isSpecified) {
-                glassConfig.puckColor
-            } else if (isDark) {
-                Color.White
+            val puckFillTop = if (isDark) {
+                Color.White.copy(alpha = (if (isDraggingPuck) 0.22f else 0.16f) * puckAlpha)
             } else {
-                Color.White
+                Color.White.copy(alpha = (if (isDraggingPuck) 0.96f else 0.90f) * puckAlpha)
             }
-
-            val puckTopColor = if (isDark) {
-                primaryColor.copy(alpha = 0.24f * puckWashFraction * puckAlpha)
+            val puckFillBottom = if (isDark) {
+                Color.White.copy(alpha = (if (isDraggingPuck) 0.12f else 0.08f) * puckAlpha)
             } else {
-                customPuckBase.copy(alpha = 0.94f * puckWashFraction * puckAlpha)
+                Color(0xFFF2F2F7).copy(alpha = 0.86f * puckAlpha)
             }
-            val puckBottomColor = if (isDark) {
-                customPuckBase.copy(alpha = 0.10f * puckWashFraction * puckAlpha)
+            val puckRimTop = Color.White.copy(alpha = (if (isDraggingPuck) 0.48f else 0.30f) * puckAlpha)
+            val puckRimBottom = if (isDark) {
+                Color.White.copy(alpha = 0.08f * puckAlpha)
             } else {
-                primaryColor.copy(alpha = 0.14f * puckWashFraction * puckAlpha)
+                Color.Black.copy(alpha = 0.07f * puckAlpha)
             }
-            val puckRimTop = Color.White.copy(alpha = (if (isDraggingPuck) 0.58f else 0.36f) * puckAlpha)
-            val puckRimBottom = (if (isDark) primaryColor else primaryColor).copy(alpha = 0.18f * puckAlpha)
 
             Box(
                 modifier = Modifier
@@ -371,18 +553,18 @@ fun FloatingTabBar(
                     }
                     .clip(capsuleShape)
                     .background(
-                        Brush.verticalGradient(colors = listOf(puckTopColor, puckBottomColor)),
+                        Brush.verticalGradient(colors = listOf(puckFillTop, puckFillBottom)),
                         capsuleShape,
                     )
                     .border(
-                        width = if (isDraggingPuck) 1.1.dp else 0.85.dp,
+                        width = 0.75.dp,
                         brush = Brush.verticalGradient(colors = listOf(puckRimTop, puckRimBottom)),
                         shape = capsuleShape,
                     )
             )
         }
 
-        // 3. Tab items row with crisp icon scale + color transition
+        // 3. Tab items row — single crisp spring bounce, filled silhouettes (iOS 26 HIG)
         Row(
             modifier = Modifier
                 .fillMaxSize()
@@ -392,32 +574,29 @@ fun FloatingTabBar(
             items.forEachIndexed { index, item ->
                 val isSelected = item.route == currentRoute
                 val isVisuallyHighlighted = index == activeVisualIndex
+                val interactionSource = remember { MutableInteractionSource() }
 
                 val targetColor = if (isVisuallyHighlighted) {
                     primaryColor
                 } else {
-                    onBase.copy(alpha = if (isDark) 0.72f else 0.66f)
+                    onBase.copy(alpha = if (isDark) 0.70f else 0.62f)
                 }
                 val itemColor by animateColorAsState(
                     targetValue = targetColor,
                     animationSpec = Motion.appear(),
                     label = "floatingTabColor_${item.route}",
                 )
-                val iconScale by animateFloatAsState(
-                    targetValue = if (isVisuallyHighlighted) 1.08f else 0.96f,
-                    animationSpec = Motion.pressSpring(),
-                    label = "floatingTabIconScale_${item.route}",
-                )
 
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
+                        .pressScale(interactionSource = interactionSource, pressedScale = 0.94f)
                         .clip(capsuleShape)
                         .semantics { selected = isSelected }
                         .testTag("bottom_nav_${item.route}")
                         .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
+                            interactionSource = interactionSource,
                             indication = null,
                             role = Role.Tab,
                             onClick = {
@@ -430,18 +609,11 @@ fun FloatingTabBar(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    val iconRes = if (isVisuallyHighlighted) {
-                        item.selectedIconRes ?: item.unselectedIconRes
-                    } else {
-                        item.unselectedIconRes ?: item.selectedIconRes
-                    }
+                    // Prefer filled Bold silhouettes for all tabs per iOS 26 HIG
+                    val iconRes = item.selectedIconRes ?: item.unselectedIconRes
                     val iconModifier = Modifier
-                        .size(22.dp)
-                        .graphicsLayer {
-                            scaleX = iconScale
-                            scaleY = iconScale
-                        }
-                        .springPop(active = isSelected && !isDraggingPuck, peakScale = 1.16f)
+                        .size(21.dp)
+                        .springPop(active = isSelected && !isDraggingPuck, peakScale = 1.12f)
 
                     if (iconRes != null) {
                         Icon(
@@ -451,11 +623,7 @@ fun FloatingTabBar(
                             modifier = iconModifier,
                         )
                     } else {
-                        val fallbackVector = if (isVisuallyHighlighted) {
-                            item.selectedIcon ?: item.unselectedIcon
-                        } else {
-                            item.unselectedIcon ?: item.selectedIcon
-                        }
+                        val fallbackVector = item.selectedIcon ?: item.unselectedIcon
                         if (fallbackVector != null) {
                             Icon(
                                 imageVector = fallbackVector,
@@ -470,7 +638,7 @@ fun FloatingTabBar(
                         text = item.label,
                         color = itemColor,
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = if (items.size >= 5) 10.sp else 11.sp,
+                            fontSize = 10.5.sp,
                             fontWeight = if (isVisuallyHighlighted) FontWeight.SemiBold else FontWeight.Medium,
                             letterSpacing = (-0.1).sp,
                         ),

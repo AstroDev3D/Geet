@@ -13,11 +13,11 @@ import com.example.R
 
 /**
  * Geet's unified icon catalog backed by Solar Icons (480 Design, CC BY 4.0) sourced via
- * https://icons.d2studio.dev/icons — pairing crisp Linear outlines for inactive states
- * with Bold filled silhouettes for active states, mirroring iOS SF Symbols behavior.
+ * https://icons.d2studio.dev/icons — harmonized to 1.75dp Linear strokes and matched Bold
+ * silhouettes for optical balance over Liquid Glass surfaces.
  */
 object SolarIcons {
-    // Primary Navigation (Linear / Bold pairs)
+    // Primary Navigation (filled Bold silhouettes per iOS 26 HIG, Linear kept for inline contexts)
     @DrawableRes val HomeLinear = R.drawable.solar_home_linear
     @DrawableRes val HomeBold = R.drawable.solar_home_bold
     @DrawableRes val LibraryLinear = R.drawable.solar_library_linear
@@ -38,10 +38,14 @@ object SolarIcons {
     @DrawableRes val CloseCircle = R.drawable.solar_close_circle_linear
     @DrawableRes val ChevronLeft = R.drawable.solar_chevron_left_linear
     @DrawableRes val ChevronRight = R.drawable.solar_chevron_right_linear
-    @DrawableRes val ArrowDown = R.drawable.solar_arrow_down_linear
+    @DrawableRes val ChevronDown = R.drawable.solar_chevron_down_linear
+    @DrawableRes val ArrowDown = R.drawable.solar_chevron_down_linear
     @DrawableRes val MoreDots = R.drawable.solar_more_dots_bold
     @DrawableRes val DownloadLinear = R.drawable.solar_download_linear
     @DrawableRes val DownloadBold = R.drawable.solar_download_bold
+    @DrawableRes val PinLinear = R.drawable.solar_pin_linear
+    @DrawableRes val PinBold = R.drawable.solar_pin_bold
+    @DrawableRes val Airplay = R.drawable.solar_airplay_linear
 
     // Music & Media
     @DrawableRes val MusicNoteLinear = R.drawable.solar_music_note_linear
@@ -52,6 +56,8 @@ object SolarIcons {
     @DrawableRes val User = R.drawable.solar_user_linear
     @DrawableRes val Tag = R.drawable.solar_tag_linear
     @DrawableRes val Headphones = R.drawable.solar_headphones_linear
+    @DrawableRes val VolumeMute = R.drawable.solar_volume_mute_linear
+    @DrawableRes val VolumeLow = R.drawable.solar_volume_low_linear
     @DrawableRes val Volume = R.drawable.solar_volume_linear
     @DrawableRes val Sparkles = R.drawable.solar_sparkles_linear
     @DrawableRes val Clock = R.drawable.solar_clock_linear
@@ -66,21 +72,25 @@ object SolarIcons {
     @DrawableRes val Database = R.drawable.solar_database_linear
     @DrawableRes val Trash = R.drawable.solar_trash_linear
 
-    // Playback Transport
+    // Playback Transport & Matched State Pairs
     @DrawableRes val Play = R.drawable.solar_play_bold
     @DrawableRes val Pause = R.drawable.solar_pause_bold
     @DrawableRes val Next = R.drawable.solar_next_bold
     @DrawableRes val Previous = R.drawable.solar_prev_bold
     @DrawableRes val Shuffle = R.drawable.solar_shuffle_linear
+    @DrawableRes val ShuffleBold = R.drawable.solar_shuffle_bold
     @DrawableRes val Repeat = R.drawable.solar_repeat_linear
+    @DrawableRes val RepeatBold = R.drawable.solar_repeat_bold
     @DrawableRes val RepeatOne = R.drawable.solar_repeat_one_linear
+    @DrawableRes val RepeatOneBold = R.drawable.solar_repeat_one_bold
     @DrawableRes val Queue = R.drawable.solar_queue_linear
+    @DrawableRes val QueueBold = R.drawable.solar_queue_bold
     @DrawableRes val Lyrics = R.drawable.solar_lyrics_linear
+    @DrawableRes val LyricsBold = R.drawable.solar_lyrics_bold
 }
 
 /**
- * Backward-compatible playback icon registry now powered by Solar Icons
- * from https://icons.d2studio.dev/icons.
+ * Compatibility playback icon registry backed exclusively by Solar Icons.
  */
 object Hicon {
     @DrawableRes val Play = SolarIcons.Play
