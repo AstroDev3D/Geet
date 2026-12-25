@@ -3,8 +3,11 @@ package com.example
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -21,29 +24,33 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -61,23 +68,22 @@ import com.example.ui.RecentScreen
 import com.example.ui.SettingsScreen
 import com.example.ui.TrackViewModel
 import com.example.ui.TrackViewModelFactory
-import com.example.ui.components.AppFloatingNavBar
 import com.example.ui.components.GlassStyle
 import com.example.ui.components.LocalAppBackdrop
 import com.example.ui.components.LocalGlassEffectConfig
 import com.example.ui.components.NavItemData
+import com.example.ui.components.PearBottomChrome
 import com.example.ui.components.SolarIcons
-import com.example.ui.components.backdrop.backdrops.LayerBackdrop
 import com.example.ui.components.backdrop.backdrops.layerBackdrop
 import com.example.ui.components.backdrop.backdrops.rememberBackdropFreeze
 import com.example.ui.components.backdrop.backdrops.rememberLayerBackdrop
 import com.example.ui.components.backdrop.backdrops.rememberNavTransitionFreeze
 import com.example.ui.components.isGlassAllowed
 import com.example.ui.components.rememberFloatingTabBarScrollConnection
+import com.example.ui.launch.GeetLaunchOverlay
 import com.example.ui.player.BottomSheetPlayer
 import com.example.ui.player.FloatingMiniPlayer
 import com.example.ui.player.InstallPlayerMorphLayers
-import com.example.ui.player.PlayerSheetState
 import com.example.ui.player.rememberPlayerLayoutRegistry
 import com.example.ui.player.rememberPlayerSheetState
 import com.example.ui.theme.OfflineMusicTheme
@@ -86,148 +92,13 @@ import com.example.ui.theme.ThemePreferences
 import com.example.ui.theme.ThemeViewModel
 import com.example.ui.utils.LocalReduceMotion
 import com.example.ui.utils.Motion
+import kotlinx.coroutines.launch
+import kotlin.math.abs
 
-/**
- * iOS 26 / Apple Music-aligned root layout shell for GEET:
- * - Double-graphicsLayer + continuous [layerBackdrop] pipeline (zero scroll freeze) so floating
- *   Liquid Glass chrome refracts scrolling album art in real time.
- * - Gentle progressive bottom edge fade (max 0.44f alpha) that protects contrast without
- *   suffocating backdrop refraction.
- * - Split floating tab capsule + detached circular Search island, minimizing inline alongside
- *   [FloatingMiniPlayer] on downward scroll (`tabBarMinimizeBehavior`).
- */
-@Composable
-fun GeetBottomPlayerLayout(
-    miniPlayerVisible: Boolean,
-    bottomNavVisible: Boolean,
-    systemBottomInset: Dp,
-    captureBackdropEnabled: Boolean,
-    appBackdrop: LayerBackdrop?,
-    isBackdropFrozen: () -> Boolean,
-    playerSheetState: PlayerSheetState,
-    trackViewModel: TrackViewModel,
-    navItems: List<NavItemData>,
-    currentRoute: String?,
-    onNavigateTab: (String) -> Unit,
-    onSearchClick: (() -> Unit)?,
-    isNavMinimized: Boolean,
-    onExpandNav: () -> Unit,
-    reduceBlur: Boolean,
-    contentModifier: Modifier = Modifier,
-    content: @Composable (PaddingValues) -> Unit,
-) {
-    val geetSettings = LocalGeetSettings.current
-    val playerNavigationGap = 10.dp
-    val navbarHeight = 66.dp
-    val miniPlayerHeight = if (geetSettings.compactMiniPlayer) 56.dp else 60.dp
-    val bottomMargin = 6.dp
+private val PearPushEasing = CubicBezierEasing(0.2f, 0.9f, 0.1f, 1f)
+private val PearTabSpring = spring<Float>(dampingRatio = 0.94f, stiffness = 340f)
 
-    val bottomInsetHeight = when {
-        bottomNavVisible && miniPlayerVisible ->
-            systemBottomInset + bottomMargin + navbarHeight + playerNavigationGap + miniPlayerHeight + 20.dp
-        bottomNavVisible ->
-            systemBottomInset + bottomMargin + navbarHeight + 20.dp
-        miniPlayerVisible ->
-            systemBottomInset + bottomMargin + miniPlayerHeight + 20.dp
-        else ->
-            systemBottomInset
-    }
-    val bottomInset = PaddingValues(bottom = bottomInsetHeight)
-    val baseBg = MaterialTheme.colorScheme.background
-
-    Box(modifier = Modifier.fillMaxSize()) {
-        // 1. Main screen content inside double-graphicsLayer + continuous live backdrop capture
-        val backdropModifier = if (captureBackdropEnabled && appBackdrop != null) {
-            Modifier
-                .fillMaxSize()
-                .graphicsLayer()
-                .layerBackdrop(
-                    backdrop = appBackdrop,
-                    frozen = isBackdropFrozen,
-                )
-                .graphicsLayer()
-        } else {
-            Modifier.fillMaxSize()
-        }
-
-        Box(modifier = backdropModifier.then(contentModifier)) {
-            content(bottomInset)
-        }
-
-        // 2. Pear Music scroll-edge effects: content dissolves cleanly under status bar and floating chrome
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxWidth()
-                .height(34.dp)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(baseBg, baseBg.copy(alpha = 0.85f), Color.Transparent)
-                    )
-                )
-        )
-        if (miniPlayerVisible || bottomNavVisible) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .height(systemBottomInset + 110.dp)
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(Color.Transparent, baseBg.copy(alpha = 0.35f), baseBg.copy(alpha = 0.60f))
-                        )
-                    )
-            )
-        }
-
-        // 3. Split Liquid Glass tab bar + detached Search island + inline scroll minimization
-        AppFloatingNavBar(
-            items = navItems,
-            currentRoute = currentRoute,
-            onNavigate = { route ->
-                if (playerSheetState.isExpanded) {
-                    playerSheetState.collapseSoft { trackViewModel.dismissPlayerBottomSheet() }
-                }
-                onNavigateTab(route)
-            },
-            showNavigationBar = bottomNavVisible,
-            showPlayerAccessory = miniPlayerVisible,
-            isReducedTransparency = reduceBlur,
-            isMinimized = isNavMinimized,
-            onExpandBar = onExpandNav,
-            onSearchClick = onSearchClick,
-            backdropFrozen = isBackdropFrozen,
-            playerAccessory = {
-                FloatingMiniPlayer(
-                    trackViewModel = trackViewModel,
-                    onExpandPlayer = {
-                        trackViewModel.showPlayerBottomSheet()
-                        playerSheetState.expandSoft()
-                    },
-                    sheetState = playerSheetState,
-                    backdropFrozen = isBackdropFrozen,
-                )
-            },
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(horizontal = 18.dp)
-                .padding(bottom = systemBottomInset + bottomMargin),
-        )
-
-        // 4. Morphing BottomSheetPlayer (elevates above bars as soon as progress > 0f)
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .zIndex(if (playerSheetState.isPlayerAboveBars) 1f else 0f),
-        ) {
-            BottomSheetPlayer(
-                sheetState = playerSheetState,
-                trackViewModel = trackViewModel,
-                onDismissed = { trackViewModel.dismissPlayerBottomSheet() },
-            )
-        }
-    }
-}
+private const val ROUTE_TABS = "tabs"
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -280,13 +151,8 @@ class MainActivity : ComponentActivity() {
                 amoledDark = amoledTheme,
                 fontFamily = geetSettings.appFontFamily,
             ) {
-                // Prevent cold-start defaultStartTab DataStore race by holding background briefly
                 if (!settingsLoaded) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(MaterialTheme.colorScheme.background),
-                    )
+                    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
                     return@OfflineMusicTheme
                 }
 
@@ -301,7 +167,8 @@ class MainActivity : ComponentActivity() {
                 )
                 val backdropFreeze = rememberBackdropFreeze(settleWindowMs = 0L)
                 val floatingNavScrollConnection = rememberFloatingTabBarScrollConnection()
-                var librarySearchRequestId by remember { mutableStateOf(0) }
+                var librarySearchRequestId by remember { mutableIntStateOf(0) }
+                val scope = rememberCoroutineScope()
 
                 val captureBackdropEnabled = glassAllowed &&
                     glassConfig.anyComponentEnabled &&
@@ -313,270 +180,364 @@ class MainActivity : ComponentActivity() {
                     LocalAppBackdrop provides if (captureBackdropEnabled) appBackdrop else null,
                     LocalReduceMotion provides reduceMotion,
                 ) {
-                    Box(modifier = Modifier.fillMaxSize()) {
-                    Surface(
-                        modifier = Modifier.fillMaxSize(),
-                        color = MaterialTheme.colorScheme.background,
-                    ) {
-                        val app = application
-                        val trackViewModel: TrackViewModel = viewModel(
-                            factory = remember {
-                                val db = com.example.data.AppDatabase.getDatabase(applicationContext)
-                                val repository = com.example.data.TrackRepository(db.trackDao(), db.playlistDao())
-                                TrackViewModelFactory(app, repository)
-                            }
-                        )
-
-                        val navController = rememberNavController()
-                        val navBackStackEntry by navController.currentBackStackEntryAsState()
-                        val startDest = remember { geetSettings.defaultStartTab.route }
-                        val currentRoute = navBackStackEntry?.destination?.route ?: startDest
-
-                        val navTransitionFreeze = rememberNavTransitionFreeze(currentRoute = currentRoute)
-
-                        val currentTrack by trackViewModel.currentTrack.collectAsStateWithLifecycle()
-                        val showPlayerBottomSheet by trackViewModel.showPlayerBottomSheet.collectAsStateWithLifecycle()
-
-                        val playerSheetState = rememberPlayerSheetState(initialExpanded = false)
-                        val playerLayoutRegistry = rememberPlayerLayoutRegistry()
-
-                        LaunchedEffect(showPlayerBottomSheet, currentTrack?.id) {
-                            if (currentTrack == null) {
-                                playerSheetState.snapCollapsed()
-                                if (showPlayerBottomSheet) {
-                                    trackViewModel.dismissPlayerBottomSheet()
-                                }
-                            } else if (showPlayerBottomSheet && !playerSheetState.isExpanded && !playerSheetState.isDragging) {
-                                playerSheetState.expandSoft()
-                            } else if (!showPlayerBottomSheet && !playerSheetState.isCollapsed && !playerSheetState.isDragging) {
-                                playerSheetState.collapseSoft()
-                            }
-                        }
-
-                        // Primary capsule tabs consolidated to 3 core destinations (iOS 26 IA)
-                        val primaryRoutes = remember {
-                            setOf("home", "downloaded", "playlists")
-                        }
-                        // Keep tab bar visible on drill-downs (playlist/{playlistId}, liked, recent) per HIG
-                        val hiddenBarRoutes = remember {
-                            setOf("player", "settings", "welcome")
-                        }
-                        val showBottomBar = currentRoute !in hiddenBarRoutes
-                        val isMiniPlayerRoute = currentRoute !in hiddenBarRoutes
-                        val showMiniPlayer = currentTrack != null && isMiniPlayerRoute
-
-                        // Map drill-down routes to their logical parent tab inside the capsule
-                        val highlightedTabRoute = when {
-                            currentRoute == "downloaded" || currentRoute == "liked" || currentRoute == "recent" -> "downloaded"
-                            currentRoute.startsWith("playlist/") || currentRoute == "playlists" -> "playlists"
-                            else -> currentRoute
-                        }
-
-                        val sysBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-
-                        val backdropFrozenProvider = remember(backdropFreeze, navTransitionFreeze, playerSheetState) {
-                            {
-                                backdropFreeze.frozen() ||
-                                    navTransitionFreeze.frozen() ||
-                                    playerSheetState.isPlayerAboveBars
-                            }
-                        }
-
-                        val navItems = remember {
-                            listOf(
-                                NavItemData(
-                                    label = "Home",
-                                    route = "home",
-                                    selectedIconRes = SolarIcons.HomeBold,
-                                    unselectedIconRes = SolarIcons.HomeBold,
-                                ),
-                                NavItemData(
-                                    label = "Library",
-                                    route = "downloaded",
-                                    selectedIconRes = SolarIcons.LibraryBold,
-                                    unselectedIconRes = SolarIcons.LibraryBold,
-                                ),
-                                NavItemData(
-                                    label = "Playlists",
-                                    route = "playlists",
-                                    selectedIconRes = SolarIcons.PlaylistBold,
-                                    unselectedIconRes = SolarIcons.PlaylistBold,
-                                ),
-                            )
-                        }
-
-                        val navigateToPrimaryTab: (String) -> Unit = remember(navController, floatingNavScrollConnection) {
-                            { route ->
-                                floatingNavScrollConnection.reset()
-                                if (navController.currentDestination?.route != route) {
-                                    navController.navigate(route) {
-                                        popUpTo(navController.graph.findStartDestination().id) {
-                                            saveState = true
-                                        }
-                                        launchSingleTop = true
-                                        restoreState = true
-                                    }
-                                }
-                            }
-                        }
-
-                        InstallPlayerMorphLayers(
-                            sheetState = playerSheetState,
-                            registry = playerLayoutRegistry,
-                            coverUrl = currentTrack?.coverUrl,
-                            trackTitle = currentTrack?.title,
+                    Box(Modifier.fillMaxSize()) {
+                        Surface(
+                            modifier = Modifier.fillMaxSize(),
+                            color = MaterialTheme.colorScheme.background,
                         ) {
-                            GeetBottomPlayerLayout(
-                                miniPlayerVisible = showMiniPlayer,
-                                bottomNavVisible = showBottomBar,
-                                systemBottomInset = sysBottom,
-                                captureBackdropEnabled = captureBackdropEnabled,
-                                appBackdrop = appBackdrop,
-                                isBackdropFrozen = backdropFrozenProvider,
-                                playerSheetState = playerSheetState,
-                                trackViewModel = trackViewModel,
-                                navItems = navItems,
-                                currentRoute = highlightedTabRoute,
-                                onNavigateTab = navigateToPrimaryTab,
-                                onSearchClick = {
-                                    librarySearchRequestId++
-                                    navigateToPrimaryTab("downloaded")
-                                },
-                                isNavMinimized = floatingNavScrollConnection.isScrollingDown,
-                                onExpandNav = { floatingNavScrollConnection.reset() },
-                                reduceBlur = reduceBlur,
-                                contentModifier = Modifier
-                                    .nestedScroll(backdropFreeze.connection)
-                                    .nestedScroll(floatingNavScrollConnection),
-                            ) { bottomInset ->
-                                NavHost(
-                                    navController = navController,
-                                    startDestination = startDest,
-                                    enterTransition = {
-                                        when {
-                                            reduceMotion -> fadeIn(tween(Motion.ReducedMotionFadeMs))
-                                            targetState.destination.route in primaryRoutes &&
-                                                initialState.destination.route in primaryRoutes -> fadeIn(Motion.appear())
-                                            else -> slideInHorizontally(Motion.push()) { it }
-                                        }
-                                    },
-                                    exitTransition = {
-                                        when {
-                                            reduceMotion -> fadeOut(tween(Motion.ReducedMotionFadeMs))
-                                            targetState.destination.route in primaryRoutes &&
-                                                initialState.destination.route in primaryRoutes -> fadeOut(Motion.appear())
-                                            else -> slideOutHorizontally(Motion.push()) {
-                                                Motion.parallaxOffset(it)
-                                            } + fadeOut(Motion.push(), targetAlpha = Motion.PushDimAlpha)
-                                        }
-                                    },
-                                    popEnterTransition = {
-                                        when {
-                                            reduceMotion -> fadeIn(tween(Motion.ReducedMotionFadeMs))
-                                            targetState.destination.route in primaryRoutes &&
-                                                initialState.destination.route in primaryRoutes -> fadeIn(Motion.appear())
-                                            else -> slideInHorizontally(Motion.push()) {
-                                                Motion.parallaxOffset(it)
-                                            } + fadeIn(Motion.push(), initialAlpha = Motion.PushDimAlpha)
-                                        }
-                                    },
-                                    popExitTransition = {
-                                        when {
-                                            reduceMotion -> fadeOut(tween(Motion.ReducedMotionFadeMs))
-                                            targetState.destination.route in primaryRoutes &&
-                                                initialState.destination.route in primaryRoutes -> fadeOut(Motion.appear())
-                                            else -> slideOutHorizontally(Motion.push()) { it }
-                                        }
-                                    },
-                                    modifier = Modifier.fillMaxSize(),
-                                ) {
-                                    composable("welcome") {
-                                        OnboardingScreen(
-                                            onNavigateNext = {
-                                                navController.navigate("home") {
-                                                    popUpTo("welcome") { inclusive = true }
+                            val app = application
+                            val trackViewModel: TrackViewModel = viewModel(
+                                factory = remember {
+                                    val db = com.example.data.AppDatabase.getDatabase(applicationContext)
+                                    val repository = com.example.data.TrackRepository(db.trackDao(), db.playlistDao())
+                                    TrackViewModelFactory(app, repository)
+                                }
+                            )
+
+                            val navItems = remember {
+                                listOf(
+                                    NavItemData(
+                                        label = "Home",
+                                        route = "home",
+                                        selectedIconRes = SolarIcons.HomeBold,
+                                        unselectedIconRes = SolarIcons.HomeBold,
+                                    ),
+                                    NavItemData(
+                                        label = "Library",
+                                        route = "downloaded",
+                                        selectedIconRes = SolarIcons.LibraryBold,
+                                        unselectedIconRes = SolarIcons.LibraryBold,
+                                    ),
+                                    NavItemData(
+                                        label = "Playlists",
+                                        route = "playlists",
+                                        selectedIconRes = SolarIcons.PlaylistBold,
+                                        unselectedIconRes = SolarIcons.PlaylistBold,
+                                    ),
+                                )
+                            }
+
+                            val initialTabIndex = remember {
+                                when (geetSettings.defaultStartTab.route) {
+                                    "downloaded" -> 1
+                                    "playlists" -> 2
+                                    else -> 0
+                                }
+                            }
+                            val pagerState = rememberPagerState(initialPage = initialTabIndex) { navItems.size }
+
+                            val navController = rememberNavController()
+                            val navBackStackEntry by navController.currentBackStackEntryAsState()
+                            val currentRoute = navBackStackEntry?.destination?.route ?: ROUTE_TABS
+                            val navTransitionFreeze = rememberNavTransitionFreeze(currentRoute = currentRoute)
+
+                            val currentTrack by trackViewModel.currentTrack.collectAsStateWithLifecycle()
+                            val showPlayerBottomSheet by trackViewModel.showPlayerBottomSheet.collectAsStateWithLifecycle()
+
+                            val playerSheetState = rememberPlayerSheetState(initialExpanded = false)
+                            val playerLayoutRegistry = rememberPlayerLayoutRegistry()
+
+                            LaunchedEffect(pagerState) {
+                                snapshotFlow { pagerState.currentPage }.collect {
+                                    floatingNavScrollConnection.reset()
+                                }
+                            }
+                            LaunchedEffect(currentTrack) {
+                                if (currentTrack == null) floatingNavScrollConnection.reset()
+                            }
+
+                            LaunchedEffect(showPlayerBottomSheet, currentTrack?.id) {
+                                if (currentTrack == null) {
+                                    playerSheetState.snapCollapsed()
+                                    if (showPlayerBottomSheet) trackViewModel.dismissPlayerBottomSheet()
+                                } else if (showPlayerBottomSheet && !playerSheetState.isExpanded && !playerSheetState.isDragging) {
+                                    playerSheetState.expandSoft()
+                                } else if (!showPlayerBottomSheet && !playerSheetState.isCollapsed && !playerSheetState.isDragging) {
+                                    playerSheetState.collapseSoft()
+                                }
+                            }
+
+                            val hiddenBarRoutes = remember { setOf("player", "settings", "welcome") }
+                            val showBottomBar = currentRoute !in hiddenBarRoutes
+                            val showMiniPlayer = currentTrack != null && currentRoute !in hiddenBarRoutes
+
+                            val sysBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                            val bottomMargin = 6.dp
+                            val bottomInsetHeight = when {
+                                showBottomBar && showMiniPlayer -> sysBottom + bottomMargin + 66.dp + 10.dp + 60.dp + 20.dp
+                                showBottomBar -> sysBottom + bottomMargin + 66.dp + 20.dp
+                                showMiniPlayer -> sysBottom + bottomMargin + 60.dp + 20.dp
+                                else -> sysBottom
+                            }
+                            val bottomInset = PaddingValues(bottom = bottomInsetHeight)
+
+                            val backdropFrozenProvider = remember(backdropFreeze, navTransitionFreeze, playerSheetState) {
+                                {
+                                    backdropFreeze.frozen() ||
+                                        navTransitionFreeze.frozen() ||
+                                        playerSheetState.isPlayerAboveBars
+                                }
+                            }
+
+                            val selectTab: (Int) -> Unit = { index ->
+                                val safeIndex = index.coerceIn(0, navItems.lastIndex)
+                                if (playerSheetState.isExpanded) {
+                                    playerSheetState.collapseSoft { trackViewModel.dismissPlayerBottomSheet() }
+                                }
+                                if (currentRoute != ROUTE_TABS) {
+                                    navController.popBackStack(ROUTE_TABS, inclusive = false)
+                                }
+                                floatingNavScrollConnection.reset()
+                                scope.launch {
+                                    if (reduceMotion) pagerState.scrollToPage(safeIndex)
+                                    else pagerState.animateScrollToPage(safeIndex, animationSpec = PearTabSpring)
+                                }
+                            }
+
+                            val previewTab: (Int) -> Unit = { index ->
+                                val safeIndex = index.coerceIn(0, navItems.lastIndex)
+                                scope.launch {
+                                    if (reduceMotion) pagerState.scrollToPage(safeIndex)
+                                    else pagerState.animateScrollToPage(safeIndex, animationSpec = PearTabSpring)
+                                }
+                            }
+
+                            BackHandler(enabled = currentRoute == ROUTE_TABS && pagerState.currentPage != 0 && !playerSheetState.isExpanded) {
+                                selectTab(0)
+                            }
+
+                            InstallPlayerMorphLayers(
+                                sheetState = playerSheetState,
+                                registry = playerLayoutRegistry,
+                                coverUrl = currentTrack?.coverUrl,
+                                trackTitle = currentTrack?.title,
+                            ) {
+                                Box(Modifier.fillMaxSize()) {
+                                    // 1. Content + live continuous backdrop capture
+                                    val backdropModifier = if (captureBackdropEnabled) {
+                                        Modifier
+                                            .fillMaxSize()
+                                            .graphicsLayer()
+                                            .layerBackdrop(backdrop = appBackdrop, frozen = backdropFrozenProvider)
+                                            .graphicsLayer()
+                                    } else {
+                                        Modifier.fillMaxSize()
+                                    }
+
+                                    Box(
+                                        backdropModifier
+                                            .nestedScroll(backdropFreeze.connection)
+                                            .nestedScroll(floatingNavScrollConnection),
+                                    ) {
+                                        NavHost(
+                                            navController = navController,
+                                            startDestination = ROUTE_TABS,
+                                            enterTransition = {
+                                                if (reduceMotion) fadeIn(tween(Motion.ReducedMotionFadeMs))
+                                                else slideInHorizontally(tween(400, easing = PearPushEasing)) { it }
+                                            },
+                                            exitTransition = {
+                                                if (reduceMotion) fadeOut(tween(Motion.ReducedMotionFadeMs))
+                                                else slideOutHorizontally(tween(400, easing = PearPushEasing)) { -it / 4 } +
+                                                    fadeOut(tween(400), targetAlpha = 0.5f)
+                                            },
+                                            popEnterTransition = {
+                                                if (reduceMotion) fadeIn(tween(Motion.ReducedMotionFadeMs))
+                                                else slideInHorizontally(tween(400, easing = PearPushEasing)) { -it / 4 } +
+                                                    fadeIn(tween(400), initialAlpha = 0.5f)
+                                            },
+                                            popExitTransition = {
+                                                if (reduceMotion) fadeOut(tween(Motion.ReducedMotionFadeMs))
+                                                else slideOutHorizontally(tween(400, easing = PearPushEasing)) { it }
+                                            },
+                                            modifier = Modifier.fillMaxSize(),
+                                        ) {
+                                            // Primary tabs inside Pear Music HorizontalPager (card shrink + rounded corners in flight!)
+                                            composable(ROUTE_TABS) {
+                                                HorizontalPager(
+                                                    state = pagerState,
+                                                    userScrollEnabled = false,
+                                                    beyondViewportPageCount = navItems.size,
+                                                    key = { it },
+                                                    modifier = Modifier.fillMaxSize(),
+                                                ) { page ->
+                                                    Box(
+                                                        Modifier
+                                                            .fillMaxSize()
+                                                            .graphicsLayer {
+                                                                val offset = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
+                                                                val d = abs(offset).coerceAtMost(1f)
+                                                                val inFlight = (d * 2f).coerceAtMost(1f) * (1f - (d - 0.5f).coerceAtLeast(0f))
+                                                                val s = 1f - 0.07f * (d * 2f).coerceAtMost(1f)
+                                                                scaleX = s
+                                                                scaleY = s
+                                                                alpha = 1f - 0.4f * d
+                                                                if (d > 0.001f) {
+                                                                    shape = RoundedCornerShape((34f * inFlight.coerceAtLeast(0.6f)).dp)
+                                                                    clip = true
+                                                                } else {
+                                                                    clip = false
+                                                                }
+                                                            }
+                                                            .background(baseBg),
+                                                    ) {
+                                                        when (page) {
+                                                            0 -> HomeScreen(
+                                                                onNavigateToSettings = { navController.navigate("settings") },
+                                                                onNavigateToDownloaded = { selectTab(1) },
+                                                                onNavigateToPlaylists = { selectTab(2) },
+                                                                onNavigateToLiked = { navController.navigate("liked") },
+                                                                onNavigateToRecent = { navController.navigate("recent") },
+                                                                trackViewModel = trackViewModel,
+                                                                themeViewModel = themeViewModel,
+                                                                bottomInset = bottomInset,
+                                                            )
+                                                            1 -> DownloadedScreen(
+                                                                onNavigateBack = { selectTab(0) },
+                                                                onNavigateToSettings = { navController.navigate("settings") },
+                                                                trackViewModel = trackViewModel,
+                                                                bottomInset = bottomInset,
+                                                                searchTriggerId = librarySearchRequestId,
+                                                            )
+                                                            else -> PlaylistsScreen(
+                                                                onNavigateBack = { selectTab(0) },
+                                                                onNavigateToPlaylist = { id -> navController.navigate("playlist/$id") },
+                                                                trackViewModel = trackViewModel,
+                                                                bottomInset = bottomInset,
+                                                            )
+                                                        }
+                                                    }
                                                 }
                                             }
-                                        )
-                                    }
-                                    composable("settings") {
-                                        SettingsScreen(
-                                            themeViewModel = themeViewModel,
-                                            onNavigateBack = { navController.popBackStack() },
-                                            trackViewModel = trackViewModel,
-                                        )
-                                    }
-                                    composable("home") {
-                                        HomeScreen(
-                                            onNavigateToSettings = { navController.navigate("settings") },
-                                            onNavigateToDownloaded = { navigateToPrimaryTab("downloaded") },
-                                            onNavigateToPlaylists = { navigateToPrimaryTab("playlists") },
-                                            onNavigateToLiked = { navController.navigate("liked") },
-                                            onNavigateToRecent = { navController.navigate("recent") },
-                                            trackViewModel = trackViewModel,
-                                            themeViewModel = themeViewModel,
-                                            bottomInset = bottomInset,
-                                        )
-                                    }
-                                    composable("downloaded") {
-                                        DownloadedScreen(
-                                            onNavigateBack = { navigateToPrimaryTab("home") },
-                                            onNavigateToSettings = { navController.navigate("settings") },
-                                            trackViewModel = trackViewModel,
-                                            bottomInset = bottomInset,
-                                            searchTriggerId = librarySearchRequestId,
-                                        )
-                                    }
-                                    composable("playlists") {
-                                        PlaylistsScreen(
-                                            onNavigateBack = { navigateToPrimaryTab("home") },
-                                            onNavigateToPlaylist = { id -> navController.navigate("playlist/$id") },
-                                            trackViewModel = trackViewModel,
-                                            bottomInset = bottomInset,
-                                        )
-                                    }
-                                    composable("playlist/{playlistId}") { backStackEntry ->
-                                        val playlistId = backStackEntry.arguments?.getString("playlistId")?.toLongOrNull()
-                                        if (playlistId != null) {
-                                            PlaylistDetailScreen(
-                                                playlistId = playlistId,
-                                                onNavigateBack = { navController.popBackStack() },
-                                                trackViewModel = trackViewModel,
-                                                bottomInset = bottomInset,
-                                            )
+                                            composable("welcome") {
+                                                OnboardingScreen(
+                                                    onNavigateNext = {
+                                                        navController.navigate(ROUTE_TABS) {
+                                                            popUpTo("welcome") { inclusive = true }
+                                                        }
+                                                    }
+                                                )
+                                            }
+                                            composable("settings") {
+                                                SettingsScreen(
+                                                    themeViewModel = themeViewModel,
+                                                    onNavigateBack = { navController.popBackStack() },
+                                                    trackViewModel = trackViewModel,
+                                                )
+                                            }
+                                            composable("playlist/{playlistId}") { backStackEntry ->
+                                                val playlistId = backStackEntry.arguments?.getString("playlistId")?.toLongOrNull()
+                                                if (playlistId != null) {
+                                                    PlaylistDetailScreen(
+                                                        playlistId = playlistId,
+                                                        onNavigateBack = { navController.popBackStack() },
+                                                        trackViewModel = trackViewModel,
+                                                        bottomInset = bottomInset,
+                                                    )
+                                                }
+                                            }
+                                            composable("player") {
+                                                PlayerScreen(
+                                                    onNavigateBack = { navController.popBackStack() },
+                                                    trackViewModel = trackViewModel,
+                                                )
+                                            }
+                                            composable("liked") {
+                                                LikedScreen(
+                                                    onNavigateBack = { navController.popBackStack() },
+                                                    trackViewModel = trackViewModel,
+                                                    bottomInset = bottomInset,
+                                                )
+                                            }
+                                            composable("recent") {
+                                                RecentScreen(
+                                                    onNavigateBack = { navController.popBackStack() },
+                                                    trackViewModel = trackViewModel,
+                                                    bottomInset = bottomInset,
+                                                )
+                                            }
                                         }
                                     }
-                                    composable("player") {
-                                        PlayerScreen(
-                                            onNavigateBack = { navController.popBackStack() },
-                                            trackViewModel = trackViewModel,
+
+                                    // 2. Pear Music scroll-edge dissolves
+                                    Box(
+                                        Modifier
+                                            .align(Alignment.TopCenter)
+                                            .fillMaxWidth()
+                                            .height(34.dp)
+                                            .background(Brush.verticalGradient(listOf(baseBg, baseBg.copy(alpha = 0.85f), Color.Transparent))),
+                                    )
+                                    if (showMiniPlayer || showBottomBar) {
+                                        Box(
+                                            Modifier
+                                                .align(Alignment.BottomCenter)
+                                                .fillMaxWidth()
+                                                .height(sysBottom + 110.dp)
+                                                .background(
+                                                    Brush.verticalGradient(
+                                                        listOf(Color.Transparent, baseBg.copy(alpha = 0.35f), baseBg.copy(alpha = 0.60f))
+                                                    )
+                                                ),
                                         )
                                     }
-                                    composable("liked") {
-                                        LikedScreen(
-                                            onNavigateBack = { navController.popBackStack() },
+
+                                    // 3. Exact Pear Music floating bottom chrome + spring morphing inline mini-player
+                                    PearBottomChrome(
+                                        items = navItems,
+                                        pagerState = pagerState,
+                                        showNavigationBar = showBottomBar,
+                                        showPlayerAccessory = showMiniPlayer,
+                                        isMinimized = floatingNavScrollConnection.isScrollingDown,
+                                        isReducedTransparency = reduceBlur,
+                                        onSelect = selectTab,
+                                        onPreview = previewTab,
+                                        onExpandBar = { floatingNavScrollConnection.reset() },
+                                        onSearchClick = {
+                                            librarySearchRequestId++
+                                            selectTab(1)
+                                        },
+                                        backdropFrozen = backdropFrozenProvider,
+                                        playerAccessory = { compact ->
+                                            FloatingMiniPlayer(
+                                                trackViewModel = trackViewModel,
+                                                onExpandPlayer = {
+                                                    trackViewModel.showPlayerBottomSheet()
+                                                    playerSheetState.expandSoft()
+                                                },
+                                                sheetState = playerSheetState,
+                                                compact = compact,
+                                                backdropFrozen = backdropFrozenProvider,
+                                            )
+                                        },
+                                        modifier = Modifier
+                                            .align(Alignment.BottomCenter)
+                                            .padding(horizontal = 18.dp)
+                                            .padding(bottom = sysBottom + bottomMargin),
+                                    )
+
+                                    // 4. Full Now Playing Sheet (elevates above bars as soon as morph starts)
+                                    Box(
+                                        Modifier
+                                            .fillMaxSize()
+                                            .zIndex(if (playerSheetState.isPlayerAboveBars) 1f else 0f),
+                                    ) {
+                                        BottomSheetPlayer(
+                                            sheetState = playerSheetState,
                                             trackViewModel = trackViewModel,
-                                            bottomInset = bottomInset,
-                                        )
-                                    }
-                                    composable("recent") {
-                                        RecentScreen(
-                                            onNavigateBack = { navController.popBackStack() },
-                                            trackViewModel = trackViewModel,
-                                            bottomInset = bottomInset,
+                                            onDismissed = { trackViewModel.dismissPlayerBottomSheet() },
                                         )
                                     }
                                 }
                             }
                         }
-                    }
-                    var launchFinished by remember { mutableStateOf(false) }
-                    if (!launchFinished) {
-                        com.example.ui.launch.GeetLaunchOverlay(
-                            ready = settingsLoaded,
-                            onFinished = { launchFinished = true },
-                        )
-                    }
+
+                        var launchFinished by remember { mutableStateOf(false) }
+                        if (!launchFinished) {
+                            GeetLaunchOverlay(
+                                ready = settingsLoaded,
+                                onFinished = { launchFinished = true },
+                            )
+                        }
                     }
                 }
             }

@@ -858,6 +858,18 @@ fun setQueue(newQueue: List<Track>) {
         }
     }
 
+    fun insertQueueItem(index: Int, track: Track) {
+        val currentQueue = _queue.value.toMutableList()
+        val target = index.coerceIn(0, currentQueue.size)
+        currentQueue.add(target, track)
+        _queue.value = currentQueue
+        val mediaItem = androidx.media3.common.MediaItem.Builder()
+            .setMediaId(track.id.toString())
+            .setUri(android.net.Uri.fromFile(java.io.File(track.localFilePath)))
+            .build()
+        mediaController?.addMediaItem(target, mediaItem)
+    }
+
     fun clearQueue() {
         _queue.value = emptyList()
         mediaController?.clearMediaItems()
@@ -892,6 +904,17 @@ fun setQueue(newQueue: List<Track>) {
             controller.seekTo(targetMs)
             _playbackPositionMs.value = targetMs
         }
+    }
+
+    fun seekToMs(targetMs: Long) {
+        val controller = mediaController
+        val dur = controller?.duration?.takeIf { it > 0L } ?: _currentTrack.value?.durationMs ?: 0L
+        val clamped = if (dur > 0L) targetMs.coerceIn(0L, dur) else targetMs.coerceAtLeast(0L)
+        _playbackPositionMs.value = clamped
+        if (dur > 0L) {
+            _progress.value = (clamped.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
+        }
+        controller?.seekTo(clamped)
     }
 
     fun setPlaybackSpeed(speed: Float) {

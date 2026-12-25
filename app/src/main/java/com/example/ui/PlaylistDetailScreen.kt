@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -22,25 +23,43 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
@@ -52,6 +71,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.Track
 import com.example.ui.components.PearArtwork
+import com.example.ui.components.PearCollageArt
 import com.example.ui.components.PearEmptyState
 import com.example.ui.components.PearFilterChips
 import com.example.ui.components.PearGlassIconButton
@@ -59,10 +79,14 @@ import com.example.ui.components.PearGutter
 import com.example.ui.components.PearInlineTitleBar
 import com.example.ui.components.PearNavBarHeight
 import com.example.ui.components.PearPlayShuffleButtons
+import com.example.ui.components.PearSearchField
 import com.example.ui.components.SongActionMenu
 import com.example.ui.components.TintedBackdrop
 import com.example.ui.components.TrackDetailsDialog
 import com.example.ui.components.TrackItem
+import com.example.ui.components.bounceClick
+import com.example.ui.components.pearGlassCardTint
+import com.example.ui.glass.glassChip
 import com.example.ui.glass.glassSource
 import com.example.ui.glass.rememberGlassBackdrop
 import com.example.ui.theme.AppTheme
@@ -72,12 +96,15 @@ import org.burnoutcrew.reorderable.rememberReorderableLazyListState
 import org.burnoutcrew.reorderable.reorderable
 
 /**
- * Pear Music CollectionScreen layout for PlaylistDetailScreen:
- * Full-bleed TintedBackdrop, floating glass back button, collapsing InlineTitleBar,
- * large centered shadowed hero cover receding subtly on scroll, uppercase duration meta,
- * dual Play/Shuffle pills, and reorderable track list.
+ * Exact Pear Music CollectionScreen UI with 100% of Geet's playlist features:
+ * - TintedBackdrop + receding hero cover (custom cover or 2×2 collage!)
+ * - Collapsing InlineTitleBar + floating GlassIconButton Back & More (`⋯`) toolbar
+ * - Dual Play/Shuffle pills + Pear glass pills: Add Songs, Edit/Done (red circle minus!), Rename/Art
+ * - Inline SearchField inside playlist + Sort chips + drag-to-reorder handle
+ * - EditPlaylistDialog (rename + cover art picker/remove) & Delete confirmation
+ * - In-playlist Add Songs picker sheet with instant search & AddCircle check feedback
  */
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun PlaylistDetailScreen(
     playlistId: Long,
@@ -87,30 +114,48 @@ fun PlaylistDetailScreen(
 ) {
     val c = AppTheme.colors
     val playlists by trackViewModel.playlists.collectAsStateWithLifecycle(initialValue = emptyList())
+    val allLibraryTracks by trackViewModel.tracks.collectAsStateWithLifecycle(initialValue = emptyList())
     val playlist = playlists.find { it.id == playlistId.toInt() }
     val tracksFlow = remember(playlistId) { trackViewModel.getTracksForPlaylist(playlistId.toInt()) }
     val tracks by tracksFlow.collectAsStateWithLifecycle(initialValue = emptyList())
     val currentTrack by trackViewModel.currentTrack.collectAsStateWithLifecycle()
     val isPlaying by trackViewModel.isPlaying.collectAsStateWithLifecycle()
 
+    var editing by rememberSaveable(playlistId) { mutableStateOf(false) }
+    var showEditDialog by remember { mutableStateOf(false) }
+    var showDeleteDialog by remember { mutableStateOf(false) }
+    var showAddSongsSheet by remember { mutableStateOf(false) }
+    var showMoreMenu by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
     var sortMode by remember { mutableStateOf<SortMode?>(null) }
+
     var localTracks by remember { mutableStateOf(emptyList<Track>()) }
-    LaunchedEffect(tracks, sortMode) {
-        localTracks = if (sortMode != null) tracks.sortedByMode(sortMode!!) else tracks
+    LaunchedEffect(tracks, sortMode, searchQuery) {
+        val base = if (sortMode != null) tracks.sortedByMode(sortMode!!) else tracks
+        val q = searchQuery.trim()
+        localTracks = if (q.isBlank()) base else base.filter {
+            it.title.contains(q, ignoreCase = true) ||
+                it.artist.contains(q, ignoreCase = true) ||
+                it.album.contains(q, ignoreCase = true)
+        }
     }
 
     val state = rememberReorderableLazyListState(
         onMove = { from, to ->
-            localTracks = localTracks.toMutableList().apply {
-                val fromIndex = from.index - 1
-                val toIndex = to.index - 1
-                if (fromIndex in indices && toIndex in indices) {
-                    add(toIndex, removeAt(fromIndex))
+            if (searchQuery.isBlank() && sortMode == null) {
+                localTracks = localTracks.toMutableList().apply {
+                    val fromIndex = from.index - 1
+                    val toIndex = to.index - 1
+                    if (fromIndex in indices && toIndex in indices) {
+                        add(toIndex, removeAt(fromIndex))
+                    }
                 }
             }
         },
         onDragEnd = { _, _ ->
-            trackViewModel.reorderPlaylistTracks(playlistId.toInt(), localTracks.map { it.id })
+            if (searchQuery.isBlank() && sortMode == null) {
+                trackViewModel.reorderPlaylistTracks(playlistId.toInt(), localTracks.map { it.id })
+            }
         },
     )
 
@@ -125,6 +170,10 @@ fun PlaylistDetailScreen(
             onDismiss = { showTrackMenu = null },
             onDetails = { showTrackDetails = it },
             onAddToPlaylist = { showAddToPlaylistTrack = it },
+            onDeleteTrack = {
+                trackViewModel.removeTrackFromPlaylist(playlistId.toInt(), track.id)
+            },
+            deleteActionLabel = "Remove from Playlist",
         )
     }
     showTrackDetails?.let { track ->
@@ -134,7 +183,6 @@ fun PlaylistDetailScreen(
         AddToPlaylistDialog(track = track, trackViewModel = trackViewModel, onDismissRequest = { showAddToPlaylistTrack = null })
     }
 
-    val backdrop = rememberGlassBackdrop()
     if (playlist == null) {
         Box(Modifier.fillMaxSize().background(c.background), contentAlignment = Alignment.Center) {
             PearEmptyState(
@@ -147,9 +195,55 @@ fun PlaylistDetailScreen(
         return
     }
 
-    val cover = playlist.customArtworkUri?.takeIf { it.isNotBlank() }
-        ?: tracks.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl
+    if (showEditDialog) {
+        EditPlaylistDialog(
+            initialName = playlist.name,
+            initialArtwork = playlist.customArtworkUri,
+            onDismissRequest = { showEditDialog = false },
+            onSave = { newName, newArtwork ->
+                trackViewModel.renamePlaylist(playlist.id, newName)
+                if (newArtwork != playlist.customArtworkUri) {
+                    trackViewModel.updatePlaylistArtwork(playlist.id, newArtwork.orEmpty())
+                }
+            },
+        )
+    }
 
+    if (showDeleteDialog) {
+        AlertDialog(
+            onDismissRequest = { showDeleteDialog = false },
+            title = { Text("Delete \"${playlist.name}\"?") },
+            text = { Text("This removes the playlist only. Your songs stay safely in Library.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showDeleteDialog = false
+                    trackViewModel.deletePlaylist(playlist.id)
+                    onNavigateBack()
+                }) { Text("Delete", color = Color(0xFFFF453A)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteDialog = false }) { Text("Cancel") }
+            },
+        )
+    }
+
+    if (showAddSongsSheet) {
+        AddSongsToPlaylistSheet(
+            playlistName = playlist.name,
+            allTracks = allLibraryTracks,
+            existingIds = remember(tracks) { tracks.map { it.id }.toSet() },
+            onAdd = { track -> trackViewModel.addTrackToPlaylist(playlist.id, track.id) },
+            onDismiss = { showAddSongsSheet = false },
+        )
+    }
+
+    val covers = remember(playlist.customArtworkUri, tracks) {
+        val custom = playlist.customArtworkUri?.takeIf { it.isNotBlank() }
+        if (custom != null) listOf(custom)
+        else tracks.mapNotNull { it.coverUrl.takeIf(String::isNotBlank) }.distinct().take(4)
+    }
+
+    val backdrop = rememberGlassBackdrop()
     val density = LocalDensity.current
     val barBottom = with(density) {
         (WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + PearNavBarHeight).toPx()
@@ -179,7 +273,7 @@ fun PlaylistDetailScreen(
 
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().glassSource(backdrop, c.background)) {
-            TintedBackdrop(coverData = cover) {
+            TintedBackdrop(coverData = covers.firstOrNull()) {
                 if (state.listState.firstVisibleItemIndex == 0) state.listState.firstVisibleItemScrollOffset.toFloat() else 2000f
             }
 
@@ -213,9 +307,15 @@ fun PlaylistDetailScreen(
                                         RoundedCornerShape(14.dp),
                                         ambientColor = Color.Black.copy(0.35f),
                                         spotColor = Color.Black.copy(0.50f),
-                                    ),
+                                    )
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(c.elevated),
                             ) {
-                                PearArtwork(coverUrl = cover, modifier = Modifier.fillMaxSize(), corner = 14.dp)
+                                PearCollageArt(
+                                    covers = covers,
+                                    icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                                    iconSize = 72.dp,
+                                )
                             }
 
                             Spacer(Modifier.height(22.dp))
@@ -250,22 +350,53 @@ fun PlaylistDetailScreen(
                                     onShuffle = { trackViewModel.playQueue(localTracks.shuffled(), 0) },
                                 )
                                 Spacer(Modifier.height(12.dp))
-                                if (localTracks.size > 1) {
-                                    PearFilterChips(
-                                        options = SortMode.entries,
-                                        selected = sortMode ?: SortMode.DATE_NEWEST,
-                                        label = {
-                                            when (it) {
-                                                SortMode.DATE_NEWEST -> "Recent"
-                                                SortMode.DATE_OLDEST -> "Oldest"
-                                                SortMode.NAME_AZ -> "A–Z"
-                                                SortMode.NAME_ZA -> "Z–A"
-                                            }
-                                        },
-                                        onSelect = { sortMode = it },
-                                        modifier = Modifier.padding(bottom = 8.dp),
-                                    )
+                            }
+
+                            // Exact Pear Music PlaylistPill action row: Add Songs, Edit/Done, Rename & Art
+                            Row(
+                                Modifier.padding(horizontal = PearGutter).padding(bottom = 14.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                PearPlaylistPill(Icons.Rounded.Add, "Add Songs", accent = true) {
+                                    showAddSongsSheet = true
                                 }
+                                PearPlaylistPill(
+                                    icon = if (editing) Icons.Rounded.Check else Icons.Rounded.Edit,
+                                    label = if (editing) "Done" else "Edit",
+                                    active = editing,
+                                ) { editing = !editing }
+                                if (editing) {
+                                    PearPlaylistPill(Icons.Rounded.Edit, "Cover & Name") {
+                                        showEditDialog = true
+                                    }
+                                }
+                            }
+
+                            if (tracks.size > 4) {
+                                PearSearchField(
+                                    value = searchQuery,
+                                    onValueChange = { searchQuery = it },
+                                    placeholder = "Find in ${playlist.name}",
+                                    modifier = Modifier.padding(horizontal = PearGutter, vertical = 4.dp),
+                                )
+                            }
+
+                            if (tracks.size > 1) {
+                                PearFilterChips(
+                                    options = listOf(null) + SortMode.entries,
+                                    selected = sortMode,
+                                    label = {
+                                        when (it) {
+                                            null -> "Custom"
+                                            SortMode.DATE_NEWEST -> "Recent"
+                                            SortMode.DATE_OLDEST -> "Oldest"
+                                            SortMode.NAME_AZ -> "A–Z"
+                                            SortMode.NAME_ZA -> "Z–A"
+                                        }
+                                    },
+                                    onSelect = { sortMode = it },
+                                    modifier = Modifier.padding(top = 6.dp, bottom = 8.dp),
+                                )
                             }
                         }
                     }
@@ -275,8 +406,10 @@ fun PlaylistDetailScreen(
                     item(key = "empty") {
                         PearEmptyState(
                             icon = Icons.Rounded.MusicNote,
-                            title = "No songs yet",
-                            message = "Add songs from Library using the ••• menu on any track.",
+                            title = if (searchQuery.isNotBlank()) "No matches" else "No songs yet",
+                            message = if (searchQuery.isNotBlank()) "Try another search."
+                            else "Tap Add Songs above to pick tracks from your Geet library.",
+                            action = if (searchQuery.isBlank()) ("Add Songs" to { showAddSongsSheet = true }) else null,
                         )
                     }
                 } else {
@@ -294,6 +427,29 @@ fun PlaylistDetailScreen(
                                     },
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
+                                // Pear Music Edit mode: red circle minus button removes immediately
+                                if (editing) {
+                                    Box(
+                                        Modifier
+                                            .padding(start = 10.dp)
+                                            .size(40.dp)
+                                            .clip(CircleShape)
+                                            .clickable { trackViewModel.removeTrackFromPlaylist(playlist.id, track.id) },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Box(
+                                            Modifier.size(24.dp).clip(CircleShape).background(Color(0xFFFF3B30)),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Box(
+                                                Modifier
+                                                    .size(width = 11.dp, height = 2.5.dp)
+                                                    .clip(RoundedCornerShape(2.dp))
+                                                    .background(Color.White),
+                                            )
+                                        }
+                                    }
+                                }
                                 Box(Modifier.weight(1f)) {
                                     TrackItem(
                                         track = track,
@@ -306,19 +462,21 @@ fun PlaylistDetailScreen(
                                         showDivider = index != localTracks.lastIndex,
                                     )
                                 }
-                                Box(
-                                    Modifier
-                                        .detectReorder(state)
-                                        .padding(end = 10.dp)
-                                        .size(36.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.DragHandle,
-                                        contentDescription = "Reorder",
-                                        tint = c.tertiaryLabel,
-                                        modifier = Modifier.size(22.dp),
-                                    )
+                                if (searchQuery.isBlank() && sortMode == null) {
+                                    Box(
+                                        Modifier
+                                            .detectReorder(state)
+                                            .padding(end = 10.dp)
+                                            .size(36.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.DragHandle,
+                                            contentDescription = "Reorder",
+                                            tint = c.tertiaryLabel,
+                                            modifier = Modifier.size(22.dp),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -335,6 +493,7 @@ fun PlaylistDetailScreen(
             tint = c.background.copy(alpha = 0.30f),
         )
 
+        // Floating glass toolbar: Back (left) + More actions menu (right)
         Row(
             Modifier
                 .fillMaxWidth()
@@ -349,6 +508,166 @@ fun PlaylistDetailScreen(
                 onClick = onNavigateBack,
                 iconSize = 30.dp,
             )
+            Spacer(Modifier.weight(1f))
+            Box {
+                PearGlassIconButton(
+                    backdrop = backdrop,
+                    icon = Icons.Rounded.MoreHoriz,
+                    description = "Playlist actions",
+                    onClick = { showMoreMenu = true },
+                    iconSize = 24.dp,
+                )
+                DropdownMenu(expanded = showMoreMenu, onDismissRequest = { showMoreMenu = false }) {
+                    if (localTracks.isNotEmpty()) {
+                        DropdownMenuItem(
+                            text = { Text("Play All") },
+                            leadingIcon = { Icon(Icons.Rounded.PlayArrow, null) },
+                            onClick = { showMoreMenu = false; trackViewModel.playQueue(localTracks, 0) },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Shuffle Play") },
+                            leadingIcon = { Icon(Icons.Rounded.Shuffle, null) },
+                            onClick = { showMoreMenu = false; trackViewModel.playQueue(localTracks.shuffled(), 0) },
+                        )
+                    }
+                    DropdownMenuItem(
+                        text = { Text("Add Songs") },
+                        leadingIcon = { Icon(Icons.Rounded.Add, null) },
+                        onClick = { showMoreMenu = false; showAddSongsSheet = true },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Edit Name & Cover") },
+                        leadingIcon = { Icon(Icons.Rounded.Edit, null) },
+                        onClick = { showMoreMenu = false; showEditDialog = true },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Delete Playlist", color = Color(0xFFFF453A)) },
+                        leadingIcon = { Icon(Icons.Rounded.Delete, null, tint = Color(0xFFFF453A)) },
+                        onClick = { showMoreMenu = false; showDeleteDialog = true },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PearPlaylistPill(
+    icon: ImageVector,
+    label: String,
+    accent: Boolean = false,
+    active: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val c = AppTheme.colors
+    Row(
+        Modifier
+            .height(38.dp)
+            .bounceClick(pressedScale = 0.94f, onClick = onClick)
+            .glassChip(
+                tint = if (active) c.accent.copy(alpha = 0.90f) else pearGlassCardTint(c.isDark),
+                corner = 19.dp,
+                rim = if (c.isDark) 0.30f else 0.80f,
+            )
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val tint = when {
+            active -> Color.White
+            accent -> c.accent
+            else -> c.label
+        }
+        Icon(icon, null, tint = tint, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(label, style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = tint)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AddSongsToPlaylistSheet(
+    playlistName: String,
+    allTracks: List<Track>,
+    existingIds: Set<Int>,
+    onAdd: (Track) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val c = AppTheme.colors
+    var query by remember { mutableStateOf("") }
+    var addedLocal by remember { mutableStateOf(existingIds) }
+    val filtered = remember(allTracks, query) {
+        val q = query.trim()
+        if (q.isBlank()) allTracks
+        else allTracks.filter {
+            it.title.contains(q, ignoreCase = true) ||
+                it.artist.contains(q, ignoreCase = true)
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = c.elevated,
+    ) {
+        Column(Modifier.fillMaxWidth().heightIn(max = 560.dp).padding(bottom = 16.dp)) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = PearGutter, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "Add to $playlistName",
+                    style = AppTheme.type.headline,
+                    color = c.label,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                TextButton(onClick = onDismiss) {
+                    Text("Done", color = c.accent, fontWeight = FontWeight.SemiBold)
+                }
+            }
+            PearSearchField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = "Search library songs",
+                modifier = Modifier.padding(horizontal = PearGutter, vertical = 8.dp),
+            )
+            LazyColumn(Modifier.fillMaxWidth()) {
+                itemsIndexed(filtered, key = { _, t -> "add-${t.id}" }) { _, track ->
+                    val added = track.id in addedLocal
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = !added) {
+                                addedLocal = addedLocal + track.id
+                                onAdd(track)
+                            }
+                            .padding(horizontal = PearGutter, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        PearArtwork(track.coverUrl, Modifier.size(46.dp), corner = 7.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(track.title, style = AppTheme.type.callout, color = c.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(track.artist, style = AppTheme.type.footnote, color = c.secondaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Box(
+                            Modifier
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .background(if (added) c.fill else c.accent.copy(alpha = if (c.isDark) 0.22f else 0.14f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                if (added) Icons.Rounded.Check else Icons.Rounded.Add,
+                                contentDescription = if (added) "Added" else "Add",
+                                tint = if (added) c.secondaryLabel else c.accent,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

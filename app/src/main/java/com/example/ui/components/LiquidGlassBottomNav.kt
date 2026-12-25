@@ -32,12 +32,22 @@ fun LiquidGlassBottomNav(
     isReducedTransparency: Boolean = false,
     backdropFrozen: () -> Boolean = { false },
 ) {
-    FloatingTabBar(
+    val selectedIdx = items.indexOfFirst { it.route == currentRoute }.coerceAtLeast(0)
+    val pagerState = androidx.compose.foundation.pager.rememberPagerState(initialPage = selectedIdx) { items.size.coerceAtLeast(1) }
+    androidx.compose.runtime.LaunchedEffect(selectedIdx) {
+        if (selectedIdx in items.indices && pagerState.currentPage != selectedIdx) {
+            pagerState.animateScrollToPage(selectedIdx)
+        }
+    }
+    PearGlassTabBar(
         items = items,
-        currentRoute = currentRoute,
-        onNavigate = onNavigate,
-        modifier = modifier,
+        pagerState = pagerState,
+        compact = false,
         isReducedTransparency = isReducedTransparency,
         backdropFrozen = backdropFrozen,
+        onSelect = { idx -> items.getOrNull(idx)?.let { onNavigate(it.route) } },
+        onPreview = {},
+        onExpand = {},
+        modifier = modifier.let { it },
     )
 }

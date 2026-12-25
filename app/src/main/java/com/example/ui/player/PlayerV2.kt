@@ -3,109 +3,199 @@ package com.example.ui.player
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
+import android.graphics.drawable.BitmapDrawable
 import android.media.AudioManager
+import android.media.MediaRouter2
 import android.os.Build
+import android.os.SystemClock
+import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.automirrored.rounded.VolumeDown
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Airplay
+import androidx.compose.material.icons.rounded.AllInclusive
+import androidx.compose.material.icons.rounded.CloseFullscreen
+import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.FastRewind
+import androidx.compose.material.icons.rounded.FormatQuote
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.OpenInFull
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.RepeatOne
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LocalPinnableContainer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.graphics.ColorUtils
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.palette.graphics.Palette
+import coil.Coil
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.request.SuccessResult
+import com.example.data.Track
+import com.example.data.settings.LocalGeetSettings
+import com.example.data.settings.LyricsAlignment
 import com.example.ui.AddToPlaylistDialog
-import com.example.ui.LyricsView
 import com.example.ui.MoreOptionsBottomSheet
-import com.example.ui.NowPlayingView
-import com.example.ui.PlayerNestedScrollCoordinator
-import com.example.ui.PlayerTab
-import com.example.ui.QueueView
+import com.example.ui.RepeatMode
+import com.example.ui.SyncedLyricLine
 import com.example.ui.TrackViewModel
-import com.example.ui.components.GlassCircleButton
-import com.example.ui.components.GlassStyle
-import com.example.ui.components.Hicon
-import com.example.ui.components.LocalGlassEffectConfig
-import com.example.ui.components.PLAYER_BLUR_MULTIPLIER
-import com.example.ui.components.glassDepthSurface
-import com.example.ui.rememberArtworkPalette
-import com.example.ui.theme.ThemePreferences
-import com.example.ui.utils.Motion
+import com.example.ui.components.PearArtwork
+import com.example.ui.components.PearBlurredImage
+import com.example.ui.components.bounceClick
+import com.example.ui.components.formatPearMs
+import com.example.ui.glass.glassChip
+import com.example.ui.parseLrc
+import com.example.ui.theme.AppTheme
+import com.example.ui.theme.InterDisplay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
+private const val PearCoverAspect = 0.76f
+private val PearQueueRowHeight = 62.dp
+
+private val LocalPearTint = compositionLocalOf { Color.White }
+private val PearDim: Color
+    @Composable get() = LocalPearTint.current.copy(alpha = 0.62f)
+
+private enum class PearPanelMode { Artwork, Lyrics, Queue }
+
+@Immutable
+private data class PearArtworkPalette(
+    val top: Color,
+    val bottom: Color,
+    val tint: Color = Color.White,
+)
+
+private val DefaultPearPalette = PearArtworkPalette(
+    top = Color(0xFF3A3A3C),
+    bottom = Color(0xFF111113),
+    tint = Color.White,
+)
+
 /**
- * BeatWave's `Player_v2` full music player redesigned for GEET.
- *
- * Visual & architectural highlights:
- * - Deep-blurred album artwork canvas (`blurRadius * PLAYER_BLUR_MULTIPLIER` on Android 12+)
- *   layered with an animated artwork-derived HSL atmospheric mesh wash and contrast scrim.
- * - Continuous coordination with [PlayerSheetState]: vertical drag gestures anywhere on the
- *   player (or overscrolling the top of Queue/Lyrics) interactively drive `sheetState.progress`
- *   so the entire screen morphs seamlessly back into the docked Mini Player pill.
- * - Elevated artwork stage with BeatWave motion, `GlassCircleButton` header & transport chrome,
- *   liquid glass `PlayerSlider`, `LiquidGlassVolumeSlider`, and BeatWave-styled Queue, Lyrics,
- *   and More Options sheets — all 100% wired to GEET's real [TrackViewModel].
+ * Exact Pear Music NowPlayingScreen UI, karaoke lyrics syncing, and QueuePanel,
+ * wired 100% to Geet's real [TrackViewModel] and [PlayerSheetState].
  */
 @Composable
 fun PlayerV2(
@@ -116,506 +206,286 @@ fun PlayerV2(
     sheetState: PlayerSheetState? = null,
     onDismissed: () -> Unit = onCollapse,
 ) {
-    var currentTab by remember { mutableStateOf(PlayerTab.NOW_PLAYING) }
-    BackHandler(enabled = currentTab != PlayerTab.NOW_PLAYING) {
-        currentTab = PlayerTab.NOW_PLAYING
-    }
+    val currentTrack by trackViewModel.currentTrack.collectAsStateWithLifecycle()
+    val track = currentTrack ?: return
+    val isPlaying by trackViewModel.isPlaying.collectAsStateWithLifecycle(initialValue = false)
+    val positionMs by trackViewModel.playbackPositionMs.collectAsStateWithLifecycle(initialValue = 0L)
+    val queue by trackViewModel.queue.collectAsStateWithLifecycle(initialValue = emptyList())
+    val shuffle by trackViewModel.isShuffleEnabled.collectAsStateWithLifecycle(initialValue = false)
+    val repeatMode by trackViewModel.repeatMode.collectAsStateWithLifecycle(initialValue = RepeatMode.OFF)
+    val crossfade by trackViewModel.useCrossfade.collectAsStateWithLifecycle(initialValue = false)
+
+    var mode by rememberSaveable { mutableStateOf(PearPanelMode.Artwork) }
+    var lyricsFull by rememberSaveable { mutableStateOf(false) }
+    var showMoreOptions by remember { mutableStateOf(false) }
 
     val addToPlaylistTrack by trackViewModel.showAddToPlaylistTrack.collectAsStateWithLifecycle(initialValue = null)
-    if (addToPlaylistTrack != null) {
+    addToPlaylistTrack?.let { target ->
         AddToPlaylistDialog(
-            track = addToPlaylistTrack!!,
+            track = target,
             trackViewModel = trackViewModel,
             onDismissRequest = { trackViewModel.triggerAddToPlaylist(null) },
         )
     }
 
-    val coroutineScope = rememberCoroutineScope()
-    val standaloneOffsetY = remember { Animatable(0f) }
-
-    val currentTrack by trackViewModel.currentTrack.collectAsStateWithLifecycle()
-    val isPlaying by trackViewModel.isPlaying.collectAsStateWithLifecycle(initialValue = false)
-
     val context = LocalContext.current
-    val density = LocalDensity.current
     val view = LocalView.current
-    val themePrefs = remember { ThemePreferences(context) }
-    val useDynamicColors by themePrefs.playerArtworkColors.collectAsStateWithLifecycle()
-    val glassConfig = LocalGlassEffectConfig.current
-    val reduceBlur = glassConfig.style == GlassStyle.TRANSPARENT
-
-    fun triggerHaptic() {
-        runCatching {
-            view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
-        }
-    }
-
-    val fallbackBgColor = Color(0xFF14141C)
-    val primaryTextColor = Color.White
-    val secondaryTextColor = Color.White.copy(alpha = 0.72f)
-
-    val artworkPalette = rememberArtworkPalette(
-        context = context,
-        imageUrl = currentTrack?.coverUrl,
-        defaultColor = fallbackBgColor,
-    )
-
-    val baseDominant = if (useDynamicColors) artworkPalette.dominant else fallbackBgColor
-    val baseVibrant = if (useDynamicColors) artworkPalette.vibrant else Color(0xFF8E7CC3)
-    val baseMuted = if (useDynamicColors) artworkPalette.muted else fallbackBgColor
-
-    val targetTopBg = remember(baseDominant) {
-        val hsl = FloatArray(3)
-        ColorUtils.colorToHSL(baseDominant.toArgb(), hsl)
-        hsl[1] = hsl[1].coerceIn(0.20f, 0.56f)
-        hsl[2] = 0.16f
-        Color(ColorUtils.HSLToColor(hsl))
-    }
-    val targetMidBg = remember(baseMuted) {
-        val hsl = FloatArray(3)
-        ColorUtils.colorToHSL(baseMuted.toArgb(), hsl)
-        hsl[1] = hsl[1].coerceIn(0.16f, 0.44f)
-        hsl[2] = 0.09f
-        Color(ColorUtils.HSLToColor(hsl))
-    }
-    val targetBottomBg = remember(baseDominant) {
-        val hsl = FloatArray(3)
-        ColorUtils.colorToHSL(baseDominant.toArgb(), hsl)
-        hsl[1] = hsl[1].coerceAtMost(0.32f)
-        hsl[2] = 0.045f
-        Color(ColorUtils.HSLToColor(hsl))
-    }
-    val targetAccent = remember(baseVibrant) {
-        val hsl = FloatArray(3)
-        ColorUtils.colorToHSL(baseVibrant.toArgb(), hsl)
-        hsl[1] = hsl[1].coerceIn(0.48f, 0.88f)
-        hsl[2] = hsl[2].coerceIn(0.64f, 0.80f)
-        Color(ColorUtils.HSLToColor(hsl))
-    }
-
-    val topBgColor by animateColorAsState(targetTopBg, tween(Motion.ArtworkTransitionMs), label = "playerV2TopBg")
-    val midBgColor by animateColorAsState(targetMidBg, tween(Motion.ArtworkTransitionMs), label = "playerV2MidBg")
-    val bottomBgColor by animateColorAsState(targetBottomBg, tween(Motion.ArtworkTransitionMs), label = "playerV2BottomBg")
-    val accentColor by animateColorAsState(targetAccent, tween(Motion.ArtworkTransitionMs), label = "playerV2Accent")
+    val scope = rememberCoroutineScope()
+    val palette = rememberPearArtworkPalette(track.coverUrl)
 
     val audioManager = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
-    var currentVolume by remember {
-        val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-        mutableFloatStateOf(audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxVol)
+    var volume by remember {
+        val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        mutableFloatStateOf(audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) / max.toFloat())
     }
-
     DisposableEffect(context, audioManager) {
         val observer = object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
             override fun onChange(selfChange: Boolean) {
-                val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-                currentVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxVol
+                val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                volume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) / max.toFloat()
             }
         }
         runCatching {
-            context.contentResolver.registerContentObserver(
-                android.provider.Settings.System.CONTENT_URI,
-                true,
-                observer,
-            )
+            context.contentResolver.registerContentObserver(Settings.System.CONTENT_URI, true, observer)
         }
-        onDispose {
-            runCatching { context.contentResolver.unregisterContentObserver(observer) }
-        }
+        onDispose { runCatching { context.contentResolver.unregisterContentObserver(observer) } }
     }
 
-    val keepScreenOn = com.example.data.settings.LocalGeetSettings.current.keepScreenOnPlayer
+    val keepScreenOn = LocalGeetSettings.current.keepScreenOnPlayer
     val isSheetExpanded = sheetState?.isExpanded ?: true
     DisposableEffect(context, keepScreenOn, isSheetExpanded) {
         val activity = generateSequence(context) { (it as? ContextWrapper)?.baseContext }
             .filterIsInstance<Activity>()
             .firstOrNull()
-        val shouldKeepOn = keepScreenOn && isSheetExpanded
-        if (shouldKeepOn) {
+        if (keepScreenOn && isSheetExpanded) {
             activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
         onDispose {
-            if (shouldKeepOn) {
+            if (keepScreenOn && isSheetExpanded) {
                 activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
         }
     }
 
-    var showMoreOptions by remember { mutableStateOf(false) }
-    val queueListState = rememberLazyListState()
-    val lyricsListState = rememberLazyListState()
-
-    val canChildScrollBackward = {
-        when (currentTab) {
-            PlayerTab.QUEUE -> queueListState.canScrollBackward
-            PlayerTab.LYRICS -> lyricsListState.canScrollBackward
-            else -> false
-        }
-    }
-
-    val nestedScrollConnection = remember(currentTab, sheetState) {
-        PlayerNestedScrollCoordinator(
-            canChildScrollBackward = canChildScrollBackward,
-            onCollapseDrag = { dragAmount ->
-                if (sheetState != null) {
-                    sheetState.onDragDelta(dragAmount, totalTravelPx = 1500f)
-                } else {
-                    coroutineScope.launch {
-                        standaloneOffsetY.snapTo((standaloneOffsetY.value + dragAmount).coerceAtLeast(0f))
-                    }
-                }
-            },
-            onDragEnd = { velocity ->
-                if (sheetState != null) {
-                    sheetState.onDragEnd(
-                        velocityY = velocity,
-                        startedExpanded = true,
-                        onSettledExpanded = {},
-                        onSettledCollapsed = onDismissed,
-                    )
-                } else {
-                    coroutineScope.launch {
-                        if (standaloneOffsetY.value > 240f || velocity > 1000f) {
-                            if (currentTab != PlayerTab.NOW_PLAYING) {
-                                currentTab = PlayerTab.NOW_PLAYING
-                                standaloneOffsetY.animateTo(0f, Motion.playerMorphSpring())
-                            } else {
-                                onCollapse()
-                            }
-                        } else {
-                            standaloneOffsetY.animateTo(0f, Motion.playerMorphSpring())
-                        }
-                    }
-                }
-            },
-        )
-    }
-
+    val standaloneOffsetY = remember { Animatable(0f) }
+    val dismissPx = with(LocalDensity.current) { 150.dp.toPx() }
     val backdropAlpha = PlayerMorphMath.fullBackdropAlpha(morphProgress)
     val chromeAlpha = PlayerMorphMath.fullChromeAlpha(morphProgress)
-    val chromeTranslateY = PlayerMorphMath.fullChromeTranslationY(
-        progress = morphProgress,
-        maxTravelPx = with(density) { 28.dp.toPx() },
-    )
 
-    val deepBlurDp = (glassConfig.blurRadius * PLAYER_BLUR_MULTIPLIER * 4.5f).coerceIn(28f, 64f).dp
-    val standaloneCornerRadius = ((standaloneOffsetY.value / 12f).coerceIn(0f, 28f)).dp
+    BackHandler {
+        if (mode != PearPanelMode.Artwork) mode = PearPanelMode.Artwork else onCollapse()
+    }
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .then(
-                if (sheetState == null && standaloneOffsetY.value > 0f) {
-                    Modifier
-                        .offset { IntOffset(0, standaloneOffsetY.value.roundToInt()) }
-                        .clip(RoundedCornerShape(topStart = standaloneCornerRadius, topEnd = standaloneCornerRadius))
-                } else {
-                    Modifier
-                }
-            )
-            .background(Color(0xFF0A0A0F))
-            .nestedScroll(nestedScrollConnection)
-            .pointerInput(currentTab, sheetState) {
-                if (currentTab == PlayerTab.NOW_PLAYING) {
-                    var lastDragVelocity = 0f
-                    detectVerticalDragGestures(
-                        onDragEnd = {
-                            if (sheetState != null) {
-                                sheetState.onDragEnd(
-                                    velocityY = lastDragVelocity,
-                                    startedExpanded = true,
-                                    onSettledExpanded = {},
-                                    onSettledCollapsed = onDismissed,
-                                )
-                            } else {
-                                coroutineScope.launch {
-                                    if (standaloneOffsetY.value > 240f || lastDragVelocity > 900f) {
-                                        onCollapse()
-                                    } else {
-                                        standaloneOffsetY.animateTo(0f, Motion.playerMorphSpring())
-                                    }
-                                }
-                            }
-                            lastDragVelocity = 0f
-                        },
-                        onDragCancel = {
-                            if (sheetState != null) {
-                                sheetState.expandSoft()
-                            } else {
-                                coroutineScope.launch {
-                                    standaloneOffsetY.animateTo(0f, Motion.playerMorphSpring())
-                                }
-                            }
-                            lastDragVelocity = 0f
-                        },
-                        onVerticalDrag = { _, dragAmount ->
-                            lastDragVelocity = dragAmount * 45f
-                            if (sheetState != null) {
-                                if (dragAmount > 0f || sheetState.progress < 1f) {
-                                    sheetState.onDragDelta(dragAmount, totalTravelPx = 1500f)
-                                }
-                            } else if (dragAmount > 0f || standaloneOffsetY.value > 0f) {
-                                coroutineScope.launch {
-                                    standaloneOffsetY.snapTo((standaloneOffsetY.value + dragAmount).coerceAtLeast(0f))
-                                }
-                            }
-                        },
-                    )
-                }
-            },
-    ) {
-        // 1. Pear Music progressive-blur artwork backdrop (single cached bitmap — zero frame cost)
+    val codecText = track.codec ?: track.mimeType?.substringAfter("audio/")?.uppercase()
+    val qualityBadge = when {
+        codecText?.contains("FLAC", ignoreCase = true) == true -> "LOSSLESS · FLAC"
+        codecText?.contains("ALAC", ignoreCase = true) == true -> "LOSSLESS · ALAC"
+        codecText?.contains("WAV", ignoreCase = true) == true -> "LOSSLESS · WAV"
+        else -> null
+    }
+
+    val hasLyrics = !track.lyrics.isNullOrBlank()
+    val toggleFavorite = {
+        runCatching { view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY) }
+        trackViewModel.toggleFavorite(track)
+    }
+
+    CompositionLocalProvider(LocalPearTint provides palette.tint) {
         Box(
-            modifier = Modifier
+            modifier = modifier
                 .fillMaxSize()
-                .graphicsLayer { alpha = backdropAlpha }
-                .drawBehind {
-                    drawRect(
-                        brush = Brush.verticalGradient(
-                            colors = listOf(topBgColor, midBgColor, bottomBgColor),
-                        )
-                    )
-                },
-        ) {
-            val coverUrl = currentTrack?.coverUrl?.takeIf { it.isNotBlank() }
-            if (coverUrl != null && !reduceBlur) {
-                val progressiveRequest = remember(coverUrl, context) {
-                    coil.request.ImageRequest.Builder(context)
-                        .data(coverUrl)
-                        .size(544)
-                        .allowHardware(false)
-                        .transformations(ProgressiveArtTransformation(coverAspect = 0.76f))
-                        .build()
+                .graphicsLayer {
+                    if (sheetState == null) {
+                        translationY = standaloneOffsetY.value
+                        shape = RoundedCornerShape(if (standaloneOffsetY.value > 1f) 32.dp else 0.dp)
+                        clip = true
+                    }
                 }
-                AsyncImage(
-                    model = progressiveRequest,
-                    contentDescription = null,
-                    contentScale = ContentScale.FillWidth,
-                    alignment = Alignment.TopCenter,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            alpha = if (currentTab == PlayerTab.NOW_PLAYING) 0.56f else 0.34f
-                        },
-                )
-            }
-
-            // Brightness-adaptive legibility scrim matching Pear Music NowPlayingScreen
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            0.00f to Color.Black.copy(alpha = 0.14f),
-                            0.42f to Color.Black.copy(alpha = 0.24f),
-                            0.62f to Color.Black.copy(alpha = 0.52f),
-                            1.00f to bottomBgColor.copy(alpha = 0.84f),
-                        )
-                    )
-            )
-        }
-
-        // 2. Main Player Chrome
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .systemBarsPadding(),
-        ) {
-            // Top grabber capsule
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .graphicsLayer { alpha = chromeAlpha }
-                    .padding(top = 10.dp, bottom = 4.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .width(42.dp)
-                        .height(5.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.34f))
-                )
-            }
-
-            // BeatWave Header Row with GlassCircleButton controls
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-                    .padding(horizontal = 16.dp)
-                    .graphicsLayer {
-                        alpha = chromeAlpha
-                        translationY = chromeTranslateY * 0.35f
-                    },
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                GlassCircleButton(
-                    onClick = {
-                        triggerHaptic()
-                        if (currentTab != PlayerTab.NOW_PLAYING) {
-                            currentTab = PlayerTab.NOW_PLAYING
+                .background(palette.bottom)
+                .pointerInput(Unit) { detectTapGestures { } }
+                .draggable(
+                    orientation = Orientation.Vertical,
+                    enabled = mode == PearPanelMode.Artwork,
+                    state = rememberDraggableState { delta ->
+                        if (sheetState != null) {
+                            if (delta > 0f || sheetState.progress < 1f) {
+                                sheetState.onDragDelta(delta, totalTravelPx = 1500f)
+                            }
                         } else {
-                            onCollapse()
+                            scope.launch {
+                                standaloneOffsetY.snapTo((standaloneOffsetY.value + delta).coerceAtLeast(0f))
+                            }
                         }
                     },
-                    size = 40.dp,
-                    modifier = Modifier.testTag("player_collapse_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.KeyboardArrowDown,
-                        contentDescription = "Collapse player",
-                        tint = primaryTextColor,
-                        modifier = Modifier.size(26.dp),
-                    )
+                    onDragStopped = { velocity ->
+                        if (sheetState != null) {
+                            sheetState.onDragEnd(
+                                velocityY = velocity,
+                                startedExpanded = true,
+                                onSettledExpanded = {},
+                                onSettledCollapsed = onDismissed,
+                            )
+                        } else {
+                            if (standaloneOffsetY.value > dismissPx || velocity > 1800f) onCollapse()
+                            else scope.launch { standaloneOffsetY.animateTo(0f, spring(dampingRatio = 0.85f)) }
+                        }
+                    },
+                ),
+        ) {
+            // 1. Exact Pear Music FullBleedArtwork (progressive blur + sharp cover dissolve + adaptive scrim)
+            PearFullBleedArtwork(
+                coverUrl = track.coverUrl,
+                palette = palette,
+                sharp = mode == PearPanelMode.Artwork,
+                modifier = Modifier.graphicsLayer { alpha = backdropAlpha },
+            )
+
+            // 2. Main vertical chrome (identical spacing & hierarchy to Pear Music NowPlayingScreen)
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 30.dp)
+                    .graphicsLayer { alpha = chromeAlpha },
+            ) {
+                // Top grabber capsule
+                Box(
+                    Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .padding(top = 6.dp)
+                        .size(width = 40.dp, height = 5.dp)
+                        .clip(CircleShape)
+                        .background(palette.tint.copy(alpha = 0.55f))
+                        .clickable { onCollapse() },
+                )
+
+                AnimatedContent(
+                    targetState = mode,
+                    transitionSpec = { fadeIn(tween(240)) togetherWith fadeOut(tween(160)) },
+                    modifier = Modifier.weight(1f),
+                    label = "pearPlayerPanel",
+                ) { panel ->
+                    when (panel) {
+                        PearPanelMode.Artwork -> Column(Modifier.fillMaxSize()) {
+                            Spacer(Modifier.weight(1f))
+                            PearTitleRow(
+                                track = track,
+                                onFavorite = toggleFavorite,
+                                onMore = { showMoreOptions = true },
+                            )
+                        }
+                        PearPanelMode.Lyrics -> Column(Modifier.fillMaxSize()) {
+                            PearCompactHeader(track = track, onFavorite = toggleFavorite) {
+                                if (hasLyrics) {
+                                    PearPlayerCircleButton(
+                                        icon = if (lyricsFull) Icons.Rounded.CloseFullscreen else Icons.Rounded.OpenInFull,
+                                        description = if (lyricsFull) "Exit full screen" else "Full screen",
+                                        onClick = { lyricsFull = !lyricsFull },
+                                    )
+                                    Spacer(Modifier.width(10.dp))
+                                }
+                            }
+                            PearLyricsPanel(
+                                rawLyrics = track.lyrics,
+                                positionMs = positionMs,
+                                isPlaying = isPlaying,
+                                trackTitle = track.title,
+                                trackArtist = track.artist,
+                                onSeek = { trackViewModel.seekToMs(it) },
+                            )
+                        }
+                        PearPanelMode.Queue -> Column(Modifier.fillMaxSize()) {
+                            PearCompactHeader(track = track, onFavorite = toggleFavorite)
+                            PearQueuePanel(
+                                queue = queue,
+                                currentTrack = track,
+                                shuffle = shuffle,
+                                repeatMode = repeatMode,
+                                crossfade = crossfade,
+                                accent = palette.top,
+                                trackViewModel = trackViewModel,
+                            )
+                        }
+                    }
                 }
 
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                // Controls collapse smoothly during full-screen lyrics
+                AnimatedVisibility(
+                    visible = !(mode == PearPanelMode.Lyrics && lyricsFull),
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut(),
                 ) {
-                    Text(
-                        text = when (currentTab) {
-                            PlayerTab.NOW_PLAYING -> "Now Playing"
-                            PlayerTab.QUEUE -> "Playing Next"
-                            PlayerTab.LYRICS -> "Lyrics"
-                        },
-                        color = primaryTextColor.copy(alpha = 0.94f),
-                        style = MaterialTheme.typography.titleSmall.copy(
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 14.sp,
-                            letterSpacing = 0.25.sp,
-                        ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (!currentTrack?.album.isNullOrBlank() &&
-                        currentTrack?.album != "Unknown Album" &&
-                        currentTab == PlayerTab.NOW_PLAYING
-                    ) {
-                        Text(
-                            text = currentTrack?.album.orEmpty(),
-                            color = secondaryTextColor,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                    Column {
+                        Spacer(Modifier.height(22.dp))
+                        PearScrubber(
+                            positionMs = positionMs,
+                            durationMs = track.durationMs,
+                            badge = qualityBadge,
+                            onSeek = { trackViewModel.seekToMs(it) },
+                        )
+                        Spacer(Modifier.height(18.dp))
+                        PearTransport(
+                            isPlaying = isPlaying,
+                            onPrevious = {
+                                runCatching { view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY) }
+                                trackViewModel.playPrevious()
+                            },
+                            onToggle = {
+                                runCatching { view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY) }
+                                trackViewModel.togglePlayPause()
+                            },
+                            onNext = {
+                                runCatching { view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY) }
+                                trackViewModel.playNext()
+                            },
+                        )
+                        Spacer(Modifier.height(22.dp))
+                        PearVolumeRow(
+                            volume = volume,
+                            onVolumeChange = { v ->
+                                volume = v
+                                val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, (v * max).roundToInt(), 0)
+                            },
                         )
                     }
                 }
 
-                GlassCircleButton(
-                    onClick = {
-                        triggerHaptic()
-                        showMoreOptions = true
-                    },
-                    size = 40.dp,
-                    accentColor = accentColor,
-                    modifier = Modifier.testTag("player_more_options_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.MoreHoriz,
-                        contentDescription = "More options",
-                        tint = primaryTextColor,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-            }
+                Spacer(Modifier.height(20.dp))
 
-            // Main Stage Area (Now Playing / Queue / Lyrics)
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-            ) {
-                AnimatedContent(
-                    targetState = currentTab,
-                    transitionSpec = {
-                        fadeIn(Motion.appear()) togetherWith fadeOut(Motion.appear())
-                    },
-                    label = "playerV2TabTransition",
-                ) { tab ->
-                    when (tab) {
-                        PlayerTab.NOW_PLAYING -> {
-                            NowPlayingView(
-                                currentTrack = currentTrack,
-                                isPlaying = isPlaying,
-                                trackViewModel = trackViewModel,
-                                triggerHaptic = ::triggerHaptic,
-                                primaryTextColor = primaryTextColor,
-                                secondaryTextColor = secondaryTextColor,
-                                accentColor = accentColor,
-                                controlBgColor = Color.White.copy(alpha = 0.12f),
-                                currentVolume = currentVolume,
-                                onVolumeChange = {
-                                    currentVolume = it
-                                    val maxVolume = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-                                    audioManager.setStreamVolume(
-                                        AudioManager.STREAM_MUSIC,
-                                        (it * maxVolume).toInt(),
-                                        0,
-                                    )
-                                },
-                                onQueueClick = {
-                                    triggerHaptic()
-                                    currentTab = PlayerTab.QUEUE
-                                },
-                                onLyricsClick = {
-                                    triggerHaptic()
-                                    currentTab = PlayerTab.LYRICS
-                                },
-                                morphProgress = morphProgress,
-                            )
-                        }
-                        PlayerTab.QUEUE -> {
-                            QueueView(
-                                queueListState = queueListState,
-                                trackViewModel = trackViewModel,
-                                currentTrack = currentTrack,
-                            )
-                        }
-                        PlayerTab.LYRICS -> {
-                            LyricsView(
-                                lyricsListState = lyricsListState,
-                                trackViewModel = trackViewModel,
-                                currentTrack = currentTrack,
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Persistent BeatWave Glass Mode Pills when viewing Queue or Lyrics
-            if (currentTab != PlayerTab.NOW_PLAYING) {
+                // Bottom 3-icon Pear Music mode bar: Lyrics, Output (AirPlay), Playing Next
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 28.dp, vertical = 14.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    Modifier.fillMaxWidth().padding(horizontal = 30.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    BeatWavePlayerModePill(
-                        iconRes = Hicon.Lyrics,
-                        label = "Lyrics",
-                        selected = currentTab == PlayerTab.LYRICS,
-                        accentColor = accentColor,
-                        onClick = {
-                            triggerHaptic()
-                            currentTab = if (currentTab == PlayerTab.LYRICS) PlayerTab.NOW_PLAYING else PlayerTab.LYRICS
-                        },
-                    )
-                    BeatWavePlayerModePill(
-                        iconRes = Hicon.Queue,
-                        label = "Up Next",
-                        selected = currentTab == PlayerTab.QUEUE,
-                        accentColor = accentColor,
-                        onClick = {
-                            triggerHaptic()
-                            currentTab = if (currentTab == PlayerTab.QUEUE) PlayerTab.NOW_PLAYING else PlayerTab.QUEUE
-                        },
-                    )
+                    PearToggleIcon(
+                        icon = Icons.Rounded.FormatQuote,
+                        description = "Lyrics",
+                        active = mode == PearPanelMode.Lyrics,
+                        accent = palette.top,
+                        dimmed = !hasLyrics,
+                        testTag = "player_lyrics_button",
+                    ) { mode = if (mode == PearPanelMode.Lyrics) PearPanelMode.Artwork else PearPanelMode.Lyrics }
+
+                    PearToggleIcon(
+                        icon = Icons.Rounded.Airplay,
+                        description = "Output",
+                        active = false,
+                        accent = palette.top,
+                    ) { openSystemOutputSwitcher(context) }
+
+                    PearToggleIcon(
+                        icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                        description = "Playing Next",
+                        active = mode == PearPanelMode.Queue,
+                        accent = palette.top,
+                        testTag = "player_queue_button",
+                    ) { mode = if (mode == PearPanelMode.Queue) PearPanelMode.Artwork else PearPanelMode.Queue }
                 }
+
+                Spacer(Modifier.height(8.dp))
             }
         }
     }
@@ -623,47 +493,1060 @@ fun PlayerV2(
     if (showMoreOptions) {
         MoreOptionsBottomSheet(
             onDismiss = { showMoreOptions = false },
-            currentTrack = currentTrack,
+            currentTrack = track,
             trackViewModel = trackViewModel,
         )
     }
 }
 
 @Composable
-private fun BeatWavePlayerModePill(
-    iconRes: Int,
-    label: String,
-    selected: Boolean,
-    accentColor: Color,
+private fun PearFullBleedArtwork(
+    coverUrl: String?,
+    palette: PearArtworkPalette,
+    sharp: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val sharpAlpha by animateFloatAsState(if (sharp) 1f else 0f, tween(420), label = "pearSharp")
+    val context = LocalContext.current
+    val url = coverUrl?.takeIf { it.isNotBlank() }
+    val backdrop = remember(url, context) {
+        url?.let {
+            ImageRequest.Builder(context)
+                .data(it)
+                .size(544)
+                .allowHardware(false)
+                .transformations(ProgressiveArtTransformation(PearCoverAspect))
+                .build()
+        }
+    }
+
+    Box(modifier.fillMaxSize().background(palette.bottom)) {
+        if (backdrop != null) {
+            // 1. Progressive-blur backdrop (cached single bitmap)
+            AsyncImage(
+                model = backdrop,
+                contentDescription = null,
+                contentScale = ContentScale.FillWidth,
+                alignment = Alignment.TopCenter,
+                filterQuality = FilterQuality.High,
+                modifier = Modifier.fillMaxSize(),
+            )
+
+            // 2. Sharp cover melting into the backdrop via BlendMode.DstIn
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(PearCoverAspect)
+                    .graphicsLayer {
+                        alpha = sharpAlpha
+                        compositingStrategy = CompositingStrategy.Offscreen
+                    }
+                    .drawWithContent {
+                        drawContent()
+                        drawRect(
+                            Brush.verticalGradient(
+                                0.00f to Color.Black,
+                                0.82f to Color.Black,
+                                0.90f to Color.Black.copy(alpha = 0.65f),
+                                0.96f to Color.Black.copy(alpha = 0.20f),
+                                1.00f to Color.Transparent,
+                            ),
+                            blendMode = BlendMode.DstIn,
+                        )
+                    },
+            ) {
+                AsyncImage(
+                    model = url,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+
+        // 3. Brightness-adaptive shade for crisp white controls
+        val bright = maxOf(palette.bottom.luminance(), palette.top.luminance()).coerceIn(0f, 1f)
+        val dim = 0.18f + 0.50f * bright
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0.00f to Color.Transparent,
+                        0.42f to Color.Transparent,
+                        0.56f to Color.Black.copy(alpha = dim * 0.7f),
+                        1.00f to Color.Black.copy(alpha = dim),
+                    )
+                )
+                .background(
+                    Brush.verticalGradient(
+                        0.00f to Color.Transparent,
+                        0.50f to Color.Transparent,
+                        0.75f to palette.bottom.copy(alpha = 0.22f * (1f - bright)),
+                        1.00f to palette.bottom.copy(alpha = 0.50f * (1f - bright)),
+                    )
+                ),
+        )
+
+        // 4. Lyrics / Queue deeper blurred backing
+        if (sharpAlpha < 1f && url != null) {
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - sharpAlpha }) {
+                PearBlurredImage(url, Modifier.fillMaxSize()) {
+                    scaleX = 1.3f
+                    scaleY = 1.3f
+                }
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0.0f to palette.bottom.copy(alpha = 0.50f),
+                                0.5f to palette.bottom.copy(alpha = 0.60f),
+                                1.0f to palette.bottom.copy(alpha = 0.85f),
+                            )
+                        ),
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PearTitleRow(
+    track: Track,
+    onFavorite: () -> Unit,
+    onMore: () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                track.title,
+                style = AppTheme.type.title3.copy(fontWeight = FontWeight.Bold, fontSize = 22.sp),
+                color = Color.White,
+                maxLines = 1,
+                modifier = Modifier.basicMarquee(initialDelayMillis = 2500),
+            )
+            Text(
+                track.artist,
+                style = AppTheme.type.title3.copy(fontWeight = FontWeight.Normal, fontSize = 22.sp),
+                color = LocalPearTint.current,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        PearPlayerCircleButton(
+            icon = if (track.isFavorite) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+            description = "Favorite",
+            onClick = onFavorite,
+        )
+        Spacer(Modifier.width(12.dp))
+        PearPlayerCircleButton(
+            icon = Icons.Rounded.MoreHoriz,
+            description = "More options",
+            modifier = Modifier.testTag("player_more_options_button"),
+            onClick = onMore,
+        )
+    }
+}
+
+@Composable
+private fun PearCompactHeader(
+    track: Track,
+    onFavorite: () -> Unit,
+    extra: @Composable () -> Unit = {},
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        PearArtwork(track.coverUrl, Modifier.size(64.dp), corner = 8.dp)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(track.title, style = AppTheme.type.headline, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(track.artist, style = AppTheme.type.subhead, color = PearDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Spacer(Modifier.width(12.dp))
+        extra()
+        PearPlayerCircleButton(
+            icon = if (track.isFavorite) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+            description = "Favorite",
+            onClick = onFavorite,
+        )
+    }
+}
+
+@Composable
+private fun PearPlayerCircleButton(
+    icon: ImageVector,
+    description: String,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val contentColor = if (selected) Color.White else Color.White.copy(alpha = 0.78f)
+    Box(
+        modifier
+            .size(40.dp)
+            .bounceClick(pressedScale = 0.85f, onClick = onClick)
+            .glassChip(tint = Color.White.copy(alpha = 0.18f), rim = 0.6f),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, description, tint = Color.White, modifier = Modifier.size(22.dp))
+    }
+}
 
-    Row(
-        modifier = Modifier
-            .height(48.dp)
-            .glassDepthSurface(
-                shape = CircleShape,
-                selected = selected,
-                accentColor = if (selected) accentColor else null,
+@Composable
+private fun PearScrubber(
+    positionMs: Long,
+    durationMs: Long,
+    badge: String?,
+    onSeek: (Long) -> Unit,
+) {
+    var preview by remember { mutableStateOf<Long?>(null) }
+    val duration = durationMs.coerceAtLeast(1L)
+    val shown = (preview ?: positionMs).coerceIn(0L, duration)
+
+    PearPillSlider(
+        value = shown.toFloat() / duration,
+        onValueChange = { preview = (it * duration).toLong() },
+        onValueChangeFinished = {
+            onSeek((it * duration).toLong())
+            preview = null
+        },
+    )
+    Spacer(Modifier.height(4.dp))
+    val timeStyle = AppTheme.type.footnote.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum")
+    Box(Modifier.fillMaxWidth()) {
+        Text(formatPearMs(shown), style = timeStyle, color = PearDim, modifier = Modifier.align(Alignment.CenterStart))
+        AnimatedVisibility(
+            visible = badge != null,
+            modifier = Modifier.align(Alignment.Center),
+            enter = fadeIn(),
+            exit = fadeOut(),
+        ) {
+            Row(
+                Modifier
+                    .glassChip(tint = Color.White.copy(alpha = 0.14f), rim = 0.3f)
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Rounded.GraphicEq, null, tint = PearDim, modifier = Modifier.size(12.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    badge.orEmpty(),
+                    style = AppTheme.type.caption2.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+                    color = PearDim,
+                )
+            }
+        }
+        Text(
+            if (durationMs > 0) "-" + formatPearMs(durationMs - shown) else "--:--",
+            style = timeStyle,
+            color = PearDim,
+            modifier = Modifier.align(Alignment.CenterEnd),
+        )
+    }
+}
+
+@Composable
+private fun PearPillSlider(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    onValueChangeFinished: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var dragging by remember { mutableStateOf(false) }
+    var dragValue by remember { mutableFloatStateOf(value) }
+    val change by rememberUpdatedState(onValueChange)
+    val finish by rememberUpdatedState(onValueChangeFinished)
+    val shown = if (dragging) dragValue else value
+    val trackHeight by animateDpAsState(if (dragging) 12.dp else 7.dp, label = "pearTrack")
+    val tint = LocalPearTint.current
+
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(28.dp)
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures(
+                    onDragStart = { o ->
+                        dragging = true
+                        dragValue = (o.x / size.width).coerceIn(0f, 1f)
+                        change(dragValue)
+                    },
+                    onDragEnd = {
+                        dragging = false
+                        finish(dragValue)
+                    },
+                    onDragCancel = { dragging = false },
+                ) { pointer, amount ->
+                    pointer.consume()
+                    dragValue = (dragValue + amount / size.width).coerceIn(0f, 1f)
+                    change(dragValue)
+                }
+            }
+            .pointerInput(Unit) {
+                detectTapGestures { o ->
+                    val v = (o.x / size.width).coerceIn(0f, 1f)
+                    change(v)
+                    finish(v)
+                }
+            },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(trackHeight)
+                .clip(CircleShape)
+                .background(tint.copy(alpha = 0.24f)),
+        ) {
+            Box(
+                Modifier
+                    .fillMaxHeight()
+                    .fillMaxWidth(shown.coerceIn(0f, 1f))
+                    .background(if (dragging) Color.White else tint.copy(alpha = 0.92f)),
             )
-            .clickable(role = Role.Tab, onClick = onClick)
-            .padding(horizontal = 22.dp),
+        }
+    }
+}
+
+@Composable
+private fun PearTransport(
+    isPlaying: Boolean,
+    onPrevious: () -> Unit,
+    onToggle: () -> Unit,
+    onNext: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
+    ) {
+        PearTransportButton(Icons.Rounded.FastRewind, "Previous", 54.dp, onPrevious)
+        PearTransportButton(
+            if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+            if (isPlaying) "Pause" else "Play",
+            74.dp,
+            onToggle,
+        )
+        PearTransportButton(Icons.Rounded.FastForward, "Next", 54.dp, onNext)
+    }
+}
+
+@Composable
+private fun PearTransportButton(
+    icon: ImageVector,
+    description: String,
+    size: Dp,
+    onClick: () -> Unit,
+) {
+    var pressed by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(if (pressed) 0.82f else 1f, label = "pearTp")
+    val bg by animateColorAsState(if (pressed) Color.White.copy(alpha = 0.12f) else Color.Transparent, label = "pearTpBg")
+    Box(
+        Modifier
+            .size(size + 26.dp)
+            .clip(CircleShape)
+            .background(bg)
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onPress = {
+                        pressed = true
+                        tryAwaitRelease()
+                        pressed = false
+                    },
+                    onTap = { onClick() },
+                )
+            },
+        contentAlignment = Alignment.Center,
     ) {
         Icon(
-            painter = painterResource(iconRes),
-            contentDescription = label,
-            tint = if (selected) accentColor else contentColor,
-            modifier = Modifier.size(18.dp),
+            icon,
+            description,
+            tint = Color.White,
+            modifier = Modifier.size(size).graphicsLayer { scaleX = scale; scaleY = scale },
         )
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(
-            text = label,
-            color = contentColor,
-            fontSize = 13.5.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+    }
+}
+
+@Composable
+private fun PearVolumeRow(
+    volume: Float,
+    onVolumeChange: (Float) -> Unit,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.AutoMirrored.Rounded.VolumeDown, null, tint = PearDim, modifier = Modifier.size(24.dp))
+        Spacer(Modifier.width(8.dp))
+        PearPillSlider(
+            value = volume,
+            onValueChange = onVolumeChange,
+            onValueChangeFinished = {},
+            modifier = Modifier.weight(1f),
         )
+        Spacer(Modifier.width(8.dp))
+        Icon(Icons.AutoMirrored.Rounded.VolumeUp, null, tint = PearDim, modifier = Modifier.size(24.dp))
+    }
+}
+
+@Composable
+private fun PearToggleIcon(
+    icon: ImageVector,
+    description: String,
+    active: Boolean,
+    accent: Color,
+    dimmed: Boolean = false,
+    testTag: String? = null,
+    onClick: () -> Unit,
+) {
+    val bg by animateColorAsState(if (active) Color.White.copy(alpha = 0.90f) else Color.Transparent, label = "pearTbg")
+    val tint by animateColorAsState(
+        when {
+            active -> accent
+            dimmed -> LocalPearTint.current.copy(alpha = 0.30f)
+            else -> LocalPearTint.current.copy(alpha = 0.90f)
+        },
+        label = "pearTtint",
+    )
+    Box(
+        Modifier
+            .size(50.dp)
+            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
+            .bounceClick(pressedScale = 0.85f, onClick = onClick)
+            .then(if (active) Modifier.glassChip(tint = bg, rim = 0.5f) else Modifier),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, description, tint = tint, modifier = Modifier.size(27.dp))
+    }
+}
+
+// ----------------------------------------------------------------- Pear Lyrics (Karaoke Frame-Clock Sync)
+
+private val PearLyricStyle = TextStyle(
+    fontFamily = InterDisplay,
+    fontWeight = FontWeight.Bold,
+    fontSize = 30.sp,
+    lineHeight = 37.sp,
+    letterSpacing = (-0.6).sp,
+)
+
+@Composable
+private fun PearLyricsPanel(
+    rawLyrics: String?,
+    positionMs: Long,
+    isPlaying: Boolean,
+    trackTitle: String,
+    trackArtist: String,
+    onSeek: (Long) -> Unit,
+) {
+    val context = LocalContext.current
+    val alignPref = LocalGeetSettings.current.lyricsAlignment
+    val textAlign = when (alignPref) {
+        LyricsAlignment.START -> TextAlign.Start
+        LyricsAlignment.CENTER -> TextAlign.Center
+        LyricsAlignment.END -> TextAlign.End
+    }
+    val transformOrigin = when (alignPref) {
+        LyricsAlignment.START -> TransformOrigin(0f, 0.5f)
+        LyricsAlignment.CENTER -> TransformOrigin(0.5f, 0.5f)
+        LyricsAlignment.END -> TransformOrigin(1f, 0.5f)
+    }
+
+    if (rawLyrics.isNullOrBlank()) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text("Lyrics aren't available for this song.", style = AppTheme.type.body, color = PearDim)
+        }
+        return
+    }
+
+    val lines = remember(rawLyrics) { parseLrc(rawLyrics) }
+    if (lines.isEmpty()) {
+        LazyColumn(Modifier.fillMaxSize().pearFadingEdges(), contentPadding = PaddingValues(vertical = 24.dp)) {
+            item {
+                Text(
+                    rawLyrics,
+                    style = PearLyricStyle.copy(fontSize = 24.sp, lineHeight = 32.sp),
+                    color = Color.White.copy(alpha = 0.90f),
+                    textAlign = textAlign,
+                )
+            }
+        }
+        return
+    }
+
+    // Smooth 60/120fps frame clock anchored to ExoPlayer's positionMs (identical to Pear Music)
+    var smoothPos by remember { mutableLongStateOf(positionMs) }
+    val anchor = remember(positionMs, isPlaying) { positionMs to SystemClock.uptimeMillis() }
+    LaunchedEffect(anchor, isPlaying) {
+        smoothPos = anchor.first
+        if (!isPlaying) return@LaunchedEffect
+        while (true) {
+            withFrameMillis { }
+            val elapsed = (SystemClock.uptimeMillis() - anchor.second).coerceAtMost(400L)
+            smoothPos = anchor.first + elapsed
+        }
+    }
+
+    val active = lines.indexOfLast { it.startTimeMs <= smoothPos + 300L }
+    val listState = rememberLazyListState()
+    val dragged by listState.interactionSource.collectIsDraggedAsState()
+    var lastUserScroll by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(dragged) { if (dragged) lastUserScroll = System.currentTimeMillis() }
+
+    LaunchedEffect(active) {
+        if (active >= 0 && System.currentTimeMillis() - lastUserScroll > 3000L) {
+            val viewport = listState.layoutInfo.viewportSize.height
+            listState.animateScrollToItem(active, scrollOffset = -(viewport * 0.22f).toInt())
+        }
+    }
+
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize().pearFadingEdges(),
+        contentPadding = PaddingValues(top = 24.dp, bottom = 280.dp),
+    ) {
+        itemsIndexed(lines, key = { i, l -> "$i-${l.startTimeMs}" }) { i, line ->
+            val isActive = i == active
+            val alpha by animateFloatAsState(
+                when {
+                    isActive -> 1f
+                    i < active -> 0.30f
+                    else -> 0.42f
+                },
+                tween(350),
+                label = "pearLa",
+            )
+            val scale by animateFloatAsState(
+                if (isActive) 1f else 0.95f,
+                spring(stiffness = Spring.StiffnessLow),
+                label = "pearLs",
+            )
+            val end = line.endTimeMs ?: lines.getOrNull(i + 1)?.startTimeMs ?: (line.startTimeMs + 5000L)
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                        this.transformOrigin = transformOrigin
+                    }
+                    .pointerInput(i) {
+                        detectTapGestures(
+                            onTap = { onSeek(line.startTimeMs) },
+                            onLongPress = {
+                                val snippet = lines.drop(i).take(2).joinToString("\n") { it.text }.trim()
+                                if (snippet.isNotBlank()) {
+                                    val send = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_TEXT, "\"$snippet\"\n— $trackTitle · $trackArtist")
+                                    }
+                                    runCatching { context.startActivity(Intent.createChooser(send, "Share Lyrics")) }
+                                }
+                            },
+                        )
+                    }
+                    .padding(vertical = 10.dp),
+            ) {
+                val annotated = when {
+                    isActive && line.words.isNotEmpty() -> enhancedWordKaraoke(line, smoothPos)
+                    isActive && line.text.isNotBlank() -> pearKaraoke(line.text, line.startTimeMs, end, smoothPos)
+                    else -> AnnotatedString(line.text.ifBlank { "• • •" })
+                }
+                Text(
+                    text = annotated,
+                    style = PearLyricStyle,
+                    color = Color.White.copy(alpha = alpha),
+                    textAlign = textAlign,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+}
+
+private fun enhancedWordKaraoke(line: SyncedLyricLine, posMs: Long): AnnotatedString =
+    buildAnnotatedString {
+        line.words.forEach { word ->
+            val end = word.endTimeMs ?: (word.startTimeMs + 400L)
+            val f = ((posMs - word.startTimeMs).toFloat() / (end - word.startTimeMs).coerceAtLeast(1L)).coerceIn(0f, 1f)
+            val alpha = 0.42f + 0.58f * f
+            pushStyle(SpanStyle(color = Color.White.copy(alpha = alpha)))
+            append(word.text)
+            pop()
+        }
+    }
+
+private fun pearKaraoke(text: String, start: Long, end: Long, pos: Long): AnnotatedString {
+    val words = Regex("""\S+\s*""").findAll(text).map { it.value }.toList()
+    val total = words.sumOf { it.trim().length.coerceAtLeast(1) }.coerceAtLeast(1)
+    val singMs = ((end - start) * 0.85f).coerceIn(600f, 9000f)
+    val t = ((pos - start) / singMs).coerceIn(0f, 1f) * total
+    return buildAnnotatedString {
+        var acc = 0f
+        for (w in words) {
+            val len = w.trim().length.coerceAtLeast(1)
+            val f = ((t - acc) / len).coerceIn(0f, 1f)
+            acc += len
+            val alpha = 0.42f + 0.58f * f
+            pushStyle(SpanStyle(color = Color.White.copy(alpha = alpha)))
+            append(w)
+            pop()
+        }
+    }
+}
+
+private fun Modifier.pearFadingEdges(): Modifier = this
+    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        drawRect(
+            brush = Brush.verticalGradient(
+                0.00f to Color.Transparent,
+                0.06f to Color.Black,
+                0.82f to Color.Black,
+                1.00f to Color.Transparent,
+            ),
+            blendMode = BlendMode.DstIn,
+        )
+    }
+
+// ----------------------------------------------------------------- Pear QueuePanel (with SwipeToRemove + Undo + Locks)
+
+@Composable
+private fun PearQueuePanel(
+    queue: List<Track>,
+    currentTrack: Track,
+    shuffle: Boolean,
+    repeatMode: RepeatMode,
+    crossfade: Boolean,
+    accent: Color,
+    trackViewModel: TrackViewModel,
+) {
+    val lockedKeys by trackViewModel.lockedQueueItems.collectAsStateWithLifecycle()
+    val haptic = LocalHapticFeedback.current
+    val rowPx = with(LocalDensity.current) { PearQueueRowHeight.toPx() }
+    var undo by remember { mutableStateOf<Pair<Int, Track>?>(null) }
+
+    LaunchedEffect(undo) {
+        if (undo != null) {
+            delay(5_000L)
+            undo = null
+        }
+    }
+
+    var dragFrom by remember { mutableIntStateOf(-1) }
+    var dragOffset by remember { mutableFloatStateOf(0f) }
+    val latestQueue by rememberUpdatedState(queue)
+    val listState = rememberLazyListState()
+    var dragStartTop by remember { mutableFloatStateOf(0f) }
+    var scrolledSince by remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(dragFrom >= 0) {
+        if (dragFrom < 0) return@LaunchedEffect
+        while (true) {
+            withFrameNanos { }
+            val viewport = listState.layoutInfo.viewportSize.height.toFloat()
+            if (viewport <= 0f) continue
+            val top = dragStartTop - scrolledSince + dragOffset
+            val edge = rowPx * 1.2f
+            val maxStep = rowPx * 0.22f
+            val step = when {
+                top < edge -> -maxStep * ((edge - top) / edge).coerceIn(0f, 1f)
+                top + rowPx > viewport - edge -> maxStep * ((top + rowPx - (viewport - edge)) / edge).coerceIn(0f, 1f)
+                else -> 0f
+            }
+            if (step != 0f) {
+                val moved = listState.scrollBy(step)
+                scrolledSince += moved
+                dragOffset += moved
+            }
+        }
+    }
+
+    val dragTarget = if (dragFrom < 0) -1
+    else (dragFrom + (dragOffset / rowPx).roundToInt()).coerceIn(0, (queue.size - 1).coerceAtLeast(0))
+
+    Column(Modifier.fillMaxSize()) {
+        // Exact Pear Music 3 glass capsules: Shuffle, Repeat, Crossfade
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            PearQueueToggle(Icons.Rounded.Shuffle, "Shuffle", shuffle, accent, Modifier.weight(1f)) {
+                trackViewModel.toggleShuffle()
+            }
+            PearQueueToggle(
+                if (repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                "Repeat",
+                repeatMode != RepeatMode.OFF,
+                accent,
+                Modifier.weight(1f),
+            ) { trackViewModel.cycleRepeatMode() }
+            PearQueueToggle(Icons.Rounded.AllInclusive, "Crossfade", crossfade, accent, Modifier.weight(1f)) {
+                trackViewModel.toggleCrossfade()
+            }
+        }
+
+        Row(verticalAlignment = Alignment.Bottom) {
+            Column(Modifier.weight(1f)) {
+                Text("Playing Next", style = AppTheme.type.headline, color = Color.White)
+                Text(
+                    if (queue.isEmpty()) "Nothing queued" else "${queue.size} ${if (queue.size == 1) "song" else "songs"}",
+                    style = AppTheme.type.footnote,
+                    color = PearDim,
+                )
+            }
+            if (queue.isNotEmpty()) {
+                Text(
+                    "Clear",
+                    style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold),
+                    color = LocalPearTint.current,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable { trackViewModel.clearQueue() }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
+
+        Box(Modifier.weight(1f)) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize().pearFadingEdges(),
+                contentPadding = PaddingValues(bottom = 24.dp),
+            ) {
+                itemsIndexed(queue, key = { i, t -> "${t.id}-$i" }) { pos, item ->
+                    val lockKey = "${item.id}-$pos"
+                    val isLocked = lockedKeys.contains(lockKey)
+                    val isDragged = pos == dragFrom
+                    val pinnable = LocalPinnableContainer.current
+                    DisposableEffect(isDragged) {
+                        val handle = if (isDragged) pinnable?.pin() else null
+                        onDispose { handle?.release() }
+                    }
+                    val shift = when {
+                        dragFrom < 0 || isDragged -> 0f
+                        pos in (dragFrom + 1)..dragTarget -> -rowPx
+                        pos in dragTarget until dragFrom -> rowPx
+                        else -> 0f
+                    }
+                    val animatedShift by animateFloatAsState(shift, spring(dampingRatio = 0.85f, stiffness = 600f), label = "pearShift")
+
+                    PearSwipeToRemove(
+                        enabled = dragFrom < 0 && !isLocked,
+                        onRemove = {
+                            trackViewModel.removeFromQueueAt(pos)
+                            undo = pos to item
+                        },
+                    ) {
+                        PearQueueRow(
+                            track = item,
+                            isCurrent = item.id == currentTrack.id,
+                            isLocked = isLocked,
+                            modifier = Modifier
+                                .zIndex(if (isDragged) 1f else 0f)
+                                .graphicsLayer {
+                                    translationY = if (isDragged) dragOffset else animatedShift
+                                    alpha = if (isDragged) 0f else 1f
+                                },
+                            onClick = { trackViewModel.playTrack(item) },
+                            onToggleLock = { trackViewModel.toggleQueueItemLock(lockKey) },
+                            handle = Modifier.pointerInput(item.id, pos, queue.size, isLocked) {
+                                if (isLocked) return@pointerInput
+                                detectDragGestures(
+                                    onDragStart = {
+                                        val rowKey = "${item.id}-$pos"
+                                        dragStartTop = listState.layoutInfo.visibleItemsInfo
+                                            .firstOrNull { it.key == rowKey }?.offset?.toFloat() ?: 0f
+                                        scrolledSince = 0f
+                                        dragFrom = pos
+                                        dragOffset = 0f
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    },
+                                    onDragEnd = {
+                                        val list = latestQueue
+                                        val to = if (dragFrom < 0) -1
+                                        else (dragFrom + (dragOffset / rowPx).roundToInt()).coerceIn(0, (list.size - 1).coerceAtLeast(0))
+                                        if (to >= 0 && to != dragFrom && to < list.size) {
+                                            trackViewModel.moveQueueItem(dragFrom, to)
+                                        }
+                                        dragFrom = -1
+                                        dragOffset = 0f
+                                    },
+                                    onDragCancel = { dragFrom = -1; dragOffset = 0f },
+                                ) { change, amount ->
+                                    change.consume()
+                                    dragOffset += amount.y
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+
+            // Lifted floating row following the finger
+            queue.getOrNull(dragFrom)?.let { dragged ->
+                PearQueueRow(
+                    track = dragged,
+                    isCurrent = dragged.id == currentTrack.id,
+                    isLocked = false,
+                    modifier = Modifier
+                        .graphicsLayer {
+                            translationY = dragStartTop - scrolledSince + dragOffset
+                            scaleX = 1.03f
+                            scaleY = 1.03f
+                            shadowElevation = 18f
+                            shape = RoundedCornerShape(14.dp)
+                            clip = true
+                        }
+                        .background(Color.White.copy(alpha = 0.14f))
+                        .padding(horizontal = 6.dp),
+                    onClick = {},
+                    onToggleLock = {},
+                    handle = Modifier,
+                )
+            }
+
+            // Floating Undo pill (5s timeout)
+            androidx.compose.animation.AnimatedVisibility(
+                visible = undo != null,
+                enter = fadeIn() + slideInVertically { it / 2 },
+                exit = fadeOut() + slideOutVertically { it / 2 },
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp),
+            ) {
+                var last by remember { mutableStateOf<Pair<Int, Track>?>(null) }
+                undo?.let { last = it }
+                val gone = last ?: return@AnimatedVisibility
+                Row(
+                    Modifier
+                        .clip(CircleShape)
+                        .clickable {
+                            trackViewModel.insertQueueItem(gone.first, gone.second)
+                            undo = null
+                        }
+                        .glassChip(tint = Color.Black.copy(alpha = 0.48f), rim = 0.4f)
+                        .padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Removed \"${gone.second.title}\"",
+                        style = AppTheme.type.subhead,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 200.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        "Undo",
+                        style = AppTheme.type.subhead.copy(fontWeight = FontWeight.Bold),
+                        color = LocalPearTint.current,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PearQueueToggle(
+    icon: ImageVector,
+    label: String,
+    active: Boolean,
+    accent: Color,
+    modifier: Modifier,
+    onClick: () -> Unit,
+) {
+    val bg by animateColorAsState(if (active) Color.White.copy(alpha = 0.92f) else Color.White.copy(alpha = 0.12f), label = "pearQbg")
+    val tint by animateColorAsState(if (active) accent.darkenTo(0.20f) else Color.White, label = "pearQtint")
+    Box(
+        modifier
+            .height(44.dp)
+            .bounceClick(pressedScale = 0.92f, onClick = onClick)
+            .glassChip(tint = bg, rim = if (active) 0.30f else 0.45f),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, label, tint = tint, modifier = Modifier.size(22.dp))
+    }
+}
+
+@Composable
+private fun PearSwipeToRemove(
+    enabled: Boolean,
+    onRemove: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val offset = remember { Animatable(0f) }
+    val density = LocalDensity.current
+    val revealPx = with(density) { 92.dp.toPx() }
+    var widthPx by remember { mutableFloatStateOf(1f) }
+    val remove by rememberUpdatedState(onRemove)
+
+    fun commitRemove() {
+        scope.launch {
+            offset.animateTo(-widthPx, tween(200))
+            remove()
+            offset.snapTo(0f)
+        }
+    }
+
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
+            .pointerInput(enabled) {
+                if (!enabled) return@pointerInput
+                detectHorizontalDragGestures(
+                    onDragEnd = {
+                        val dx = -offset.value
+                        when {
+                            dx > widthPx * 0.5f -> commitRemove()
+                            dx > revealPx * 0.5f -> scope.launch { offset.animateTo(-revealPx, spring(dampingRatio = 0.8f)) }
+                            else -> scope.launch { offset.animateTo(0f, spring(dampingRatio = 0.8f)) }
+                        }
+                    },
+                    onDragCancel = { scope.launch { offset.animateTo(0f) } },
+                ) { change, dragAmount ->
+                    change.consume()
+                    scope.launch { offset.snapTo((offset.value + dragAmount).coerceIn(-widthPx, 0f)) }
+                }
+            },
+    ) {
+        val revealed = -offset.value
+        if (revealed > 0.5f) {
+            Box(
+                Modifier
+                    .align(Alignment.CenterEnd)
+                    .width(with(density) { revealed.toDp() })
+                    .height(PearQueueRowHeight - 8.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0xFFFF453A))
+                    .clickable { commitRemove() },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (revealed > revealPx * 0.6f) {
+                    Text("Remove", style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = Color.White, maxLines = 1)
+                }
+            }
+        }
+        Box(Modifier.offset { IntOffset(offset.value.roundToInt(), 0) }) { content() }
+    }
+}
+
+@Composable
+private fun PearQueueRow(
+    track: Track,
+    isCurrent: Boolean,
+    isLocked: Boolean,
+    modifier: Modifier,
+    onClick: () -> Unit,
+    onToggleLock: () -> Unit,
+    handle: Modifier,
+) {
+    Row(
+        modifier.fillMaxWidth().height(PearQueueRowHeight),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            Modifier.weight(1f).fillMaxHeight().clickable(onClick = onClick),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            PearArtwork(track.coverUrl, Modifier.size(46.dp), corner = 7.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    track.title,
+                    style = AppTheme.type.subhead.copy(fontWeight = FontWeight.Medium),
+                    color = if (isCurrent) LocalPearTint.current else Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(track.artist, style = AppTheme.type.footnote, color = PearDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        Box(
+            Modifier.size(34.dp).clip(CircleShape).clickable(onClick = onToggleLock),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                if (isLocked) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
+                contentDescription = if (isLocked) "Unlock" else "Lock",
+                tint = if (isLocked) LocalPearTint.current else PearDim.copy(alpha = 0.45f),
+                modifier = Modifier.size(16.dp),
+            )
+        }
+        Box(handle.size(width = 44.dp, height = PearQueueRowHeight), contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.DragHandle, contentDescription = "Reorder", tint = PearDim, modifier = Modifier.size(24.dp))
+        }
+    }
+}
+
+// ----------------------------------------------------------------- Helpers
+
+@Composable
+private fun rememberPearArtworkPalette(coverUrl: String?): PearArtworkPalette {
+    val context = LocalContext.current
+    var target by remember { mutableStateOf(DefaultPearPalette) }
+    val url = coverUrl?.takeIf { it.isNotBlank() }
+
+    LaunchedEffect(url) {
+        if (url == null) {
+            target = DefaultPearPalette
+            return@LaunchedEffect
+        }
+        val bitmap = withContext(Dispatchers.IO) {
+            runCatching {
+                val request = ImageRequest.Builder(context)
+                    .data(url)
+                    .size(96)
+                    .allowHardware(false)
+                    .build()
+                ((Coil.imageLoader(context).execute(request) as? SuccessResult)?.drawable as? BitmapDrawable)?.bitmap
+            }.getOrNull()
+        } ?: return@LaunchedEffect
+        val p = withContext(Dispatchers.Default) { Palette.from(bitmap).maximumColorCount(16).generate() }
+        val dominant = Color(p.getDominantColor(0xFF3A3A3C.toInt()))
+        val vibrant = Color(p.getVibrantColor(p.getLightVibrantColor(dominant.toArgb())))
+        val deep = Color(p.getDarkMutedColor(p.getDarkVibrantColor(0xFF111113.toInt())))
+        target = PearArtworkPalette(
+            top = dominant.darkenTo(0.36f),
+            bottom = deep.darkenTo(0.10f),
+            tint = lerp(vibrant, Color.White, 0.60f),
+        )
+    }
+
+    val spec = tween<Color>(900)
+    val top by animateColorAsState(target.top, spec, label = "pearTop")
+    val bottom by animateColorAsState(target.bottom, spec, label = "pearBottom")
+    val tint by animateColorAsState(target.tint, spec, label = "pearTint")
+    return PearArtworkPalette(top, bottom, tint)
+}
+
+private fun Color.darkenTo(maxLuminance: Float): Color {
+    var c = this
+    var i = 0
+    while (c.luminance() > maxLuminance && i < 16) {
+        c = lerp(c, Color.Black, 0.12f)
+        i++
+    }
+    return c
+}
+
+private fun openSystemOutputSwitcher(context: Context) {
+    if (Build.VERSION.SDK_INT >= 34) {
+        val shown = runCatching { MediaRouter2.getInstance(context).showSystemOutputSwitcher() }.getOrDefault(false)
+        if (shown) return
+    }
+    runCatching {
+        context.sendBroadcast(
+            Intent("com.android.systemui.action.LAUNCH_MEDIA_OUTPUT_DIALOG")
+                .setPackage("com.android.systemui")
+                .putExtra("package_name", context.packageName)
+        )
+    }.onFailure {
+        runCatching {
+            context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
     }
 }
