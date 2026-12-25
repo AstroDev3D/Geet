@@ -128,8 +128,8 @@ fun FloatingMiniPlayer(
 
     val geetSettings = LocalGeetSettings.current
     val compactMini = geetSettings.compactMiniPlayer
-    val pillHeight = if (compactMini) 56.dp else 64.dp
-    val artSize = if (compactMini) 40.dp else 46.dp
+    val pillHeight = if (compactMini) 56.dp else 60.dp
+    val artSize = if (compactMini) 40.dp else 44.dp
 
     val surfaceTint = remember(animatedTint, isDark, useDynamicColors) {
         normalizeGlassAccentTint(if (useDynamicColors) animatedTint else null, isDark)
@@ -179,12 +179,16 @@ fun FloatingMiniPlayer(
         modifier = modifier
             .fillMaxWidth()
             .height(pillHeight)
-            .registerMiniPillBounds(cornerRadius = 26.dp)
+            .registerMiniPillBounds(cornerRadius = 30.dp)
             .graphicsLayer {
                 translationX = swipeSettle.value
                 alpha = if (morphProgress > 0.04f) (1f - (morphProgress / 0.14f)).coerceIn(0f, 1f) else 1f
+                shadowElevation = 24.dp.toPx()
+                shape = CircleShape
+                ambientShadowColor = Color.Black.copy(alpha = 0.30f)
+                spotShadowColor = Color.Black.copy(alpha = 0.35f)
             }
-            .pressScale(interactionSource = pillInteraction, pressedScale = 0.985f)
+            .pressScale(interactionSource = pillInteraction, pressedScale = 0.97f)
             .pointerInput(track.id) {
                 var offsetX = 0f
                 detectHorizontalDragGestures(

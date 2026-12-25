@@ -117,18 +117,18 @@ fun GeetBottomPlayerLayout(
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val geetSettings = LocalGeetSettings.current
-    val playerNavigationGap = 8.dp
-    val navbarHeight = 60.dp
-    val miniPlayerHeight = if (geetSettings.compactMiniPlayer) 56.dp else 64.dp
-    val bottomMargin = 8.dp
+    val playerNavigationGap = 10.dp
+    val navbarHeight = 66.dp
+    val miniPlayerHeight = if (geetSettings.compactMiniPlayer) 56.dp else 60.dp
+    val bottomMargin = 6.dp
 
     val bottomInsetHeight = when {
         bottomNavVisible && miniPlayerVisible ->
-            systemBottomInset + bottomMargin + navbarHeight + playerNavigationGap + miniPlayerHeight + 14.dp
+            systemBottomInset + bottomMargin + navbarHeight + playerNavigationGap + miniPlayerHeight + 20.dp
         bottomNavVisible ->
-            systemBottomInset + bottomMargin + navbarHeight + 14.dp
+            systemBottomInset + bottomMargin + navbarHeight + 20.dp
         miniPlayerVisible ->
-            systemBottomInset + bottomMargin + miniPlayerHeight + 14.dp
+            systemBottomInset + bottomMargin + miniPlayerHeight + 20.dp
         else ->
             systemBottomInset
     }
@@ -154,18 +154,27 @@ fun GeetBottomPlayerLayout(
             content(bottomInset)
         }
 
-        // 2. Soft progressive edge fade (never suffocates Liquid Glass refraction)
+        // 2. Pear Music scroll-edge effects: content dissolves cleanly under status bar and floating chrome
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .height(34.dp)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(baseBg, baseBg.copy(alpha = 0.85f), Color.Transparent)
+                    )
+                )
+        )
         if (miniPlayerVisible || bottomNavVisible) {
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .height((bottomInsetHeight * 0.72f).coerceIn(72.dp, 124.dp))
+                    .height(systemBottomInset + 110.dp)
                     .background(
                         Brush.verticalGradient(
-                            0.00f to Color.Transparent,
-                            0.55f to baseBg.copy(alpha = 0.14f),
-                            1.00f to baseBg.copy(alpha = 0.44f),
+                            listOf(Color.Transparent, baseBg.copy(alpha = 0.35f), baseBg.copy(alpha = 0.60f))
                         )
                     )
             )
@@ -201,7 +210,7 @@ fun GeetBottomPlayerLayout(
             },
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(horizontal = 20.dp)
+                .padding(horizontal = 18.dp)
                 .padding(bottom = systemBottomInset + bottomMargin),
         )
 
@@ -304,6 +313,7 @@ class MainActivity : ComponentActivity() {
                     LocalAppBackdrop provides if (captureBackdropEnabled) appBackdrop else null,
                     LocalReduceMotion provides reduceMotion,
                 ) {
+                    Box(modifier = Modifier.fillMaxSize()) {
                     Surface(
                         modifier = Modifier.fillMaxSize(),
                         color = MaterialTheme.colorScheme.background,
@@ -559,6 +569,14 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
+                    }
+                    var launchFinished by remember { mutableStateOf(false) }
+                    if (!launchFinished) {
+                        com.example.ui.launch.GeetLaunchOverlay(
+                            ready = settingsLoaded,
+                            onFinished = { launchFinished = true },
+                        )
+                    }
                     }
                 }
             }

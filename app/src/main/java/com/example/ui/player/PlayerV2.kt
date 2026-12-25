@@ -363,7 +363,7 @@ fun PlayerV2(
                 }
             },
     ) {
-        // 1. BeatWave deep-blurred artwork backdrop + animated HSL mesh wash
+        // 1. Pear Music progressive-blur artwork backdrop (single cached bitmap — zero frame cost)
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -374,58 +374,41 @@ fun PlayerV2(
                             colors = listOf(topBgColor, midBgColor, bottomBgColor),
                         )
                     )
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                accentColor.copy(alpha = 0.28f),
-                                Color.Transparent,
-                            ),
-                            center = Offset(size.width * 0.18f, size.height * 0.20f),
-                            radius = size.width * 0.92f,
-                        ),
-                        center = Offset(size.width * 0.18f, size.height * 0.20f),
-                        radius = size.width * 0.92f,
-                    )
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                topBgColor.copy(alpha = 0.42f),
-                                Color.Transparent,
-                            ),
-                            center = Offset(size.width * 0.85f, size.height * 0.70f),
-                            radius = size.width * 0.82f,
-                        ),
-                        center = Offset(size.width * 0.85f, size.height * 0.70f),
-                        radius = size.width * 0.82f,
-                    )
                 },
         ) {
-            // Deep-blurred hardware artwork wash (Android 12+ RenderEffect blur) matching BeatWave's 4x player blur
-            if (!reduceBlur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !currentTrack?.coverUrl.isNullOrBlank()) {
+            val coverUrl = currentTrack?.coverUrl?.takeIf { it.isNotBlank() }
+            if (coverUrl != null && !reduceBlur) {
+                val progressiveRequest = remember(coverUrl, context) {
+                    coil.request.ImageRequest.Builder(context)
+                        .data(coverUrl)
+                        .size(544)
+                        .allowHardware(false)
+                        .transformations(ProgressiveArtTransformation(coverAspect = 0.76f))
+                        .build()
+                }
                 AsyncImage(
-                    model = currentTrack?.coverUrl,
+                    model = progressiveRequest,
                     contentDescription = null,
-                    contentScale = ContentScale.Crop,
+                    contentScale = ContentScale.FillWidth,
+                    alignment = Alignment.TopCenter,
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
-                            scaleX = 1.24f
-                            scaleY = 1.24f
-                            alpha = 0.34f
-                        }
-                        .blur(deepBlurDp),
+                            alpha = if (currentTab == PlayerTab.NOW_PLAYING) 0.56f else 0.34f
+                        },
                 )
             }
 
-            // Protective legibility scrim over deep-blurred artwork
+            // Brightness-adaptive legibility scrim matching Pear Music NowPlayingScreen
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
-                            0.0f to Color.Black.copy(alpha = 0.24f),
-                            0.45f to Color.Black.copy(alpha = 0.34f),
-                            1.0f to Color.Black.copy(alpha = 0.64f),
+                            0.00f to Color.Black.copy(alpha = 0.14f),
+                            0.42f to Color.Black.copy(alpha = 0.24f),
+                            0.62f to Color.Black.copy(alpha = 0.52f),
+                            1.00f to bottomBgColor.copy(alpha = 0.84f),
                         )
                     )
             )

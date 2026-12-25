@@ -198,7 +198,7 @@ fun AppFloatingNavBar(
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             playerAccessory()
                             if (showNavigationBar) {
-                                Spacer(modifier = Modifier.height(8.dp))
+                                Spacer(modifier = Modifier.height(10.dp))
                             }
                         }
                     }
@@ -240,7 +240,7 @@ fun AppFloatingNavBar(
                                     onClick = onSearchClick,
                                     isReducedTransparency = isReducedTransparency,
                                     backdropFrozen = backdropFrozen,
-                                    sizeDp = 60,
+                                    sizeDp = 66,
                                 )
                             }
                         }
@@ -458,9 +458,24 @@ fun FloatingTabBar(
         selectedIndex
     }
 
+    val barLift by animateFloatAsState(
+        targetValue = if (isDraggingPuck && !reduceMotion) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.55f, stiffness = 520f),
+        label = "floatingTabBarLift",
+    )
+
     Box(
         modifier = modifier
-            .height(60.dp)
+            .height(66.dp)
+            .graphicsLayer {
+                val s = 1f + 0.035f * barLift
+                scaleX = s
+                scaleY = s
+                shadowElevation = 24.dp.toPx()
+                shape = capsuleShape
+                ambientShadowColor = Color.Black.copy(alpha = 0.30f)
+                spotShadowColor = Color.Black.copy(alpha = 0.35f)
+            }
             .testTag("bottom_navigation_bar")
             .onSizeChanged {
                 totalWidthPx = it.width.toFloat()
@@ -535,9 +550,9 @@ fun FloatingTabBar(
             } else {
                 Color(0xFFF2F2F7).copy(alpha = 0.86f * puckAlpha)
             }
-            val puckRimTop = Color.White.copy(alpha = (if (isDraggingPuck) 0.48f else 0.30f) * puckAlpha)
+            val puckRimTop = Color.White.copy(alpha = (if (isDraggingPuck) 0.62f else 0.30f) * puckAlpha)
             val puckRimBottom = if (isDark) {
-                Color.White.copy(alpha = 0.08f * puckAlpha)
+                Color.White.copy(alpha = (if (isDraggingPuck) 0.28f else 0.08f) * puckAlpha)
             } else {
                 Color.Black.copy(alpha = 0.07f * puckAlpha)
             }
@@ -557,14 +572,14 @@ fun FloatingTabBar(
                         capsuleShape,
                     )
                     .border(
-                        width = 0.75.dp,
+                        width = if (isDraggingPuck) 0.9.dp else 0.75.dp,
                         brush = Brush.verticalGradient(colors = listOf(puckRimTop, puckRimBottom)),
                         shape = capsuleShape,
                     )
             )
         }
 
-        // 3. Tab items row — single crisp spring bounce, filled silhouettes (iOS 26 HIG)
+        // 3. Tab items row — single crisp spring bounce + Pear Music lens closeness magnification
         Row(
             modifier = Modifier
                 .fillMaxSize()
@@ -575,11 +590,18 @@ fun FloatingTabBar(
                 val isSelected = item.route == currentRoute
                 val isVisuallyHighlighted = index == activeVisualIndex
                 val interactionSource = remember { MutableInteractionSource() }
+                val itemCenterX = horizontalInsetPx + (index + 0.5f) * slotWidthPx
+                val closeness = if (isDraggingPuck && slotWidthPx > 0f) {
+                    (1f - kotlin.math.abs(dragPuckCenterX - itemCenterX) / slotWidthPx).coerceIn(0f, 1f)
+                } else {
+                    0f
+                }
+                val lensMagnify = 1f + 0.16f * barLift * closeness
 
                 val targetColor = if (isVisuallyHighlighted) {
                     primaryColor
                 } else {
-                    onBase.copy(alpha = if (isDark) 0.70f else 0.62f)
+                    onBase.copy(alpha = if (isDark) 0.72f else 0.62f)
                 }
                 val itemColor by animateColorAsState(
                     targetValue = targetColor,
@@ -591,6 +613,10 @@ fun FloatingTabBar(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
+                        .graphicsLayer {
+                            scaleX = lensMagnify
+                            scaleY = lensMagnify
+                        }
                         .pressScale(interactionSource = interactionSource, pressedScale = 0.94f)
                         .clip(capsuleShape)
                         .semantics { selected = isSelected }
@@ -609,10 +635,9 @@ fun FloatingTabBar(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    // Prefer filled Bold silhouettes for all tabs per iOS 26 HIG
                     val iconRes = item.selectedIconRes ?: item.unselectedIconRes
                     val iconModifier = Modifier
-                        .size(21.dp)
+                        .size(23.dp)
                         .springPop(active = isSelected && !isDraggingPuck, peakScale = 1.12f)
 
                     if (iconRes != null) {

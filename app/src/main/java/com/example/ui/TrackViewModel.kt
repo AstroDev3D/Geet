@@ -415,6 +415,13 @@ fun updateSearchQuery(query: String) {
         }
     }
 
+    fun playQueue(tracksList: List<Track>, startIndex: Int = 0) {
+        if (tracksList.isEmpty()) return
+        val safeIndex = startIndex.coerceIn(0, tracksList.lastIndex)
+        setQueue(tracksList)
+        playTrack(tracksList[safeIndex])
+    }
+
     fun syncPlayerState() {
         val controller = mediaController ?: return
         controller.currentMediaItem?.mediaId?.toIntOrNull()?.let { id ->

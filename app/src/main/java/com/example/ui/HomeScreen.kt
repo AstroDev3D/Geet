@@ -4,41 +4,48 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.snapping.SnapPosition
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -49,20 +56,38 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.Track
-import com.example.ui.components.IosCircularIconButton
-import com.example.ui.components.SolarIcons
-import com.example.ui.components.SoundWaveEqualizer
+import com.example.ui.components.PearEmptyState
+import com.example.ui.components.PearFilterChips
+import com.example.ui.components.PearGutter
+import com.example.ui.components.PearHeroTrackCard
+import com.example.ui.components.PearQuickPicksShelf
+import com.example.ui.components.PearScreenScaffold
+import com.example.ui.components.PearSectionHeader
+import com.example.ui.components.PearTopPickCard
+import com.example.ui.components.PearTrackShelf
+import com.example.ui.components.SongActionMenu
+import com.example.ui.components.TrackDetailsDialog
+import com.example.ui.components.bounceClick
+import com.example.ui.components.pearAppear
+import com.example.ui.components.pearPhoneWidth
+import com.example.ui.theme.AppTheme
 import com.example.ui.theme.ThemeViewModel
-import com.example.ui.utils.pressScale
-import com.example.ui.utils.staggeredAppear
 import java.io.File
 
-private val PLAYLIST_GRADIENTS = listOf(
-    listOf(Color(0xFFFA2D48), Color(0xFFFF6482)),
-    listOf(Color(0xFF5E5CE6), Color(0xFFBF5AF2)),
-    listOf(Color(0xFF0A84FF), Color(0xFF64D2FF)),
-    listOf(Color(0xFFFF9F0A), Color(0xFFFF375F)),
-    listOf(Color(0xFF30D158), Color(0xFF0A84FF)),
+private enum class HomeFilter(val label: String) {
+    ALL("All"),
+    PINNED("Pinned"),
+    RECENT("Recent"),
+    PLAYLISTS("Playlists"),
+}
+
+private val PEAR_PLAYLIST_GRADIENTS = listOf(
+    listOf(Color(0xFFFF5E62), Color(0xFFD7263D)),
+    listOf(Color(0xFF4FACFE), Color(0xFF2B5BD7)),
+    listOf(Color(0xFFFF6CAB), Color(0xFFB33AA8)),
+    listOf(Color(0xFF43E97B), Color(0xFF1E9E63)),
+    listOf(Color(0xFFB27CFF), Color(0xFF5B3CC4)),
+    listOf(Color(0xFFFFB347), Color(0xFFE5532D)),
 )
 
 @Composable
@@ -74,114 +99,105 @@ fun HomeScreen(
     onNavigateToRecent: () -> Unit,
     trackViewModel: TrackViewModel,
     themeViewModel: ThemeViewModel? = null,
-    bottomInset: PaddingValues = PaddingValues(0.dp)
+    bottomInset: PaddingValues = PaddingValues(0.dp),
 ) {
+    val c = AppTheme.colors
+    val tracks by trackViewModel.tracks.collectAsStateWithLifecycle(initialValue = emptyList())
     val playlists by trackViewModel.playlists.collectAsStateWithLifecycle(initialValue = emptyList())
-    val queue by trackViewModel.queue.collectAsStateWithLifecycle(initialValue = emptyList())
+    val recentTracks by trackViewModel.recentTracks.collectAsStateWithLifecycle()
+    val favoriteTracks by trackViewModel.favoriteTracks.collectAsStateWithLifecycle()
     val pinnedTracks by trackViewModel.pinnedTracks.collectAsStateWithLifecycle(initialValue = emptyList())
     val currentTrack by trackViewModel.currentTrack.collectAsStateWithLifecycle()
     val isPlaying by trackViewModel.isPlaying.collectAsStateWithLifecycle()
+    val coverPhotoPath by (themeViewModel?.coverPhotoPath?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(null) })
+
+    var filter by rememberSaveable { mutableStateOf(HomeFilter.ALL) }
+    var menuTrack by remember { mutableStateOf<Track?>(null) }
+    var detailsTrack by remember { mutableStateOf<Track?>(null) }
+    var addPlaylistTrack by remember { mutableStateOf<Track?>(null) }
+
+    menuTrack?.let { t ->
+        SongActionMenu(
+            track = t,
+            trackViewModel = trackViewModel,
+            onDismiss = { menuTrack = null },
+            onDetails = { detailsTrack = it },
+            onAddToPlaylist = { addPlaylistTrack = it },
+        )
+    }
+    detailsTrack?.let { t ->
+        TrackDetailsDialog(track = t, onDismiss = { detailsTrack = null })
+    }
+    addPlaylistTrack?.let { t ->
+        AddToPlaylistDialog(track = t, trackViewModel = trackViewModel, onDismissRequest = { addPlaylistTrack = null })
+    }
+
+    val playFromList: (List<Track>, Int) -> Unit = { list, idx ->
+        if (list.isNotEmpty() && idx in list.indices) {
+            trackViewModel.playQueue(list, idx)
+        }
+    }
+
+    val hasCoverPhoto = !coverPhotoPath.isNullOrEmpty() &&
+        runCatching { File(coverPhotoPath!!).exists() }.getOrDefault(false)
+    val backdropCover = currentTrack?.coverUrl?.takeIf { it.isNotBlank() }
+        ?: tracks.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl
 
     val greeting = rememberCurrentGreeting()
-    val coverPhotoPath by (themeViewModel?.coverPhotoPath?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(null) })
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
 
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
-        contentPadding = bottomInset,
-    ) {
-        item {
-            // iOS Large-Title Header with official Geet branding & circular Solar Settings button
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .windowInsetsPadding(WindowInsets.statusBars)
-                    .padding(start = 18.dp, end = 12.dp, top = 16.dp, bottom = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Image(
-                        painter = painterResource(R.drawable.ic_app_logo),
-                        contentDescription = "Geet App Icon",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .border(
-                                width = 0.75.dp,
-                                color = Color.White.copy(alpha = if (isDark) 0.20f else 0.70f),
-                                shape = RoundedCornerShape(12.dp),
-                            ),
-                    )
-                    Column {
-                        Text(
-                            text = greeting.uppercase(),
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                letterSpacing = 0.8.sp,
-                            ),
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                        Text(
-                            text = "Geet",
-                            style = MaterialTheme.typography.headlineLarge.copy(
-                                fontSize = 31.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                letterSpacing = (-0.8).sp,
-                            ),
-                            color = MaterialTheme.colorScheme.onBackground,
-                        )
-                    }
-                }
-
-                IosCircularIconButton(
-                    iconRes = SolarIcons.SettingsLinear,
-                    contentDescription = "Settings",
-                    onClick = onNavigateToSettings,
-                )
-            }
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            // iOS Editorial Hero Card (preserves custom 16:9 Cover Photo when configured)
-            val hasCoverPhoto = !coverPhotoPath.isNullOrEmpty() &&
-                runCatching { File(coverPhotoPath!!).exists() }.getOrDefault(false)
-
+    PearScreenScaffold(
+        title = "Home",
+        bottomPadding = bottomInset.calculateBottomPadding(),
+        backdropUrl = backdropCover,
+        backdropGlow = true,
+        trailing = {
             Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .staggeredAppear(index = 0, offsetYDp = 16f)
-                    .clip(RoundedCornerShape(26.dp))
-                    .aspectRatio(16f / 9.2f)
-                    .background(
-                        Brush.linearGradient(
-                            colors = if (isDark) {
-                                listOf(Color(0xFF1F1D2C), Color(0xFF2D1724), Color(0xFF12121A))
-                            } else {
-                                listOf(Color(0xFF261C2C), Color(0xFF561D35), Color(0xFF1D1D26))
-                            }
-                        )
-                    )
-                    .border(
-                        width = 0.75.dp,
-                        brush = Brush.verticalGradient(
-                            listOf(
-                                Color.White.copy(alpha = 0.28f),
-                                Color.White.copy(alpha = 0.06f),
-                            )
-                        ),
-                        shape = RoundedCornerShape(26.dp),
-                    ),
+                Modifier
+                    .size(36.dp)
+                    .bounceClick(pressedScale = 0.88f, onClick = onNavigateToSettings)
+                    .clip(CircleShape)
+                    .background(if (c.isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f))
+                    .border(0.6.dp, Color.White.copy(alpha = if (c.isDark) 0.20f else 0.55f), CircleShape),
+                contentAlignment = Alignment.Center,
             ) {
-                if (hasCoverPhoto) {
+                Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = c.label, modifier = Modifier.size(20.dp))
+            }
+        },
+    ) {
+        item(key = "greeting") {
+            Text(
+                text = greeting,
+                style = AppTheme.type.subhead.copy(fontWeight = FontWeight.Medium),
+                color = c.secondaryLabel,
+                modifier = Modifier.padding(horizontal = PearGutter).padding(bottom = 10.dp),
+            )
+        }
+
+        item(key = "filters") {
+            PearFilterChips(
+                options = HomeFilter.entries,
+                selected = filter,
+                label = { it.label },
+                onSelect = { filter = it },
+                modifier = Modifier.padding(bottom = 8.dp),
+            )
+        }
+
+        if (hasCoverPhoto && filter == HomeFilter.ALL) {
+            item(key = "custom-hero") {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = PearGutter, vertical = 8.dp)
+                        .pearAppear(0)
+                        .shadow(20.dp, RoundedCornerShape(18.dp), ambientColor = Color.Black.copy(alpha = 0.30f))
+                        .clip(RoundedCornerShape(18.dp))
+                        .aspectRatio(16f / 9f)
+                        .bounceClick(pressedScale = 0.98f) {
+                            val target = currentTrack ?: tracks.firstOrNull()
+                            if (target != null) trackViewModel.playQueue(tracks.ifEmpty { listOf(target) }, tracks.indexOf(target).coerceAtLeast(0))
+                        },
+                ) {
                     AsyncImage(
                         model = File(coverPhotoPath!!),
                         contentDescription = "Home Cover Photo",
@@ -189,409 +205,201 @@ fun HomeScreen(
                         modifier = Modifier.fillMaxSize(),
                     )
                     Box(
-                        modifier = Modifier
+                        Modifier
                             .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(
-                                        Color.Black.copy(alpha = 0.16f),
-                                        Color.Black.copy(alpha = 0.68f),
-                                    )
-                                )
-                            )
-                    )
-                } else {
-                    // Subtle atmospheric corner glow
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.radialGradient(
-                                    colors = listOf(
-                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.34f),
-                                        Color.Transparent,
-                                    )
-                                )
-                            )
+                            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f)))),
                     )
                     Row(
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(20.dp),
+                        Modifier.align(Alignment.BottomStart).padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Image(
                             painter = painterResource(R.drawable.ic_app_logo),
-                            contentDescription = "Geet Logo",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(50.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .border(0.75.dp, Color.White.copy(alpha = 0.30f), RoundedCornerShape(14.dp)),
+                            contentDescription = "Geet",
+                            modifier = Modifier.size(38.dp).clip(RoundedCornerShape(10.dp)),
                         )
-                        Column(modifier = Modifier.weight(1f, fill = false)) {
+                        Column(Modifier.weight(1f)) {
                             Text(
-                                text = currentTrack?.title ?: "Geet Studio Audio",
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = (-0.3).sp,
+                                currentTrack?.title ?: "Geet",
+                                style = AppTheme.type.headline,
                                 color = Color.White,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                if (currentTrack != null) {
-                                    SoundWaveEqualizer(
-                                        isPlaying = isPlaying,
-                                        color = Color(0xFFFF6482),
-                                        height = 11.dp,
-                                        barWidth = 2.5.dp,
-                                    )
-                                }
-                                Text(
-                                    text = currentTrack?.artist ?: "Offline Lossless & Synced Lyrics",
-                                    fontSize = 13.sp,
-                                    color = Color.White.copy(alpha = 0.78f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
+                            Text(
+                                currentTrack?.artist ?: "Tap to start listening",
+                                style = AppTheme.type.footnote,
+                                color = Color.White.copy(alpha = 0.78f),
+                                maxLines = 1,
+                            )
                         }
-                    }
-                }
-
-                // Bottom frosted action pills inside the Hero card
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    HeroActionPill(
-                        label = "Playlists",
-                        iconRes = SolarIcons.PlaylistBold,
-                        containerColor = Color.White,
-                        contentColor = Color(0xFF111113),
-                        onClick = onNavigateToPlaylists,
-                        modifier = Modifier.weight(1f),
-                    )
-                    HeroActionPill(
-                        label = "Offline",
-                        iconRes = SolarIcons.DownloadBold,
-                        containerColor = Color.White.copy(alpha = 0.22f),
-                        contentColor = Color.White,
-                        borderColor = Color.White.copy(alpha = 0.30f),
-                        onClick = onNavigateToDownloaded,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(22.dp))
-        }
-
-        if (pinnedTracks.isNotEmpty()) {
-            item {
-                IosSectionTitle(title = "Speed Dial")
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    itemsIndexed(pinnedTracks) { idx, track ->
-                        TrackCard(
-                            track = track,
-                            isCurrent = currentTrack?.id == track.id,
-                            isPlaying = isPlaying && currentTrack?.id == track.id,
-                            index = idx,
-                            onClick = { trackViewModel.playTrack(track) },
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.height(24.dp))
-            }
-        }
-
-        if (queue.isNotEmpty()) {
-            item {
-                IosSectionTitle(title = "Jump Back In")
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    itemsIndexed(queue.take(10)) { idx, track ->
-                        TrackCard(
-                            track = track,
-                            isCurrent = currentTrack?.id == track.id,
-                            isPlaying = isPlaying && currentTrack?.id == track.id,
-                            index = idx,
-                            onClick = { trackViewModel.playTrack(track) },
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.height(24.dp))
-            }
-        }
-
-        item {
-            IosSectionTitle(title = "Quick Access")
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                LibraryActionItem(SolarIcons.HeartBold, "Liked", Color(0xFFFF375F), onClick = onNavigateToLiked)
-                LibraryActionItem(SolarIcons.HistoryBold, "Recent", Color(0xFF0A84FF), onClick = onNavigateToRecent)
-                LibraryActionItem(SolarIcons.DownloadBold, "Offline", Color(0xFF30D158), onClick = onNavigateToDownloaded)
-                LibraryActionItem(SolarIcons.PlaylistBold, "Lists", Color(0xFF5E5CE6), onClick = onNavigateToPlaylists)
-            }
-            Spacer(modifier = Modifier.height(26.dp))
-        }
-
-        if (playlists.isNotEmpty()) {
-            item {
-                IosSectionTitle(title = "Your Playlists")
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    itemsIndexed(playlists) { idx, playlist ->
-                        val gradient = PLAYLIST_GRADIENTS[idx % PLAYLIST_GRADIENTS.size]
-                        val interactionSource = remember { MutableInteractionSource() }
-                        Column(
-                            modifier = Modifier
-                                .width(142.dp)
-                                .staggeredAppear(index = idx, offsetYDp = 14f)
-                                .pressScale(interactionSource = interactionSource, pressedScale = 0.96f)
-                                .clickable(
-                                    interactionSource = interactionSource,
-                                    indication = null,
-                                    onClick = { trackViewModel.playPlaylist(playlist.id.toLong()) },
-                                ),
+                        Box(
+                            Modifier.size(38.dp).clip(CircleShape).background(c.accent),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(142.dp)
-                                    .clip(RoundedCornerShape(20.dp))
-                                    .background(Brush.linearGradient(gradient))
-                                    .border(
-                                        width = 0.75.dp,
-                                        color = Color.White.copy(alpha = 0.25f),
-                                        shape = RoundedCornerShape(20.dp),
-                                    )
-                                    .padding(14.dp),
-                            ) {
-                                Icon(
-                                    painter = painterResource(SolarIcons.PlaylistBold),
-                                    contentDescription = null,
-                                    tint = Color.White.copy(alpha = 0.90f),
-                                    modifier = Modifier
-                                        .size(28.dp)
-                                        .align(Alignment.TopStart),
+                            Icon(Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(22.dp))
+                        }
+                    }
+                }
+            }
+        }
+
+        // Top Picks / Made For You tall frosted cards (Pear Music TopPicksShelf)
+        if (filter == HomeFilter.ALL || filter == HomeFilter.PLAYLISTS) {
+            item(key = "top-picks") {
+                Column(Modifier.pearAppear(1)) {
+                    PearSectionHeader("Top Picks for You", onClick = onNavigateToPlaylists)
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        val cardWidth = (pearPhoneWidth(maxWidth) - PearGutter * 2 - 12.dp) / 1.45f
+                        val state = rememberLazyListState()
+                        val picks = buildList {
+                            add(
+                                Triple("COLLECTION", "Liked Songs", favoriteTracks.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl)
+                                    to (PEAR_PLAYLIST_GRADIENTS[0] to onNavigateToLiked)
+                            )
+                            add(
+                                Triple("HISTORY", "Recently Played", recentTracks.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl)
+                                    to (PEAR_PLAYLIST_GRADIENTS[1] to onNavigateToRecent)
+                            )
+                            playlists.forEachIndexed { idx, pl ->
+                                val art = pl.customArtworkUri?.takeIf { it.isNotBlank() }
+                                    ?: tracks.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl
+                                add(
+                                    Triple("PLAYLIST", pl.name, art)
+                                        to (PEAR_PLAYLIST_GRADIENTS[(idx + 2) % PEAR_PLAYLIST_GRADIENTS.size] to onNavigateToPlaylists)
                                 )
-                                Text(
-                                    text = playlist.name,
-                                    color = Color.White,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = (-0.2).sp,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.align(Alignment.BottomStart),
+                            }
+                        }
+                        LazyRow(
+                            state = state,
+                            contentPadding = PaddingValues(horizontal = PearGutter),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            flingBehavior = rememberSnapFlingBehavior(state, SnapPosition.Start),
+                        ) {
+                            items(picks.size) { i ->
+                                val (meta, style) = picks[i]
+                                PearTopPickCard(
+                                    label = meta.first,
+                                    title = meta.second,
+                                    coverUrl = meta.third,
+                                    fallbackGradient = style.first,
+                                    modifier = Modifier.width(cardWidth),
+                                    onClick = style.second,
                                 )
                             }
                         }
                     }
                 }
-                Spacer(modifier = Modifier.height(24.dp))
             }
         }
-    }
-}
 
-@Composable
-private fun IosSectionTitle(title: String) {
-    Text(
-        text = title,
-        style = MaterialTheme.typography.titleLarge.copy(
-            fontSize = 21.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = (-0.4).sp,
-        ),
-        color = MaterialTheme.colorScheme.onBackground,
-        modifier = Modifier.padding(start = 18.dp, end = 18.dp, bottom = 10.dp),
-    )
-}
-
-@Composable
-private fun HeroActionPill(
-    label: String,
-    iconRes: Int,
-    containerColor: Color,
-    contentColor: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    borderColor: Color? = null,
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    Row(
-        modifier = modifier
-            .height(44.dp)
-            .pressScale(interactionSource = interactionSource, pressedScale = 0.95f)
-            .clip(CircleShape)
-            .background(containerColor, CircleShape)
-            .let { base ->
-                if (borderColor != null) base.border(0.75.dp, borderColor, CircleShape) else base
+        // Featured Hero Tracks shelf
+        val heroSource = when (filter) {
+            HomeFilter.PINNED -> pinnedTracks
+            HomeFilter.RECENT -> recentTracks
+            else -> favoriteTracks.ifEmpty { tracks }
+        }
+        if (heroSource.isNotEmpty() && filter != HomeFilter.PLAYLISTS) {
+            item(key = "hero-shelf") {
+                Column(Modifier.pearAppear(2)) {
+                    PearSectionHeader(
+                        when (filter) {
+                            HomeFilter.PINNED -> "Pinned Tracks"
+                            HomeFilter.RECENT -> "Jump Back In"
+                            else -> "Listen Now"
+                        }
+                    )
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        val cardWidth = pearPhoneWidth(maxWidth) - PearGutter * 2 - 44.dp
+                        val state = rememberLazyListState()
+                        LazyRow(
+                            state = state,
+                            contentPadding = PaddingValues(horizontal = PearGutter),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            flingBehavior = rememberSnapFlingBehavior(state, SnapPosition.Start),
+                        ) {
+                            val list = heroSource.take(8)
+                            items(list.size, key = { "hero-${list[it].id}" }) { i ->
+                                val track = list[i]
+                                PearHeroTrackCard(
+                                    track = track,
+                                    isCurrent = track.id == currentTrack?.id,
+                                    isPlaying = isPlaying,
+                                    modifier = Modifier.width(cardWidth),
+                                    onClick = { playFromList(list, i) },
+                                )
+                            }
+                        }
+                    }
+                }
             }
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick,
-            ),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            painter = painterResource(iconRes),
-            contentDescription = null,
-            tint = contentColor,
-            modifier = Modifier.size(17.dp),
-        )
-        Spacer(modifier = Modifier.width(7.dp))
-        Text(
-            text = label,
-            color = contentColor,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
-            letterSpacing = (-0.15).sp,
-        )
-    }
-}
+        }
 
-@Composable
-fun TrackCard(
-    track: Track,
-    onClick: () -> Unit,
-    isCurrent: Boolean = false,
-    isPlaying: Boolean = false,
-    index: Int = 0,
-) {
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val interactionSource = remember { MutableInteractionSource() }
+        // Quick Picks 4-row horizontal grid
+        if (tracks.isNotEmpty() && (filter == HomeFilter.ALL || filter == HomeFilter.PINNED)) {
+            val quickList = if (filter == HomeFilter.PINNED) pinnedTracks else tracks.take(16)
+            if (quickList.isNotEmpty()) {
+                item(key = "quick-picks") {
+                    Box(Modifier.pearAppear(3)) {
+                        PearQuickPicksShelf(
+                            title = if (filter == HomeFilter.PINNED) "Pinned Quick Picks" else "Quick Picks",
+                            tracks = quickList,
+                            currentTrackId = currentTrack?.id,
+                            onHeaderClick = onNavigateToDownloaded,
+                            onPlay = playFromList,
+                            onMore = { menuTrack = it },
+                        )
+                    }
+                }
+            }
+        }
 
-    Column(
-        modifier = Modifier
-            .width(142.dp)
-            .staggeredAppear(index = index, offsetYDp = 14f)
-            .pressScale(interactionSource = interactionSource, pressedScale = 0.96f)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick,
-            ),
-    ) {
-        Box {
-            TrackCover(
-                coverUrl = track.coverUrl,
-                contentDescription = track.title,
-                modifier = Modifier
-                    .size(142.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .border(
-                        width = 0.6.dp,
-                        color = Color.White.copy(alpha = if (isDark) 0.16f else 0.65f),
-                        shape = RoundedCornerShape(18.dp),
-                    ),
-            )
-            if (isCurrent) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(8.dp)
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.62f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    SoundWaveEqualizer(
+        // Recently Played shelf
+        if (recentTracks.isNotEmpty() && (filter == HomeFilter.ALL || filter == HomeFilter.RECENT)) {
+            item(key = "recent-shelf") {
+                Box(Modifier.pearAppear(4)) {
+                    PearTrackShelf(
+                        title = "Recently Played",
+                        tracks = recentTracks.take(15),
+                        currentTrackId = currentTrack?.id,
                         isPlaying = isPlaying,
-                        color = Color.White,
-                        height = 12.dp,
-                        barWidth = 2.5.dp,
+                        onHeaderClick = onNavigateToRecent,
+                        onPlay = playFromList,
+                        onLongClick = { menuTrack = it },
                     )
                 }
             }
         }
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = track.title,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
-            letterSpacing = (-0.15).sp,
-            color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-            text = track.artist,
-            fontSize = 12.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
 
-@Composable
-fun LibraryActionItem(
-    iconRes: Int,
-    label: String,
-    tint: Color,
-    onClick: () -> Unit,
-) {
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val interactionSource = remember { MutableInteractionSource() }
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
-            .pressScale(interactionSource = interactionSource, pressedScale = 0.92f)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick,
-            ),
-    ) {
-        Box(
-            modifier = Modifier
-                .size(62.dp)
-                .clip(RoundedCornerShape(19.dp))
-                .background(if (isDark) Color(0xFF1C1C1E) else Color.White)
-                .border(
-                    width = 0.75.dp,
-                    color = if (isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.06f),
-                    shape = RoundedCornerShape(19.dp),
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                painter = painterResource(iconRes),
-                contentDescription = label,
-                tint = tint,
-                modifier = Modifier.size(25.dp),
-            )
+        // Favorites shelf
+        if (favoriteTracks.isNotEmpty() && filter == HomeFilter.ALL) {
+            item(key = "favorites-shelf") {
+                Box(Modifier.pearAppear(5)) {
+                    PearTrackShelf(
+                        title = "Your Favorites",
+                        tracks = favoriteTracks.take(15),
+                        currentTrackId = currentTrack?.id,
+                        isPlaying = isPlaying,
+                        onHeaderClick = onNavigateToLiked,
+                        onPlay = playFromList,
+                        onLongClick = { menuTrack = it },
+                    )
+                }
+            }
         }
-        Spacer(modifier = Modifier.height(7.dp))
-        Text(
-            text = label,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
+
+        if (tracks.isEmpty()) {
+            item(key = "empty") {
+                PearEmptyState(
+                    icon = Icons.Rounded.LibraryMusic,
+                    title = "Your library is empty",
+                    message = "Import local audio files from Library to start playing lossless music.",
+                    action = "Open Library" to onNavigateToDownloaded,
+                )
+            }
+        } else {
+            item(key = "spacer") { Spacer(Modifier.height(12.dp)) }
+        }
     }
 }

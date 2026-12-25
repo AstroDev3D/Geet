@@ -2,17 +2,18 @@
 
 **Geet** is an offline-first Android music player crafted with an **iOS 26 / Apple Music-inspired design language** on top of Jetpack Compose, Material 3, Media3 (ExoPlayer), and real-time Liquid Glass surfaces.
 
-> **Current Release:** `v1.6.0` (`versionCode = 15`)
+> **Current Release:** `v1.7.0` (`versionCode = 16`)
 
 ---
 
 ## Highlights
 
-- **iOS-Inspired Visual Design System**
-  - Clean grouped system surfaces (`#F2F2F7` light / `#0A0A0D` dark / true `#000000` AMOLED), elevated cards (`#FFFFFF` / `#1C1C1E`), crisp hairline dividers, and Apple Music-inspired coral-rose default accent (`#FA2D48` / `#FF375F`) alongside full Material You dynamic color palettes.
-  - SF Pro-inspired typographic hierarchy with tightened display tracking and tabular numerals (`tnum`) for track durations and progress.
-  - Floating **Liquid Glass** bottom navigation capsule with interactive horizontal finger-scrubbing selection puck, progressive contrast scrim, and seamless mini-to-full player container morphing.
-  - Spring-driven iOS **Segmented Control** (`Tracks | Albums | Artists | Genres`) inside the Library screen and circular translucent header action buttons across screens.
+- **Pear Music / iOS 26–27 Visual Design System**
+  - Exact Pear Music semantic palette (`#000000` pure black dark / `#FFFFFF` pure white light, `#1C1C1E` / `#F2F2F7` elevated, `AppleRed #FA2D48` accent, 7-color `PearAccentPalette`, and artwork-derived animated accent extractor `rememberArtworkAccent`).
+  - Bundled **Inter Variable** typeface (`app/src/main/res/font/inter.ttf`) with optical-size axes (`InterDisplay` / `InterText`) powering the complete iOS Dynamic Type scale (`AppType`).
+  - Pear Music AGSL **Liquid Glass** pipeline (`PearGlass.kt`) with SDF edge refraction, chromatic dispersion, `scrollEdge` vertical blur-fades (`BlendMode.DstIn`), `blurredBackdrop`, and `glassChip` — with safe API 24+ fallbacks.
+  - `PearScreenScaffold` collapsing large titles, `SoftBlurTransformation` cached `TintedBackdrop` glows, `ProgressiveArtTransformation` full-bleed Now Playing blur, `GeetLaunchOverlay` glowing traced-outline launch screen, 4-page interactive `OnboardingScreen` with gesture demos, and redesigned `HomeScreen`, `Library` (`DownloadedScreen`), `PlaylistsScreen`, `PlaylistDetailScreen`, `LikedScreen`, and `RecentScreen`.
+  - Floating **Liquid Glass** bottom navigation capsule (`66dp`) with magnifying scrub lens pill, detached circular Search island (`66dp`), scroll-minimizing inline dock (`56dp`), and seamless mini-to-full player container morphing (`60dp` capsule).
 
 - **Solar Iconography (Linear / Bold Pairs)**
   - Upgraded **50 genuine Solar vector drawables** (by 480 Design, CC BY 4.0) sourced via [`icons.d2studio.dev`](https://icons.d2studio.dev/icons) / [`godwin159/icons-d2`](https://github.com/godwin159/icons-d2).
@@ -108,13 +109,15 @@ Geet/
 
 ### Versioning Policy
 
-Every release increments both `versionCode` and `versionName` inside `app/build.gradle.kts` following semantic versioning (`1.3.0` → `1.4.0`, `versionCode 11` → `12`). The About screen reads version metadata dynamically from Android `PackageInfo` / `BuildConfig` and never hardcodes version strings in UI code.
+Every release increments both `versionCode` and `versionName` inside `app/build.gradle.kts` following semantic versioning (`1.6.0` → `1.7.0`, `versionCode 15` → `16`). The About screen reads version metadata dynamically from Android `PackageInfo` / `BuildConfig` and never hardcodes version strings in UI code.
 
 ---
 
 ## Licenses & Attribution
 
+- **Pear Music UI / Liquid Glass Design System** — design tokens, Inter Variable typography scale, AGSL lens shader, progressive art blur, and iOS 26/27 layout patterns adapted for offline playback
 - **Solar Icons** by [480 Design](https://www.figma.com/community/file/1166831539721848736) via [icons-d2](https://github.com/godwin159/icons-d2) — [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 - **OpenUI** by [thesysdev/openui](https://github.com/thesysdev/openui) — MIT License (architecture inspiration)
+- **Inter Variable Font** — SIL Open Font License 1.1
 - **BeatWave / Koda UI & Liquid Glass Patterns** — GPL-3.0
 - **AndroidX, Jetpack Compose, Material 3, Media3, Coil, Room** — Apache License 2.0

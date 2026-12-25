@@ -1,229 +1,378 @@
 package com.example.ui
 
-import androidx.annotation.DrawableRes
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.FolderCopy
+import androidx.compose.material.icons.rounded.FormatQuote
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
-import com.example.ui.components.SolarIcons
-import com.example.ui.utils.staggeredAppear
+import com.example.ui.components.bounceClick
+import com.example.ui.theme.AppColors
+import com.example.ui.theme.AppTheme
+import kotlinx.coroutines.launch
 
+/**
+ * Pear Music's 4-page interactive onboarding walkthrough adapted for Geet:
+ * floating app icon hero, animated Mini Player swipe demo, animated Queue drag demo,
+ * and feature highlight grid.
+ */
 @Composable
 fun OnboardingScreen(onNavigateNext: () -> Unit) {
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val pages = 4
+    val pager = rememberPagerState { pages }
+    val scope = rememberCoroutineScope()
+    val c = AppTheme.colors
+    val last = pager.currentPage == pages - 1
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 24.dp, vertical = 20.dp),
-    ) {
-        Column(
-            modifier = Modifier.fillMaxSize(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Spacer(modifier = Modifier.height(20.dp))
-
-            // Official Geet Brand Header
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
-                modifier = Modifier.staggeredAppear(index = 0, offsetYDp = 12f),
+    Box(Modifier.fillMaxSize().background(c.background)) {
+        HorizontalPager(state = pager, modifier = Modifier.fillMaxSize()) { page ->
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(horizontal = 28.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Image(
-                    painter = painterResource(R.drawable.ic_app_logo),
-                    contentDescription = "Geet Logo",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(12.dp)),
-                )
-                Spacer(modifier = Modifier.width(11.dp))
+                Spacer(Modifier.height(64.dp))
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    when (page) {
+                        0 -> WelcomeArt()
+                        1 -> MiniPlayerSwipeDemo()
+                        2 -> QueueDragDemo()
+                        else -> HighlightsArt()
+                    }
+                }
+                val (title, body) = when (page) {
+                    0 -> "Welcome to Geet" to
+                        "Your offline studio-grade music player, with Liquid Glass optics and native iOS fluid motion."
+                    1 -> "Slide the bottom pill" to
+                        "Slide the mini-player left or right to skip songs. Tap or swipe up to open the full player."
+                    2 -> "Reorder your queue" to
+                        "In playlists and Up Next, grab a song handle and drag it smoothly up or down to reorder."
+                    else -> "Everything you get" to
+                        "Lossless local playback, synced lyrics, Liquid Glass refraction, smart sleep timer, and custom playlists."
+                }
                 Text(
-                    text = "Geet",
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 24.sp,
+                    title,
+                    color = c.label,
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.Bold,
                     letterSpacing = (-0.5).sp,
-                    color = MaterialTheme.colorScheme.onBackground,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
                 )
-            }
-
-            Spacer(modifier = Modifier.weight(1f))
-
-            // iOS Sheet-style Hero Card
-            Surface(
-                shape = RoundedCornerShape(30.dp),
-                color = if (isDark) Color(0xFF1C1C1E) else Color.White,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .staggeredAppear(index = 1, offsetYDp = 18f)
-                    .border(
-                        width = 0.75.dp,
-                        color = if (isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.06f),
-                        shape = RoundedCornerShape(30.dp),
-                    ),
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 24.dp, vertical = 28.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Image(
-                        painter = painterResource(R.drawable.ic_app_logo),
-                        contentDescription = "Geet App Icon",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(80.dp)
-                            .clip(RoundedCornerShape(22.dp))
-                            .border(
-                                width = 0.75.dp,
-                                color = Color.White.copy(alpha = if (isDark) 0.22f else 0.7f),
-                                shape = RoundedCornerShape(22.dp),
-                            ),
-                    )
-
-                    Spacer(modifier = Modifier.height(20.dp))
-
-                    Text(
-                        text = "Welcome to Geet",
-                        fontSize = 27.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = (-0.6).sp,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        textAlign = TextAlign.Center,
-                    )
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    Text(
-                        text = "Your offline studio-grade music player with Liquid Glass, lossless audio, and synced lyrics.",
-                        fontSize = 14.5.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        lineHeight = 20.sp,
-                    )
-
-                    Spacer(modifier = Modifier.height(24.dp))
-
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        WelcomeFeatureRow(
-                            iconRes = SolarIcons.Headphones,
-                            tint = Color(0xFFFA2D48),
-                            title = "High-Fidelity Offline Playback",
-                        )
-                        WelcomeFeatureRow(
-                            iconRes = SolarIcons.Lyrics,
-                            tint = Color(0xFF5E5CE6),
-                            title = "Synced Lyrics & Liquid Glass Player",
-                        )
-                        WelcomeFeatureRow(
-                            iconRes = SolarIcons.Clock,
-                            tint = Color(0xFF0A84FF),
-                            title = "Smart Sleep Timer & Listening Queue",
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    body,
+                    color = c.secondaryLabel,
+                    style = AppTheme.type.subhead,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().height(84.dp),
+                )
+                Spacer(Modifier.height(20.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    repeat(pages) { i ->
+                        Box(
+                            Modifier
+                                .size(if (i == pager.currentPage) 9.dp else 7.dp)
+                                .clip(CircleShape)
+                                .background(if (i == pager.currentPage) c.accent else c.fill),
                         )
                     }
                 }
+                Spacer(Modifier.height(24.dp))
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(54.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(c.accent)
+                        .bounceClick {
+                            if (last) onNavigateNext()
+                            else scope.launch { pager.animateScrollToPage(pager.currentPage + 1) }
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        if (last) "Get Started" else "Next",
+                        color = Color.White,
+                        style = AppTheme.type.body,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                Spacer(Modifier.height(20.dp))
             }
-
-            Spacer(modifier = Modifier.weight(1f))
-
-            Button(
-                onClick = onNavigateNext,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(54.dp)
-                    .staggeredAppear(index = 2, offsetYDp = 12f),
-                shape = CircleShape,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                ),
-            ) {
+        }
+        if (!last) {
+            Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                 Text(
-                    text = "Get Started",
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = (-0.2).sp,
+                    "Skip",
+                    color = c.secondaryLabel,
+                    style = AppTheme.type.body,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(12.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .bounceClick(onClick = onNavigateNext)
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
                 )
             }
-            Spacer(modifier = Modifier.height(10.dp))
         }
     }
 }
 
 @Composable
-private fun WelcomeFeatureRow(
-    @DrawableRes iconRes: Int,
-    tint: Color,
-    title: String,
+private fun WelcomeArt() {
+    val t = rememberInfiniteTransition(label = "pearWelcome")
+    val float by t.animateFloat(
+        0f, 1f,
+        infiniteRepeatable(tween(2600, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "float",
+    )
+    Box(
+        Modifier
+            .size(150.dp)
+            .graphicsLayer { translationY = (float - 0.5f) * 18f }
+            .shadow(28.dp, RoundedCornerShape(34.dp))
+            .clip(RoundedCornerShape(34.dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Image(
+            painter = painterResource(R.drawable.ic_app_logo),
+            contentDescription = "Geet",
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
+}
+
+@Composable
+private fun HighlightsArt() {
+    val c = AppTheme.colors
+    val items = listOf(
+        Icons.Rounded.Headphones to "Lossless audio",
+        Icons.Rounded.FormatQuote to "Synced lyrics",
+        Icons.Rounded.AutoAwesome to "Liquid Glass",
+        Icons.Rounded.FolderCopy to "Local library",
+        Icons.Rounded.Timer to "Sleep timer",
+        Icons.Rounded.GraphicEq to "Equalizer",
+    )
+    Column(
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        items.chunked(2).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                row.forEach { (icon, label) ->
+                    Column(
+                        Modifier
+                            .width(140.dp)
+                            .height(90.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(c.elevated)
+                            .padding(horizontal = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(icon, null, tint = c.accent, modifier = Modifier.size(30.dp))
+                        Spacer(Modifier.height(7.dp))
+                        Text(
+                            label,
+                            color = c.label,
+                            style = AppTheme.type.footnote,
+                            fontWeight = FontWeight.Medium,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Fingertip(modifier: Modifier = Modifier, visible: Float = 1f) {
+    Box(
+        modifier
+            .size(46.dp)
+            .alpha(visible)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.22f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.size(22.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.90f)))
+    }
+}
+
+@Composable
+private fun MiniPlayerSwipeDemo() {
+    val c = AppTheme.colors
+    val t = rememberInfiniteTransition(label = "pearSwipe")
+    val p by t.animateFloat(0f, 1f, infiniteRepeatable(tween(2800, easing = LinearEasing), RepeatMode.Restart), label = "p")
+
+    val finger = if (p in 0.06f..0.62f) 1f else 0f
+    val press = when {
+        p < 0.10f -> 0f
+        p < 0.26f -> (p - 0.10f) / 0.16f
+        p < 0.56f -> 1f
+        p < 0.62f -> 1f - (p - 0.56f) / 0.06f
+        else -> 0f
+    }.coerceIn(0f, 1f)
+    val slide = FastOutSlowInEasing.transform(((p - 0.26f) / 0.30f).coerceIn(0f, 1f))
+    val contentShift = -slide * 230f
+    val secondTrack = p >= 0.56f
+
+    Box(Modifier.width(260.dp).height(96.dp), contentAlignment = Alignment.Center) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(64.dp)
+                .graphicsLayer {
+                    translationX = if (secondTrack) 0f else contentShift
+                    val s = 1f + 0.04f * press
+                    scaleX = s
+                    scaleY = s
+                }
+                .shadow((12 * press).dp, RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(16.dp))
+                .background(c.elevated)
+                .padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(c.accent.copy(alpha = 0.85f)))
+            Spacer(Modifier.width(12.dp))
+            Column {
+                val title = if (secondTrack) "Next song" else "Now playing"
+                AnimatedContent(title, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "demoTitle") {
+                    Text(it, color = c.label, style = AppTheme.type.subhead, fontWeight = FontWeight.SemiBold)
+                }
+                Box(Modifier.padding(top = 6.dp).width(90.dp).height(6.dp).clip(CircleShape).background(c.fill))
+            }
+        }
+        Fingertip(
+            Modifier.align(Alignment.Center).graphicsLayer {
+                translationX = 60f + contentShift * 0.9f
+                val s = 1f - 0.14f * press
+                scaleX = s
+                scaleY = s
+            },
+            visible = finger,
+        )
+    }
+}
+
+@Composable
+private fun QueueDragDemo() {
+    val c = AppTheme.colors
+    val t = rememberInfiniteTransition(label = "pearDrag")
+    val p by t.animateFloat(0f, 1f, infiniteRepeatable(tween(3000, easing = LinearEasing), RepeatMode.Restart), label = "p")
+
+    val rowH = 56f
+    val held = p in 0.18f..0.78f
+    val drag = ((p - 0.28f) / 0.42f).coerceIn(0f, 1f)
+    val eased = FastOutSlowInEasing.transform(drag)
+    val draggedY = eased * rowH
+    val otherY = -eased * rowH
+    val fingerVisible = if (p in 0.12f..0.84f) 1f else 0f
+    val lift = if (held) 1f else 0f
+
+    Box(Modifier.width(260.dp).height((rowH * 3 + 16).dp)) {
+        DemoQueueRow("Song B", c, Modifier.graphicsLayer { translationY = (rowH + otherY).dp.toPx() })
+        DemoQueueRow("Song C", c, Modifier.graphicsLayer { translationY = (rowH * 2).dp.toPx() })
+        DemoQueueRow(
+            "Song A", c,
+            Modifier
+                .graphicsLayer {
+                    translationY = draggedY.dp.toPx()
+                    val s = 1f + 0.04f * lift
+                    scaleX = s
+                    scaleY = s
+                }
+                .shadow((10 * lift).dp, RoundedCornerShape(12.dp)),
+            raised = lift > 0f,
+        )
+        Fingertip(
+            Modifier.align(Alignment.TopEnd).graphicsLayer {
+                translationX = (-34).dp.toPx()
+                translationY = (14 + draggedY).dp.toPx()
+            },
+            visible = fingerVisible,
+        )
+    }
+}
+
+@Composable
+private fun DemoQueueRow(
+    label: String,
+    c: AppColors,
+    modifier: Modifier = Modifier,
+    raised: Boolean = false,
 ) {
     Row(
-        modifier = Modifier
+        modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(tint.copy(alpha = 0.10f))
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .height(48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (raised) c.elevated else c.fill)
+            .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier = Modifier
-                .size(34.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(tint.copy(alpha = 0.18f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                painter = painterResource(iconRes),
-                contentDescription = null,
-                tint = tint,
-                modifier = Modifier.size(18.dp),
-            )
+        Box(Modifier.size(32.dp).clip(RoundedCornerShape(7.dp)).background(c.accent.copy(alpha = 0.7f)))
+        Spacer(Modifier.width(12.dp))
+        Text(label, color = c.label, style = AppTheme.type.subhead, fontWeight = FontWeight.Medium)
+        Spacer(Modifier.weight(1f))
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            repeat(3) { Box(Modifier.width(16.dp).height(2.dp).clip(CircleShape).background(c.secondaryLabel)) }
         }
-        Spacer(modifier = Modifier.width(12.dp))
-        Text(
-            text = title,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Medium,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
     }
 }

@@ -142,12 +142,32 @@ fun OfflineMusicTheme(
         }
     }
 
-    val resolvedTypography = typographyForFontFamily(resolveComposeFontFamily(fontFamily))
+    val resolvedFontFamily = if (fontFamily == AppFontFamily.SYSTEM) {
+        InterText
+    } else {
+        resolveComposeFontFamily(fontFamily)
+    }
+    val resolvedTypography = typographyForFontFamily(resolvedFontFamily)
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        shapes = ExpressiveShapes,
-        typography = resolvedTypography,
-        content = content
+    val pearColors = (if (darkTheme) PearDarkColors else PearLightColors).copy(
+        background = colorScheme.background,
+        elevated = if (darkTheme) {
+            if (amoledDark) Color(0xFF141416) else Color(0xFF1C1C1E)
+        } else {
+            Color(0xFFF2F2F7)
+        },
+        accent = if (useDynamic) AppleRed else colorScheme.primary,
     )
+
+    androidx.compose.runtime.CompositionLocalProvider(
+        LocalAppColors provides pearColors,
+        LocalGlassRefraction provides true,
+    ) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            shapes = ExpressiveShapes,
+            typography = resolvedTypography,
+            content = content
+        )
+    }
 }
