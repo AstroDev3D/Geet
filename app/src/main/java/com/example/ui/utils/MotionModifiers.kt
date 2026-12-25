@@ -1,5 +1,6 @@
 package com.example.ui.utils
 
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -28,8 +29,9 @@ fun Modifier.pressScale(
     enabled: Boolean = true,
 ): Modifier = composed {
     val isPressed by interactionSource.collectIsPressedAsState()
+    val reduceMotion = LocalReduceMotion.current
     val scale by animateFloatAsState(
-        targetValue = if (enabled && isPressed) pressedScale else 1f,
+        targetValue = if (enabled && isPressed && !reduceMotion) pressedScale else 1f,
         animationSpec = Motion.pressSpring(),
         label = "pressScale",
     )
@@ -48,8 +50,9 @@ fun Modifier.liquidPressFeedback(
     enabled: Boolean = true,
 ): Modifier = composed {
     var pressed by remember { mutableStateOf(false) }
+    val reduceMotion = LocalReduceMotion.current
     val scale by animateFloatAsState(
-        targetValue = if (enabled && pressed) pressedScale else 1f,
+        targetValue = if (enabled && pressed && !reduceMotion) pressedScale else 1f,
         animationSpec = Motion.pressSpring(),
         label = "liquidPressScale",
     )
@@ -59,6 +62,7 @@ fun Modifier.liquidPressFeedback(
             scaleY = scale
         }
         .pointerInput(enabled) {
+            pressed = false
             if (!enabled) return@pointerInput
             awaitPointerEventScope {
                 while (true) {
@@ -81,8 +85,10 @@ fun Modifier.staggeredAppear(
     stepDelayMs: Int = 38,
 ): Modifier = composed {
     if (LocalReduceMotion.current) return@composed this
-    val progress = remember { Animatable(0f) }
+    var played by rememberSaveable { mutableStateOf(false) }
+    val progress = remember { Animatable(if (played) 1f else 0f) }
     LaunchedEffect(Unit) {
+        if (played) return@LaunchedEffect
         val waitMs = Motion.staggerDelayMs(index, stepMs = stepDelayMs)
         if (waitMs > 0) delay(waitMs.toLong())
         progress.animateTo(
@@ -92,6 +98,7 @@ fun Modifier.staggeredAppear(
                 easing = Motion.RevealEasing,
             ),
         )
+        played = true
     }
     this.graphicsLayer {
         val p = progress.value
@@ -110,8 +117,11 @@ fun Modifier.springPop(
 ): Modifier = composed {
     if (LocalReduceMotion.current) return@composed this
     val scale = remember { Animatable(1f) }
+    var previous by remember { mutableStateOf(active) }
     LaunchedEffect(active) {
-        if (active) {
+        val justActivated = active && !previous
+        previous = active
+        if (justActivated) {
             scale.snapTo(0.92f)
             scale.animateTo(peakScale, animationSpec = tween(durationMillis = 85))
             scale.animateTo(1f, animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.62f, stiffness = 420f))

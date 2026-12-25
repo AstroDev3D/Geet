@@ -227,7 +227,10 @@ internal fun SettingsToggleRow(
             Spacer(modifier = Modifier.height(2.dp))
             Text(text = subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
         }
-        Switch(checked = enabled, onCheckedChange = onToggle)
+        com.example.ui.components.GlassSwitch(
+            checked = enabled,
+            onCheckedChange = onToggle,
+        )
     }
 }
 
@@ -382,10 +385,14 @@ fun SettingsScreen(
         popRoute()
     }
 
+    val reduceMotion = com.example.ui.utils.LocalReduceMotion.current
     AnimatedContent(
         targetState = currentRoute,
         transitionSpec = {
-            if (targetState == SettingsRoute.HOME) {
+            if (reduceMotion) {
+                fadeIn(androidx.compose.animation.core.tween(Motion.ReducedMotionFadeMs)) togetherWith
+                    fadeOut(androidx.compose.animation.core.tween(Motion.ReducedMotionFadeMs))
+            } else if (targetState == SettingsRoute.HOME) {
                 (fadeIn(Motion.appear()) + slideInHorizontally(Motion.push()) { -it / 4 }) togetherWith
                     (fadeOut(Motion.appear()) + slideOutHorizontally(Motion.push()) { it / 3 })
             } else {

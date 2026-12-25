@@ -144,9 +144,10 @@ fun IosSegmentedControl(
     val segmentWidthPx = usablePx / items.size
     val safeIndex = selectedIndex.coerceIn(0, items.lastIndex)
 
+    val reduceMotion = com.example.ui.utils.LocalReduceMotion.current
     val thumbOffsetPx by animateFloatAsState(
         targetValue = insetPx + safeIndex * segmentWidthPx,
-        animationSpec = Motion.iosSegmentedSpring(),
+        animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else Motion.iosSegmentedSpring(),
         label = "iosSegmentThumbOffset",
     )
 
@@ -164,42 +165,51 @@ fun IosSegmentedControl(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(40.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(trackBg)
-            .onSizeChanged { widthPx = it.width.toFloat() }
-            .padding(3.dp),
+            .height(48.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        if (segmentWidthPx > 0f) {
-            val thumbWidthDp = with(density) { segmentWidthPx.toDp() }
-            Box(
-                modifier = Modifier
-                    .offset { IntOffset((thumbOffsetPx - insetPx).roundToInt(), 0) }
-                    .size(width = thumbWidthDp, height = 34.dp)
-                    .then(
-                        if (!isDark) {
-                            Modifier.shadow(
-                                elevation = 2.dp,
-                                shape = RoundedCornerShape(9.dp),
-                                ambientColor = Color.Black.copy(alpha = 0.08f),
-                                spotColor = Color.Black.copy(alpha = 0.12f),
-                            )
-                        } else {
-                            Modifier
-                        }
-                    )
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(thumbBg)
-                    .border(
-                        width = 0.5.dp,
-                        color = Color.White.copy(alpha = if (isDark) 0.12f else 0.7f),
-                        shape = RoundedCornerShape(9.dp),
-                    )
-            )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(40.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(trackBg)
+                .onSizeChanged { widthPx = it.width.toFloat() }
+                .padding(3.dp),
+        ) {
+            if (segmentWidthPx > 0f) {
+                val thumbWidthDp = with(density) { segmentWidthPx.toDp() }
+                Box(
+                    modifier = Modifier
+                        .offset { IntOffset((thumbOffsetPx - insetPx).roundToInt(), 0) }
+                        .size(width = thumbWidthDp, height = 34.dp)
+                        .then(
+                            if (!isDark) {
+                                Modifier.shadow(
+                                    elevation = 2.dp,
+                                    shape = RoundedCornerShape(9.dp),
+                                    ambientColor = Color.Black.copy(alpha = 0.08f),
+                                    spotColor = Color.Black.copy(alpha = 0.12f),
+                                )
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(thumbBg)
+                        .border(
+                            width = 0.5.dp,
+                            color = Color.White.copy(alpha = if (isDark) 0.12f else 0.7f),
+                            shape = RoundedCornerShape(9.dp),
+                        )
+                )
+            }
         }
 
         Row(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             items.forEachIndexed { index, label ->
@@ -272,30 +282,28 @@ fun SoundWaveEqualizer(
                 repeatMode = RepeatMode.Restart,
             ),
             label = "soundWavePhase",
-        ).value
+        )
     } else {
-        0f
+        null
     }
 
-    Row(
-        modifier = modifier.height(height),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-        verticalAlignment = Alignment.Bottom,
+    // Phase is read only in the draw phase: no per-frame recomposition or relayout.
+    androidx.compose.foundation.Canvas(
+        modifier = modifier.size(width = barWidth * barCount + 2.dp * (barCount - 1), height = height),
     ) {
+        val barPx = barWidth.toPx()
         repeat(barCount) { index ->
             val fraction = when {
-                animateBars -> {
-                    val offset = index * 1.15f
-                    0.28f + 0.72f * abs(sin((phase + offset).toDouble())).toFloat()
-                }
+                phase != null -> 0.28f + 0.72f * abs(sin((phase.value + index * 1.15f).toDouble())).toFloat()
                 isPlaying -> if (index % 2 == 1) 0.78f else 0.48f
                 else -> 0.24f
             }
-            Box(
-                modifier = Modifier
-                    .size(width = barWidth, height = (height * fraction).coerceAtLeast(barWidth))
-                    .clip(CircleShape)
-                    .background(color),
+            val barHeight = (size.height * fraction).coerceAtLeast(barPx)
+            drawRoundRect(
+                color = color,
+                topLeft = androidx.compose.ui.geometry.Offset(index * (barPx + 2.dp.toPx()), size.height - barHeight),
+                size = androidx.compose.ui.geometry.Size(barPx, barHeight),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(barPx / 2f),
             )
         }
     }

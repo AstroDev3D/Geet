@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -38,7 +39,6 @@ import androidx.compose.ui.unit.sp
 import com.example.data.Track
 import com.example.ui.TrackCover
 import com.example.ui.utils.Motion
-import com.example.ui.utils.pressScale
 import com.example.ui.utils.springPop
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -67,6 +67,7 @@ fun TrackItem(
     val durStr = String.format("%d:%02d", durSecs / 60, durSecs % 60)
 
     val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
     val heartTint by animateColorAsState(
         targetValue = if (track.isFavorite) Color(0xFFFF375F) else secondaryTextColor.copy(alpha = 0.72f),
         animationSpec = Motion.appear(),
@@ -78,9 +79,14 @@ fun TrackItem(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 2.dp)
-                .pressScale(interactionSource = interactionSource, pressedScale = 0.985f)
                 .clip(RoundedCornerShape(14.dp))
-                .background(if (isCurrentTrack) activeHighlight else Color.Transparent)
+                .background(
+                    when {
+                        isPressed -> primaryTextColor.copy(alpha = 0.10f)
+                        isCurrentTrack -> activeHighlight
+                        else -> Color.Transparent
+                    }
+                )
                 .testTag("track_item_${track.id}")
                 .combinedClickable(
                     interactionSource = interactionSource,
@@ -146,7 +152,7 @@ fun TrackItem(
                         ) {
                             Text(
                                 text = "LOSSLESS",
-                                fontSize = 8.5.sp,
+                                fontSize = 11.sp,
                                 color = accentColor,
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 0.3.sp,
@@ -170,7 +176,7 @@ fun TrackItem(
             if (showLikeButton) {
                 IconButton(
                     onClick = onLikeToggle,
-                    modifier = Modifier.size(44.dp),
+                    modifier = Modifier.size(48.dp),
                 ) {
                     Icon(
                         painter = painterResource(
@@ -187,7 +193,7 @@ fun TrackItem(
 
             IconButton(
                 onClick = onShowOptions,
-                modifier = Modifier.size(44.dp),
+                modifier = Modifier.size(48.dp),
             ) {
                 Icon(
                     painter = painterResource(SolarIcons.MoreDots),

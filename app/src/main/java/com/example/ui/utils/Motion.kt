@@ -57,9 +57,9 @@ object Motion {
      * Parallax push transition spec shared between incoming and outgoing screens so
      * their velocity curves stay tightly locked together.
      */
-    fun <T> push(): TweenSpec<T> = tween(
-        durationMillis = PushDurationMs,
-        easing = FluidEasing,
+    fun <T> push(): SpringSpec<T> = spring(
+        dampingRatio = 1f,
+        stiffness = 380f,
     )
 
     /** Smooth entrance/exit curve for overlays, scrims, and labels. */

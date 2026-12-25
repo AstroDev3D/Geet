@@ -5,19 +5,17 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Unified Geet Coral-Rose Icon Composer gradient (zero outer border, zero baked text) -->
     <path android:pathData="M0,0h108v108h-108z">
         <aapt:attr name="android:fillColor">
             <gradient
-                android:startX="54"
+                android:startX="24"
                 android:startY="0"
-                android:endX="54"
+                android:endX="84"
                 android:endY="108"
-                android:type="linear">
-                <item android:offset="0.0" android:color="#FFFF5C77" />
-                <item android:offset="0.52" android:color="#FFFA2D48" />
-                <item android:offset="1.0" android:color="#FFC11230" />
-            </gradient>
+                android:type="linear"
+                android:startColor="#FFFF7A8A"
+                android:centerColor="#FFF0264F"
+                android:endColor="#FF5A0F45" />
         </aapt:attr>
     </path>
 </vector>

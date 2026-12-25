@@ -1,33 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <!-- Pure monochrome glyph for Android themed / iOS 26 tinted launcher icons -->
-    <path
-        android:strokeColor="#FF000000"
-        android:strokeWidth="4.8"
-        android:strokeLineCap="round"
-        android:pathData="M37.5,48.5 L37.5,59.5" />
-    <path
-        android:strokeColor="#FF000000"
-        android:strokeWidth="4.8"
-        android:strokeLineCap="round"
-        android:pathData="M45.75,41.5 L45.75,66.5" />
-    <path
-        android:strokeColor="#FF000000"
-        android:strokeWidth="4.8"
-        android:strokeLineCap="round"
-        android:pathData="M54.0,35.5 L54.0,72.5" />
-    <path
-        android:strokeColor="#FF000000"
-        android:strokeWidth="4.8"
-        android:strokeLineCap="round"
-        android:pathData="M62.25,41.5 L62.25,66.5" />
-    <path
-        android:strokeColor="#FF000000"
-        android:strokeWidth="4.8"
-        android:strokeLineCap="round"
-        android:pathData="M70.5,48.5 L70.5,59.5" />
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+  <path android:strokeColor="#FFFFFFFF" android:strokeWidth="8" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M68.14,39.86A20,20 0,1 0,74 54L58,54"/>
+  <path android:fillColor="#FFFFFFFF" android:pathData="M52,54a6,6 0,1 0,12 0a6,6 0,1 0,-12 0z"/>
 </vector>

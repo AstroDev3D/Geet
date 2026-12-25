@@ -241,7 +241,7 @@ fun SwitchPreference(
         testTag = testTag,
         onClick = { onCheckedChange(!checked) },
         trailingContent = {
-            Switch(
+            com.example.ui.components.GlassSwitch(
                 checked = checked,
                 onCheckedChange = onCheckedChange,
                 enabled = enabled,
