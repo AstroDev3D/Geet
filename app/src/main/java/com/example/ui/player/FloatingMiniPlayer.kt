@@ -161,7 +161,8 @@ fun FloatingMiniPlayer(
     val secondaryTextColor = primaryTextColor.copy(alpha = if (isDark) 0.68f else 0.62f)
 
     val morphProgress = sheetState?.progress ?: 0f
-    val isMorphing = PlayerMorphMath.isMorphInFlight(morphProgress)
+    val hideInlineThumb = morphProgress > 0.03f && morphProgress < 0.44f
+    val pillAlpha = 1f - Motion.smoothStep(Motion.subProgress(morphProgress, 0.06f, 0.30f))
     val pillContentAlpha = PlayerMorphMath.miniContentAlpha(morphProgress)
     val pillInteraction = remember { MutableInteractionSource() }
 
@@ -171,11 +172,11 @@ fun FloatingMiniPlayer(
             .height(pillHeight)
             .registerMiniPillBounds(cornerRadius = 30.dp)
             .graphicsLayer {
-                alpha = if (morphProgress > 0.04f) (1f - (morphProgress / 0.14f)).coerceIn(0f, 1f) else 1f
-                shadowElevation = 24.dp.toPx()
+                alpha = pillAlpha
+                shadowElevation = (24f * pillAlpha).dp.toPx()
                 shape = CircleShape
-                ambientShadowColor = Color.Black.copy(alpha = 0.30f)
-                spotShadowColor = Color.Black.copy(alpha = 0.35f)
+                ambientShadowColor = Color.Black.copy(alpha = 0.30f * pillAlpha)
+                spotShadowColor = Color.Black.copy(alpha = 0.35f * pillAlpha)
             }
             .clip(CircleShape)
             .pointerInput(track.id, reduceMotion) {
@@ -311,7 +312,7 @@ fun FloatingMiniPlayer(
                 modifier = Modifier
                     .size(artSize)
                     .registerMiniArtworkBounds(cornerRadius = artCorner)
-                    .graphicsLayer { alpha = if (isMorphing) 0f else 1f }
+                    .graphicsLayer { alpha = if (hideInlineThumb) 0f else 1f }
                     .clip(RoundedCornerShape(artCorner))
                     .border(
                         width = 0.5.dp,

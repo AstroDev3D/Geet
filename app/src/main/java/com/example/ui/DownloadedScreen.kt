@@ -13,12 +13,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -47,11 +51,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 import com.example.data.PlaybackPreferences
 import com.example.data.Track
 import com.example.ui.components.PearCollectionRow
@@ -92,6 +99,7 @@ fun DownloadedScreen(
     trackViewModel: TrackViewModel,
     bottomInset: PaddingValues = PaddingValues(0.dp),
     searchTriggerId: Int = 0,
+    resetTriggerId: Int = 0,
 ) {
     val c = AppTheme.colors
     val tracks by trackViewModel.tracks.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -110,10 +118,17 @@ fun DownloadedScreen(
     var showDeleteDialog by remember { mutableStateOf<Track?>(null) }
     var showTrackMenu by remember { mutableStateOf<Track?>(null) }
     var localSearchQuery by remember { mutableStateOf("") }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val coroutineScope = androidx.compose.runtime.rememberCoroutineScope()
 
     LaunchedEffect(searchTriggerId) {
         if (searchTriggerId > 0) {
             selectedTab = LibraryTab.ALL_TRACKS
+            selectedGroupName = null
+        }
+    }
+    LaunchedEffect(resetTriggerId) {
+        if (resetTriggerId > 0) {
             selectedGroupName = null
         }
     }
@@ -233,10 +248,18 @@ fun DownloadedScreen(
     val favoriteCovers = remember(favoriteTracks) { favoriteTracks.mapNotNull { it.coverUrl.takeIf(String::isNotBlank) }.distinct().take(4) }
     val recentCovers = remember(recentTracks) { recentTracks.mapNotNull { it.coverUrl.takeIf(String::isNotBlank) }.distinct().take(4) }
 
+    val showFastScroller = activeGroup == null && (
+        (selectedTab == LibraryTab.ALL_TRACKS && sortedTracks.size >= 25) ||
+            (selectedTab != LibraryTab.ALL_TRACKS && groupedSummaries.size >= 20)
+        )
+    val fastScrollItemCount = if (selectedTab == LibraryTab.ALL_TRACKS) sortedTracks.size else groupedSummaries.size
+
+    Box(Modifier.fillMaxSize()) {
     PearScreenScaffold(
         title = activeGroup?.name ?: "Library",
         modifier = Modifier.testTag("downloaded_screen"),
         bottomPadding = bottomInset.calculateBottomPadding(),
+        state = listState,
         onBack = if (activeGroup != null) ({ selectedGroupName = null }) else null,
         backdropUrl = activeGroup?.coverUrl ?: tracks.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl,
         backdropGlow = true,
@@ -463,10 +486,181 @@ fun DownloadedScreen(
                         coverUrl = group.coverUrl,
                         isArtist = selectedTab == LibraryTab.ARTISTS,
                         showDivider = i != groupedSummaries.lastIndex,
-                        modifier = Modifier.pearAppear(i.coerceAtMost(8)),
+                        modifier = Modifier.animateItem(),
                         onClick = { selectedGroupName = group.name },
                     )
                 }
+            }
+        }
+    }
+
+    if (showFastScroller && fastScrollItemCount > 0) {
+        val headerItemCount = listState.layoutInfo.totalItemsCount - fastScrollItemCount
+        LibraryFastScroller(
+            listState = listState,
+            itemCount = fastScrollItemCount,
+            headerCount = headerItemCount.coerceAtLeast(0),
+            bottomInset = bottomInset.calculateBottomPadding(),
+            labelForIndex = { idx ->
+                if (selectedTab == LibraryTab.ALL_TRACKS) {
+                    val track = sortedTracks.getOrNull(idx)
+                    if (sortMode == SortMode.NAME_AZ || sortMode == SortMode.NAME_ZA) {
+                        val ch = track?.title?.trim()?.firstOrNull()?.uppercaseChar()
+                        if (ch != null && ch.isLetter()) ch.toString() else "#"
+                    } else {
+                        "${idx + 1} / $fastScrollItemCount"
+                    }
+                } else {
+                    val ch = groupedSummaries.getOrNull(idx)?.name?.trim()?.firstOrNull()?.uppercaseChar()
+                    if (ch != null && ch.isLetter()) ch.toString() else "#"
+                }
+            },
+            onScrubToIndex = { targetIdx ->
+                coroutineScope.launch {
+                    val safeHeader = headerItemCount.coerceAtLeast(0)
+                    listState.scrollToItem((safeHeader + targetIdx).coerceIn(0, (listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)))
+                }
+            },
+            modifier = Modifier.align(Alignment.CenterEnd),
+        )
+    }
+    }
+}
+
+@Composable
+private fun LibraryFastScroller(
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    itemCount: Int,
+    headerCount: Int,
+    bottomInset: androidx.compose.ui.unit.Dp,
+    labelForIndex: (Int) -> String,
+    onScrubToIndex: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val c = AppTheme.colors
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    var isDragging by remember { mutableStateOf(false) }
+    var dragFraction by remember { mutableStateOf(0f) }
+    var lastBubbleLabel by remember { mutableStateOf("") }
+
+    val scrollFraction by remember(itemCount, headerCount) {
+        androidx.compose.runtime.derivedStateOf {
+            if (isDragging) dragFraction
+            else {
+                val raw = (listState.firstVisibleItemIndex - headerCount).coerceAtLeast(0)
+                (raw.toFloat() / (itemCount - 1).coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
+            }
+        }
+    }
+
+    val isVisible by remember {
+        androidx.compose.runtime.derivedStateOf {
+            isDragging || listState.isScrollInProgress || listState.firstVisibleItemIndex > 0
+        }
+    }
+    val thumbAlpha by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (isVisible) 1f else 0.42f,
+        animationSpec = androidx.compose.animation.core.tween(220),
+        label = "fastScrollAlpha",
+    )
+    val bubbleScale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (isDragging) 1f else 0.6f,
+        animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.72f, stiffness = 500f),
+        label = "fastScrollBubble",
+    )
+    val activeIdx = (scrollFraction * (itemCount - 1).coerceAtLeast(0)).toInt().coerceIn(0, (itemCount - 1).coerceAtLeast(0))
+    val bubbleLabel = labelForIndex(activeIdx)
+
+    androidx.compose.foundation.layout.BoxWithConstraints(
+        modifier = modifier
+            .padding(top = 112.dp, bottom = bottomInset + 16.dp, end = 4.dp)
+            .width(34.dp)
+            .fillMaxHeight()
+            .pointerInput(itemCount, headerCount) {
+                detectVerticalDragGestures(
+                    onDragStart = { offset ->
+                        isDragging = true
+                        val f = (offset.y / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+                        dragFraction = f
+                        val target = (f * (itemCount - 1).coerceAtLeast(0)).toInt()
+                        lastBubbleLabel = labelForIndex(target)
+                        onScrubToIndex(target)
+                    },
+                    onDragEnd = { isDragging = false },
+                    onDragCancel = { isDragging = false },
+                    onVerticalDrag = { change, _ ->
+                        change.consume()
+                        val f = (change.position.y / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+                        dragFraction = f
+                        val target = (f * (itemCount - 1).coerceAtLeast(0)).toInt()
+                        val nextLabel = labelForIndex(target)
+                        if (nextLabel != lastBubbleLabel) {
+                            lastBubbleLabel = nextLabel
+                            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                        }
+                        onScrubToIndex(target)
+                    },
+                )
+            },
+        contentAlignment = Alignment.TopEnd,
+    ) {
+        val trackHeightPx = with(density) { maxHeight.toPx() }
+        val thumbHeight = if (isDragging) 52.dp else 40.dp
+        val thumbHeightPx = with(density) { thumbHeight.toPx() }
+        val thumbY = ((trackHeightPx - thumbHeightPx).coerceAtLeast(0f) * scrollFraction).toInt()
+
+        // Subtle vertical track rail
+        Box(
+            Modifier
+                .align(Alignment.CenterEnd)
+                .padding(end = 5.dp)
+                .width(2.dp)
+                .fillMaxHeight()
+                .graphicsLayer { alpha = thumbAlpha * 0.28f }
+                .clip(CircleShape)
+                .background(c.secondaryLabel),
+        )
+
+        // Draggable pill thumb
+        Box(
+            Modifier
+                .offset { androidx.compose.ui.unit.IntOffset(0, thumbY) }
+                .padding(end = 2.dp)
+                .width(if (isDragging) 8.dp else 6.dp)
+                .height(thumbHeight)
+                .graphicsLayer { alpha = thumbAlpha }
+                .clip(CircleShape)
+                .background(if (isDragging) c.accent else c.label.copy(alpha = 0.65f)),
+        )
+
+        // Floating index bubble while scrubbing
+        if (isDragging) {
+            Box(
+                Modifier
+                    .offset {
+                        androidx.compose.ui.unit.IntOffset(
+                            x = with(density) { (-40).dp.roundToPx() },
+                            y = (thumbY - with(density) { 2.dp.roundToPx() }).coerceAtLeast(0),
+                        )
+                    }
+                    .wrapContentWidth(unbounded = true, align = Alignment.End)
+                    .graphicsLayer {
+                        scaleX = bubbleScale
+                        scaleY = bubbleScale
+                    }
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(c.accent)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = bubbleLabel,
+                    style = AppTheme.type.subhead.copy(fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
+                    color = Color.White,
+                    maxLines = 1,
+                    softWrap = false,
+                )
             }
         }
     }

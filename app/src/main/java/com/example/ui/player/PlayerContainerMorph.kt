@@ -93,18 +93,20 @@ fun BottomSheetPlayer(
 
         val widthDp = with(density) { currentRect.width.coerceAtLeast(1f).toDp() }
         val heightDp = with(density) { currentRect.height.coerceAtLeast(1f).toDp() }
-        val borderAlpha = ((1f - progress) * 0.34f).coerceIn(0f, 0.34f)
+        val containerAlpha = if (progress >= 0.995f) 1f else PlayerMorphMath.containerAlpha(progress)
+        val borderAlpha = ((1f - progress) * 0.34f * containerAlpha).coerceIn(0f, 0.34f)
 
         Box(
             modifier = Modifier
                 .offset { IntOffset(currentRect.left.roundToInt(), currentRect.top.roundToInt()) }
                 .size(width = widthDp, height = heightDp)
                 .graphicsLayer {
+                    alpha = containerAlpha
                     shape = containerShape
                     clip = true
-                    shadowElevation = (16f * (1f - progress * 0.5f)).dp.toPx()
-                    ambientShadowColor = Color.Black.copy(alpha = 0.45f)
-                    spotShadowColor = Color.Black.copy(alpha = 0.65f)
+                    shadowElevation = (16f * containerAlpha * (1f - progress * 0.5f)).dp.toPx()
+                    ambientShadowColor = Color.Black.copy(alpha = 0.45f * containerAlpha)
+                    spotShadowColor = Color.Black.copy(alpha = 0.65f * containerAlpha)
                 }
                 .clip(containerShape)
                 .then(

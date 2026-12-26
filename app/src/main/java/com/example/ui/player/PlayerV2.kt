@@ -301,7 +301,7 @@ fun PlayerV2(
                         clip = true
                     }
                 }
-                .background(palette.bottom)
+                .background(palette.bottom.copy(alpha = backdropAlpha))
                 .pointerInput(Unit) { detectTapGestures { } }
                 .draggable(
                     orientation = Orientation.Vertical,
@@ -514,8 +514,23 @@ private fun PearFullBleedArtwork(
             ImageRequest.Builder(context)
                 .data(it)
                 .size(544)
+                .memoryCacheKey("pear-prog-$it")
+                .diskCacheKey("pear-prog-$it")
+                .placeholderMemoryCacheKey(it)
+                .crossfade(false)
                 .allowHardware(false)
                 .transformations(ProgressiveArtTransformation(PearCoverAspect))
+                .build()
+        }
+    }
+    val sharpRequest = remember(url, context) {
+        url?.let {
+            ImageRequest.Builder(context)
+                .data(it)
+                .memoryCacheKey(it)
+                .diskCacheKey(it)
+                .placeholderMemoryCacheKey(it)
+                .crossfade(false)
                 .build()
         }
     }
@@ -556,7 +571,7 @@ private fun PearFullBleedArtwork(
                     },
             ) {
                 AsyncImage(
-                    model = url,
+                    model = sharpRequest,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
@@ -564,7 +579,23 @@ private fun PearFullBleedArtwork(
             }
         }
 
-        // 3. Brightness-adaptive shade for crisp white controls
+        // 3. Dedicated top status bar scrim so white clock/icons remain crisp over bright artwork
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(140.dp)
+                .align(Alignment.TopCenter)
+                .background(
+                    Brush.verticalGradient(
+                        0.00f to Color.Black.copy(alpha = 0.72f),
+                        0.45f to Color.Black.copy(alpha = 0.40f),
+                        0.78f to Color.Black.copy(alpha = 0.14f),
+                        1.00f to Color.Transparent,
+                    )
+                ),
+        )
+
+        // 4. Brightness-adaptive bottom shade for crisp white controls
         val bright = maxOf(palette.bottom.luminance(), palette.top.luminance()).coerceIn(0f, 1f)
         val dim = 0.18f + 0.50f * bright
         Box(
@@ -588,21 +619,34 @@ private fun PearFullBleedArtwork(
                 ),
         )
 
-        // 4. Lyrics / Queue deeper blurred backing
+        // 5. Lyrics / Queue heavily blurred & dimmed backing so poster text never competes with lyrics
         if (sharpAlpha < 1f && url != null) {
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - sharpAlpha }) {
-                PearBlurredImage(url, Modifier.fillMaxSize()) {
-                    scaleX = 1.3f
-                    scaleY = 1.3f
+                PearBlurredImage(
+                    coverData = url,
+                    modifier = Modifier.fillMaxSize(),
+                    saturation = 1.15f,
+                    blurWidth = 48,
+                    blurRadius = 8,
+                ) {
+                    scaleX = 1.38f
+                    scaleY = 1.38f
                 }
                 Box(
                     Modifier
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
-                                0.0f to palette.bottom.copy(alpha = 0.50f),
-                                0.5f to palette.bottom.copy(alpha = 0.60f),
-                                1.0f to palette.bottom.copy(alpha = 0.85f),
+                                0.0f to Color.Black.copy(alpha = 0.56f),
+                                0.5f to Color.Black.copy(alpha = 0.62f),
+                                1.0f to Color.Black.copy(alpha = 0.76f),
+                            )
+                        )
+                        .background(
+                            Brush.verticalGradient(
+                                0.0f to palette.bottom.copy(alpha = 0.34f),
+                                0.5f to palette.bottom.copy(alpha = 0.42f),
+                                1.0f to palette.bottom.copy(alpha = 0.62f),
                             )
                         ),
                 )
@@ -1010,8 +1054,8 @@ private fun PearLyricsPanel(
             val alpha by animateFloatAsState(
                 when {
                     isActive -> 1f
-                    i < active -> 0.30f
-                    else -> 0.42f
+                    i < active -> 0.42f
+                    else -> 0.58f
                 },
                 tween(350),
                 label = "pearLa",
@@ -1069,7 +1113,7 @@ private fun enhancedWordKaraoke(line: SyncedLyricLine, posMs: Long): AnnotatedSt
         line.words.forEach { word ->
             val end = word.endTimeMs ?: (word.startTimeMs + 400L)
             val f = ((posMs - word.startTimeMs).toFloat() / (end - word.startTimeMs).coerceAtLeast(1L)).coerceIn(0f, 1f)
-            val alpha = 0.42f + 0.58f * f
+            val alpha = 0.50f + 0.50f * f
             pushStyle(SpanStyle(color = Color.White.copy(alpha = alpha)))
             append(word.text)
             pop()
@@ -1087,7 +1131,7 @@ private fun pearKaraoke(text: String, start: Long, end: Long, pos: Long): Annota
             val len = w.trim().length.coerceAtLeast(1)
             val f = ((t - acc) / len).coerceIn(0f, 1f)
             acc += len
-            val alpha = 0.42f + 0.58f * f
+            val alpha = 0.50f + 0.50f * f
             pushStyle(SpanStyle(color = Color.White.copy(alpha = alpha)))
             append(w)
             pop()

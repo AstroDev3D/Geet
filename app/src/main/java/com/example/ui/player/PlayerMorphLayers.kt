@@ -80,20 +80,22 @@ fun PlayerArtworkMorphOverlay(
 ) {
     val density = LocalDensity.current
 
-    // Graceful default rects if a layout pass hasn't reported yet (e.g. first frame)
+    val overlayAlpha = PlayerMorphMath.morphOverlayAlpha(progress)
+    if (overlayAlpha <= 0.005f) return
+
+    // Graceful default rects aligned to FloatingMiniPlayer (left) and PearFullBleedArtwork (top)
     val defaultMiniRect = with(density) {
-        val artSize = 46.dp.toPx()
-        val left = 26.dp.toPx()
-        val bottom = screenHeightPx - 102.dp.toPx()
+        val artSize = 44.dp.toPx()
+        val left = 27.dp.toPx()
+        val bottom = screenHeightPx - 96.dp.toPx()
         Rect(left, bottom - artSize, left + artSize, bottom)
     }
-    val defaultFullRect = with(density) {
-        val horizontalPad = 24.dp.toPx()
-        val artSize = (screenWidthPx - horizontalPad * 2f).coerceAtMost(screenHeightPx * 0.42f)
-        val left = (screenWidthPx - artSize) * 0.5f
-        val top = 112.dp.toPx()
-        Rect(left, top, left + artSize, top + artSize)
-    }
+    val defaultFullRect = Rect(
+        left = 0f,
+        top = 0f,
+        right = screenWidthPx,
+        bottom = (screenWidthPx / 0.76f).coerceAtMost(screenHeightPx * 0.68f),
+    )
 
     val sourceRect = registry.miniArtworkBounds ?: defaultMiniRect
     val targetRect = registry.fullArtworkBounds ?: defaultFullRect
@@ -102,19 +104,19 @@ fun PlayerArtworkMorphOverlay(
     val miniRadiusPx = if (registry.miniArtworkCornerRadiusPx > 0f) {
         registry.miniArtworkCornerRadiusPx
     } else {
-        with(density) { 13.dp.toPx() }
+        with(density) { 10.dp.toPx() }
     }
     val fullRadiusPx = if (registry.fullArtworkCornerRadiusPx > 0f) {
         registry.fullArtworkCornerRadiusPx
     } else {
-        with(density) { 24.dp.toPx() }
+        0f
     }
     val currentRadiusPx = PlayerMorphMath.artworkCornerRadiusPx(miniRadiusPx, fullRadiusPx, progress)
     val currentRadiusDp = with(density) { currentRadiusPx.toDp() }
     val widthDp = with(density) { currentRect.width.coerceAtLeast(1f).toDp() }
     val heightDp = with(density) { currentRect.height.coerceAtLeast(1f).toDp() }
     val artShape = RoundedCornerShape(currentRadiusDp)
-    val elevationDp = (6f + 22f * progress).dp
+    val elevationDp = ((4f + 16f * progress) * overlayAlpha).dp
 
     Box(modifier = modifier) {
         Box(
@@ -122,17 +124,17 @@ fun PlayerArtworkMorphOverlay(
                 .offset { IntOffset(currentRect.left.roundToInt(), currentRect.top.roundToInt()) }
                 .size(width = widthDp, height = heightDp)
                 .graphicsLayer {
+                    alpha = overlayAlpha
                     shape = artShape
                     clip = true
                     shadowElevation = elevationDp.toPx()
-                    ambientShadowColor = Color.Black.copy(alpha = 0.45f)
-                    spotShadowColor = Color.Black.copy(alpha = 0.62f)
+                    ambientShadowColor = Color.Black.copy(alpha = 0.35f * overlayAlpha)
+                    spotShadowColor = Color.Black.copy(alpha = 0.45f * overlayAlpha)
                 }
                 .clip(artShape)
-                .background(Color(0xFF1F1F26))
                 .border(
-                    width = 0.75.dp,
-                    color = Color.White.copy(alpha = 0.22f),
+                    width = 0.6.dp,
+                    color = Color.White.copy(alpha = 0.22f * overlayAlpha),
                     shape = artShape,
                 )
         ) {

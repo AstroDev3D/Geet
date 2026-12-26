@@ -148,35 +148,47 @@ fun TrackItem(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(4.dp))
                                 .background(accentColor.copy(alpha = if (isDark) 0.18f else 0.10f))
-                                .padding(horizontal = 5.dp, vertical = 1.dp),
+                                .padding(horizontal = 4.dp, vertical = 1.dp),
                         ) {
                             Text(
                                 text = "LOSSLESS",
-                                fontSize = 11.sp,
+                                fontSize = 9.5.sp,
                                 color = accentColor,
                                 fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.3.sp,
+                                letterSpacing = 0.25.sp,
+                                maxLines = 1,
+                                softWrap = false,
                             )
                         }
                         Spacer(modifier = Modifier.width(6.dp))
                     }
                     Text(
-                        text = if (track.durationMs > 0L) "${track.artist} · $durStr" else track.artist,
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontSize = 13.sp,
-                            fontFeatureSettings = "tnum",
-                        ),
+                        text = track.artist,
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
                         color = secondaryTextColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
+                    if (track.durationMs > 0L) {
+                        Text(
+                            text = " · $durStr",
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontSize = 13.sp,
+                                fontFeatureSettings = "tnum",
+                            ),
+                            color = secondaryTextColor,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
                 }
             }
 
             if (showLikeButton) {
                 IconButton(
                     onClick = onLikeToggle,
-                    modifier = Modifier.size(48.dp),
+                    modifier = Modifier.size(40.dp),
                 ) {
                     Icon(
                         painter = painterResource(
@@ -193,7 +205,7 @@ fun TrackItem(
 
             IconButton(
                 onClick = onShowOptions,
-                modifier = Modifier.size(48.dp),
+                modifier = Modifier.size(40.dp),
             ) {
                 Icon(
                     painter = painterResource(SolarIcons.MoreDots),

@@ -586,13 +586,21 @@ private fun PearActionPill(
                 if (primary) c.accent
                 else if (c.isDark) Color.White.copy(alpha = 0.11f)
                 else Color.Black.copy(alpha = 0.055f)
-            ),
+            )
+            .padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, null, tint = if (primary) Color.White else c.accent, modifier = Modifier.size(22.dp))
         Spacer(Modifier.width(6.dp))
-        Text(label, style = AppTheme.type.headline, color = if (primary) Color.White else c.accent)
+        Text(
+            label,
+            style = AppTheme.type.headline,
+            color = if (primary) Color.White else c.accent,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

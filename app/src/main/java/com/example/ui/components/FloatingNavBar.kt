@@ -1,8 +1,7 @@
 package com.example.ui.components
 
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -10,15 +9,13 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.drag
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -65,17 +62,16 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.AppTheme
 import com.example.ui.utils.LocalReduceMotion
+import com.example.ui.utils.Motion
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -90,13 +86,22 @@ class FloatingTabBarScrollConnection : NestedScrollConnection {
     var isScrollingDown by mutableStateOf(false)
         private set
 
+    private var accumulatedDelta = 0f
+
     override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-        if (available.y < -8f) isScrollingDown = true
-        else if (available.y > 8f) isScrollingDown = false
+        val dy = available.y
+        if (dy < -1f) {
+            accumulatedDelta = if (accumulatedDelta < 0f) accumulatedDelta + dy else dy
+            if (accumulatedDelta < -36f) isScrollingDown = true
+        } else if (dy > 1f) {
+            accumulatedDelta = if (accumulatedDelta > 0f) accumulatedDelta + dy else dy
+            if (accumulatedDelta > 24f) isScrollingDown = false
+        }
         return Offset.Zero
     }
 
     fun reset() {
+        accumulatedDelta = 0f
         isScrollingDown = false
     }
 }
@@ -106,7 +111,7 @@ fun rememberFloatingTabBarScrollConnection(): FloatingTabBarScrollConnection =
     remember { FloatingTabBarScrollConnection() }
 
 /**
- * Exact Pear Music BottomChrome with spring-morphing inline minimization,
+ * Exact Pear Music BottomChrome with unified, non-overlapping collapse choreography,
  * magnifying lift-lens tab bar tied live to [pagerState], and detached Search circle.
  */
 @Composable
@@ -124,69 +129,62 @@ fun PearBottomChrome(
     backdropFrozen: () -> Boolean,
     playerAccessory: @Composable (compact: Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    isOnSubRoute: Boolean = false,
+    highlightTabIndex: Int? = null,
 ) {
     val reduceMotion = LocalReduceMotion.current
     val effectiveMinimized = showNavigationBar && showPlayerAccessory && isMinimized && !reduceMotion
 
+    val collapseProgress by animateFloatAsState(
+        targetValue = if (effectiveMinimized) 1f else 0f,
+        animationSpec = spring(dampingRatio = 1.0f, stiffness = 420f),
+        label = "pearCollapseProgress",
+    )
+    // Phase-separated curves guarantee tab bar shrinks BEFORE mini player drops inline (zero overlap!)
+    val tabShrinkT = Motion.smoothStep(Motion.subProgress(collapseProgress, 0.00f, 0.62f))
+    val miniDropT = Motion.smoothStep(Motion.subProgress(collapseProgress, 0.28f, 1.00f))
+    val fullTabAlpha = 1f - Motion.smoothStep(Motion.subProgress(collapseProgress, 0.00f, 0.34f))
+    val compactIconAlpha = Motion.smoothStep(Motion.subProgress(collapseProgress, 0.44f, 0.88f))
+    val isMiniCompact = collapseProgress > 0.55f
+
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val width = maxWidth
-        val morphSpring = spring<Dp>(dampingRatio = 0.8f, stiffness = 420f)
         val trailingSize = if (onSearchClick != null) PearBarHeight else 0.dp
         val trailingGap = if (onSearchClick != null) PearChromeGap else 0.dp
-
-        val rowHeight by animateDpAsState(
-            targetValue = if (effectiveMinimized) PearCompactHeight else PearBarHeight,
-            animationSpec = morphSpring,
-            label = "pearRowH",
-        )
-        val tabWidth by animateDpAsState(
-            targetValue = if (effectiveMinimized) PearCompactHeight else (width - trailingSize - trailingGap).coerceAtLeast(120.dp),
-            animationSpec = morphSpring,
-            label = "pearTabW",
-        )
-        val miniX by animateDpAsState(
-            targetValue = if (effectiveMinimized) PearCompactHeight + PearChromeGap else 0.dp,
-            animationSpec = morphSpring,
-            label = "pearMiniX",
-        )
-        val miniW by animateDpAsState(
-            targetValue = if (effectiveMinimized) {
-                (width - (PearCompactHeight + PearChromeGap) * (if (onSearchClick != null) 2 else 1)).coerceAtLeast(120.dp)
-            } else width,
-            animationSpec = morphSpring,
-            label = "pearMiniW",
-        )
-        val miniH by animateDpAsState(
-            targetValue = if (effectiveMinimized) PearCompactHeight else PearMiniHeight,
-            animationSpec = morphSpring,
-            label = "pearMiniH",
-        )
         val totalHeight = (if (showNavigationBar) PearBarHeight else 0.dp) +
             (if (showPlayerAccessory) PearMiniHeight + (if (showNavigationBar) PearChromeGap else 0.dp) else 0.dp)
-        val miniY by animateDpAsState(
-            targetValue = if (effectiveMinimized) (totalHeight - PearCompactHeight).coerceAtLeast(0.dp) else 0.dp,
-            animationSpec = morphSpring,
-            label = "pearMiniY",
-        )
+
+        val rowHeight = PearBarHeight + (PearCompactHeight - PearBarHeight) * tabShrinkT
+        val expandedTabWidth = (width - trailingSize - trailingGap).coerceAtLeast(120.dp)
+        val tabWidth = expandedTabWidth + (PearCompactHeight - expandedTabWidth) * tabShrinkT
+        val compactMiniWidth = (width - (PearCompactHeight + PearChromeGap) * (if (onSearchClick != null) 2 else 1)).coerceAtLeast(120.dp)
+        val miniX = (PearCompactHeight + PearChromeGap) * miniDropT
+        val miniW = width + (compactMiniWidth - width) * miniDropT
+        val miniH = PearMiniHeight + (PearCompactHeight - PearMiniHeight) * miniDropT
+        val miniY = ((totalHeight - PearCompactHeight).coerceAtLeast(0.dp)) * miniDropT
 
         Box(Modifier.fillMaxWidth().height(totalHeight.coerceAtLeast(0.dp))) {
             AnimatedVisibility(
                 visible = showPlayerAccessory,
-                enter = fadeIn() + scaleIn(initialScale = 0.9f),
-                exit = fadeOut() + scaleOut(targetScale = 0.9f),
+                enter = fadeIn() + scaleIn(initialScale = 0.92f),
+                exit = fadeOut() + scaleOut(targetScale = 0.92f),
                 modifier = Modifier
                     .offset(x = miniX, y = miniY)
                     .width(miniW)
                     .height(miniH),
             ) {
-                playerAccessory(effectiveMinimized)
+                playerAccessory(isMiniCompact)
             }
 
             if (showNavigationBar) {
                 PearGlassTabBar(
                     items = items,
                     pagerState = pagerState,
-                    compact = effectiveMinimized,
+                    compact = isMiniCompact,
+                    fullTabAlpha = fullTabAlpha,
+                    compactIconAlpha = compactIconAlpha,
+                    isOnSubRoute = isOnSubRoute,
+                    highlightTabIndex = highlightTabIndex,
                     isReducedTransparency = isReducedTransparency,
                     backdropFrozen = backdropFrozen,
                     onSelect = onSelect,
@@ -223,6 +221,10 @@ internal fun PearGlassTabBar(
     onPreview: (Int) -> Unit,
     onExpand: () -> Unit,
     modifier: Modifier,
+    fullTabAlpha: Float = if (compact) 0f else 1f,
+    compactIconAlpha: Float = if (compact) 1f else 0f,
+    isOnSubRoute: Boolean = false,
+    highlightTabIndex: Int? = null,
 ) {
     val c = AppTheme.colors
     val glassConfig = LocalGlassEffectConfig.current
@@ -251,31 +253,38 @@ internal fun PearGlassTabBar(
             )
             .testTag("bottom_navigation_bar"),
     ) {
-        Crossfade(compact, animationSpec = tween(180), label = "pearTabCompact") { isCompact ->
-            if (isCompact) {
-                val item = items.getOrNull(pagerState.currentPage) ?: items.firstOrNull()
-                Box(
-                    Modifier.fillMaxSize().bounceClick(pressedScale = 0.88f, onClick = onExpand),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    val iconRes = item?.selectedIconRes ?: item?.unselectedIconRes
-                    if (iconRes != null) {
-                        Icon(
-                            painter = painterResource(iconRes),
-                            contentDescription = item?.label,
-                            tint = c.accent,
-                            modifier = Modifier.size(25.dp),
-                        )
-                    }
-                }
-            } else {
+        if (fullTabAlpha > 0.01f) {
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = fullTabAlpha }) {
                 PearTabRow(
                     items = items,
                     pagerState = pagerState,
+                    isOnSubRoute = isOnSubRoute,
+                    highlightTabIndex = highlightTabIndex,
                     onSelect = onSelect,
                     onPreview = onPreview,
                     onLift = { lift = it },
                 )
+            }
+        }
+        if (compactIconAlpha > 0.01f) {
+            val activeIdx = (highlightTabIndex ?: pagerState.currentPage).coerceIn(0, (items.size - 1).coerceAtLeast(0))
+            val item = items.getOrNull(activeIdx) ?: items.firstOrNull()
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = compactIconAlpha }
+                    .bounceClick(pressedScale = 0.88f, onClick = onExpand),
+                contentAlignment = Alignment.Center,
+            ) {
+                val iconRes = item?.selectedIconRes ?: item?.unselectedIconRes
+                if (iconRes != null) {
+                    Icon(
+                        painter = painterResource(iconRes),
+                        contentDescription = item?.label,
+                        tint = c.accent,
+                        modifier = Modifier.size(25.dp),
+                    )
+                }
             }
         }
     }
@@ -283,14 +292,17 @@ internal fun PearGlassTabBar(
 
 /**
  * Exact Pear Music TabRow with the iOS 26/27 lens:
- * - Selection indicator rides `pagerState.currentPage + pagerState.currentPageOffsetFraction` live!
- * - Press-and-hold (170ms) or swipe lifts a magnifying glass bubble that scales the lens & nearby tabs
- *   and smoothly animates the HorizontalPager live as you slide.
+ * - Selection indicator rides `pagerState.currentPage + pagerState.currentPageOffsetFraction` live
+ *   (or locks to [highlightTabIndex] while viewing a sub-route like Liked Songs).
+ * - On sub-routes, taps commit immediately with zero swallowed gestures or hidden pager churn.
+ * - On primary tabs, press-and-hold (220ms) or horizontal drag lifts the magnifying glass lens.
  */
 @Composable
 private fun PearTabRow(
     items: List<NavItemData>,
     pagerState: PagerState,
+    isOnSubRoute: Boolean,
+    highlightTabIndex: Int?,
     onSelect: (Int) -> Unit,
     onPreview: (Int) -> Unit,
     onLift: (Float) -> Unit,
@@ -301,6 +313,7 @@ private fun PearTabRow(
     val reduceMotion = LocalReduceMotion.current
     val select by rememberUpdatedState(onSelect)
     val preview by rememberUpdatedState(onPreview)
+    val onSubRouteState by rememberUpdatedState(isOnSubRoute)
 
     BoxWithConstraints(Modifier.fillMaxSize().padding(4.dp)) {
         val count = items.size.coerceAtLeast(1)
@@ -319,7 +332,8 @@ private fun PearTabRow(
         )
         LaunchedEffect(lift) { onLift(lift) }
 
-        val pagePos = pagerState.currentPage + pagerState.currentPageOffsetFraction
+        val pagePos = highlightTabIndex?.toFloat()
+            ?: (pagerState.currentPage + pagerState.currentPageOffsetFraction)
         val restCenter = (pagePos.coerceIn(0f, (count - 1).toFloat()) + 0.5f) * itemPx
         val center = if (dragging) dragX else restCenter
 
@@ -332,13 +346,29 @@ private fun PearTabRow(
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         val tapped = indexAt(down.position.x)
-                        val outcome = withTimeoutOrNull(170L) {
+                        if (onSubRouteState) {
+                            val up = waitForUpOrCancellation()
+                            if (up != null) {
+                                up.consume()
+                                select(indexAt(up.position.x))
+                            }
+                            return@awaitEachGesture
+                        }
+
+                        val outcome = withTimeoutOrNull(220L) {
                             awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() } ?: PearTapUp
                         }
                         if (outcome === PearTapUp) {
                             select(tapped)
                             return@awaitEachGesture
                         }
+                        // Guard against pointer lifting at the exact timeout boundary
+                        val stillPressed = currentEvent.changes.any { it.id == down.id && it.pressed }
+                        if (!stillPressed) {
+                            select(tapped)
+                            return@awaitEachGesture
+                        }
+
                         dragging = true
                         dragX = down.position.x.coerceIn(itemPx / 2, widthPx - itemPx / 2)
                         hovered = tapped
@@ -353,7 +383,7 @@ private fun PearTabRow(
                                 preview(idx)
                             }
                         }
-                        val target = hovered
+                        val target = hovered.coerceIn(0, count - 1)
                         dragging = false
                         hovered = -1
                         select(target)
@@ -443,7 +473,6 @@ private fun DetachedSearchCircle(
 ) {
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val glassConfig = LocalGlassEffectConfig.current
-    val interactionSource = remember { MutableInteractionSource() }
     val effectiveConfig = rememberNavGlassConfig(glassConfig, isDark, isReducedTransparency)
 
     Box(
@@ -489,16 +518,16 @@ private fun rememberNavGlassConfig(
             surfaceTintColor = if (glassConfig.surfaceTintColor.isSpecified) {
                 glassConfig.surfaceTintColor
             } else if (isDark) {
-                Color(0xFF2A2A2E)
+                Color(0xFF222226)
             } else {
                 Color(0xFFFBFBFD)
             },
             surfaceOpacity = if (!navGlassEnabled) {
-                0.92f
+                0.94f
             } else if (isDark) {
-                glassConfig.surfaceOpacity.coerceIn(0.32f, 0.72f)
+                glassConfig.surfaceOpacity.coerceIn(0.60f, 0.82f)
             } else {
-                glassConfig.surfaceOpacity.coerceIn(0.54f, 0.82f)
+                glassConfig.surfaceOpacity.coerceIn(0.74f, 0.90f)
             },
         )
     }

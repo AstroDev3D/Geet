@@ -96,15 +96,18 @@ fun PearBlurredImage(
     coverData: Any?,
     modifier: Modifier = Modifier,
     saturation: Float = 1f,
+    blurWidth: Int = 64,
+    blurRadius: Int = 4,
     layer: GraphicsLayerScope.() -> Unit = {},
 ) {
     val context = LocalContext.current
-    val request = remember(coverData) {
+    val request = remember(coverData, blurWidth, blurRadius) {
         ImageRequest.Builder(context)
             .data(coverData)
             .size(226)
+            .memoryCacheKey("pear-blur-$coverData-$blurWidth-$blurRadius")
             .allowHardware(false)
-            .transformations(SoftBlurTransformation())
+            .transformations(SoftBlurTransformation(width = blurWidth, radius = blurRadius))
             .build()
     }
     AsyncImage(

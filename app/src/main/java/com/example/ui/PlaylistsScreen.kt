@@ -267,7 +267,7 @@ fun PlaylistsScreen(
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .pearAppear(i.coerceAtMost(8))
+                        .animateItem()
                         .clickable { onNavigateToPlaylist(playlist.id.toLong()) }
                         .padding(start = PearGutter),
                     verticalAlignment = Alignment.CenterVertically,

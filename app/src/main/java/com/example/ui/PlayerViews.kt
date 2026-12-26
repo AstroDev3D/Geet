@@ -57,6 +57,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -1156,8 +1157,23 @@ fun LyricsView(lyricsListState: LazyListState, trackViewModel: TrackViewModel, c
             Box(modifier = Modifier.fillMaxSize()) {
                 LazyColumn(
                     state = lyricsListState,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 20.dp, top = 48.dp, end = 20.dp, bottom = 120.dp),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+                        .drawWithContent {
+                            drawContent()
+                            drawRect(
+                                brush = Brush.verticalGradient(
+                                    0.00f to Color.Transparent,
+                                    0.06f to Color.Black,
+                                    0.78f to Color.Black,
+                                    0.94f to Color.Black.copy(alpha = 0.25f),
+                                    1.00f to Color.Transparent,
+                                ),
+                                blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+                            )
+                        },
+                    contentPadding = PaddingValues(start = 20.dp, top = 48.dp, end = 20.dp, bottom = 156.dp),
                     horizontalAlignment = columnAlign
                 ) {
                     itemsIndexed(parsedLrc, key = { index, _ -> "lyric_$index" }) { index, line ->
@@ -1186,7 +1202,7 @@ fun LyricsView(lyricsListState: LazyListState, trackViewModel: TrackViewModel, c
                 ) {
                     ExtendedFloatingActionButton(
                         onClick = { followCurrentLyric = true },
-                        containerColor = Color.White.copy(alpha = 0.22f),
+                        containerColor = Color(0xFF1C1C1E).copy(alpha = 0.90f),
                         contentColor = Color.White,
                         icon = { Icon(Icons.Default.MyLocation, "Jump to current lyric") },
                         text = { Text("Sync Lyrics", fontWeight = FontWeight.SemiBold) }

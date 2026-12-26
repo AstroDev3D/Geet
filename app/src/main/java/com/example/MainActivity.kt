@@ -168,6 +168,8 @@ class MainActivity : ComponentActivity() {
                 val backdropFreeze = rememberBackdropFreeze(settleWindowMs = 0L)
                 val floatingNavScrollConnection = rememberFloatingTabBarScrollConnection()
                 var librarySearchRequestId by remember { mutableIntStateOf(0) }
+                var libraryResetRequestId by remember { mutableIntStateOf(0) }
+                var subRouteOriginTab by remember { mutableIntStateOf(0) }
                 val scope = rememberCoroutineScope()
 
                 val captureBackdropEnabled = glassAllowed &&
@@ -229,6 +231,7 @@ class MainActivity : ComponentActivity() {
                             val navController = rememberNavController()
                             val navBackStackEntry by navController.currentBackStackEntryAsState()
                             val currentRoute = navBackStackEntry?.destination?.route ?: ROUTE_TABS
+                            val isOnSubRoute = currentRoute != ROUTE_TABS
                             val navTransitionFreeze = rememberNavTransitionFreeze(currentRoute = currentRoute)
 
                             val currentTrack by trackViewModel.currentTrack.collectAsStateWithLifecycle()
@@ -240,6 +243,12 @@ class MainActivity : ComponentActivity() {
                             LaunchedEffect(pagerState) {
                                 snapshotFlow { pagerState.currentPage }.collect {
                                     floatingNavScrollConnection.reset()
+                                }
+                            }
+                            LaunchedEffect(currentRoute) {
+                                floatingNavScrollConnection.reset()
+                                if (currentRoute == ROUTE_TABS) {
+                                    subRouteOriginTab = pagerState.currentPage
                                 }
                             }
                             LaunchedEffect(currentTrack) {
@@ -281,24 +290,37 @@ class MainActivity : ComponentActivity() {
 
                             val selectTab: (Int) -> Unit = { index ->
                                 val safeIndex = index.coerceIn(0, navItems.lastIndex)
+                                val liveRoute = navController.currentDestination?.route ?: ROUTE_TABS
+                                val leavingSubRoute = liveRoute != ROUTE_TABS
                                 if (playerSheetState.isExpanded) {
                                     playerSheetState.collapseSoft { trackViewModel.dismissPlayerBottomSheet() }
                                 }
-                                if (currentRoute != ROUTE_TABS) {
-                                    navController.popBackStack(ROUTE_TABS, inclusive = false)
+                                if (safeIndex == 1) {
+                                    libraryResetRequestId++
                                 }
                                 floatingNavScrollConnection.reset()
-                                scope.launch {
-                                    if (reduceMotion) pagerState.scrollToPage(safeIndex)
-                                    else pagerState.animateScrollToPage(safeIndex, animationSpec = PearTabSpring)
+                                subRouteOriginTab = safeIndex
+                                if (leavingSubRoute) {
+                                    scope.launch {
+                                        pagerState.scrollToPage(safeIndex)
+                                    }
+                                    navController.popBackStack(ROUTE_TABS, inclusive = false)
+                                } else {
+                                    scope.launch {
+                                        if (reduceMotion) pagerState.scrollToPage(safeIndex)
+                                        else pagerState.animateScrollToPage(safeIndex, animationSpec = PearTabSpring)
+                                    }
                                 }
                             }
 
                             val previewTab: (Int) -> Unit = { index ->
-                                val safeIndex = index.coerceIn(0, navItems.lastIndex)
-                                scope.launch {
-                                    if (reduceMotion) pagerState.scrollToPage(safeIndex)
-                                    else pagerState.animateScrollToPage(safeIndex, animationSpec = PearTabSpring)
+                                val liveRoute = navController.currentDestination?.route ?: ROUTE_TABS
+                                if (liveRoute == ROUTE_TABS) {
+                                    val safeIndex = index.coerceIn(0, navItems.lastIndex)
+                                    scope.launch {
+                                        if (reduceMotion) pagerState.scrollToPage(safeIndex)
+                                        else pagerState.animateScrollToPage(safeIndex, animationSpec = PearTabSpring)
+                                    }
                                 }
                             }
 
@@ -334,21 +356,19 @@ class MainActivity : ComponentActivity() {
                                             startDestination = ROUTE_TABS,
                                             enterTransition = {
                                                 if (reduceMotion) fadeIn(tween(Motion.ReducedMotionFadeMs))
-                                                else slideInHorizontally(tween(400, easing = PearPushEasing)) { it }
+                                                else slideInHorizontally(tween(340, easing = PearPushEasing)) { it }
                                             },
                                             exitTransition = {
                                                 if (reduceMotion) fadeOut(tween(Motion.ReducedMotionFadeMs))
-                                                else slideOutHorizontally(tween(400, easing = PearPushEasing)) { -it / 4 } +
-                                                    fadeOut(tween(400), targetAlpha = 0.5f)
+                                                else slideOutHorizontally(tween(340, easing = PearPushEasing)) { -it / 4 }
                                             },
                                             popEnterTransition = {
                                                 if (reduceMotion) fadeIn(tween(Motion.ReducedMotionFadeMs))
-                                                else slideInHorizontally(tween(400, easing = PearPushEasing)) { -it / 4 } +
-                                                    fadeIn(tween(400), initialAlpha = 0.5f)
+                                                else slideInHorizontally(tween(340, easing = PearPushEasing)) { -it / 4 }
                                             },
                                             popExitTransition = {
                                                 if (reduceMotion) fadeOut(tween(Motion.ReducedMotionFadeMs))
-                                                else slideOutHorizontally(tween(400, easing = PearPushEasing)) { it }
+                                                else slideOutHorizontally(tween(340, easing = PearPushEasing)) { it }
                                             },
                                             modifier = Modifier.fillMaxSize(),
                                         ) {
@@ -386,8 +406,14 @@ class MainActivity : ComponentActivity() {
                                                                 onNavigateToSettings = { navController.navigate("settings") },
                                                                 onNavigateToDownloaded = { selectTab(1) },
                                                                 onNavigateToPlaylists = { selectTab(2) },
-                                                                onNavigateToLiked = { navController.navigate("liked") },
-                                                                onNavigateToRecent = { navController.navigate("recent") },
+                                                                onNavigateToLiked = {
+                                                                    subRouteOriginTab = 0
+                                                                    navController.navigate("liked")
+                                                                },
+                                                                onNavigateToRecent = {
+                                                                    subRouteOriginTab = 0
+                                                                    navController.navigate("recent")
+                                                                },
                                                                 trackViewModel = trackViewModel,
                                                                 themeViewModel = themeViewModel,
                                                                 bottomInset = bottomInset,
@@ -398,10 +424,14 @@ class MainActivity : ComponentActivity() {
                                                                 trackViewModel = trackViewModel,
                                                                 bottomInset = bottomInset,
                                                                 searchTriggerId = librarySearchRequestId,
+                                                                resetTriggerId = libraryResetRequestId,
                                                             )
                                                             else -> PlaylistsScreen(
                                                                 onNavigateBack = { selectTab(0) },
-                                                                onNavigateToPlaylist = { id -> navController.navigate("playlist/$id") },
+                                                                onNavigateToPlaylist = { id ->
+                                                                    subRouteOriginTab = 2
+                                                                    navController.navigate("playlist/$id")
+                                                                },
                                                                 trackViewModel = trackViewModel,
                                                                 bottomInset = bottomInset,
                                                             )
@@ -487,8 +517,10 @@ class MainActivity : ComponentActivity() {
                                         pagerState = pagerState,
                                         showNavigationBar = showBottomBar,
                                         showPlayerAccessory = showMiniPlayer,
-                                        isMinimized = floatingNavScrollConnection.isScrollingDown,
+                                        isMinimized = floatingNavScrollConnection.isScrollingDown && !isOnSubRoute,
                                         isReducedTransparency = reduceBlur,
+                                        isOnSubRoute = isOnSubRoute,
+                                        highlightTabIndex = if (isOnSubRoute) subRouteOriginTab else null,
                                         onSelect = selectTab,
                                         onPreview = previewTab,
                                         onExpandBar = { floatingNavScrollConnection.reset() },

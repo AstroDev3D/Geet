@@ -53,13 +53,22 @@ object PlayerMorphMath {
     }
 
     fun miniContentAlpha(progress: Float): Float =
-        1f - Motion.smoothStep(Motion.subProgress(progress, 0.0f, 0.28f))
+        1f - Motion.smoothStep(Motion.subProgress(progress, 0.04f, 0.28f))
+
+    fun containerAlpha(progress: Float): Float =
+        Motion.smoothStep(Motion.subProgress(progress, 0.04f, 0.38f))
 
     fun fullBackdropAlpha(progress: Float): Float =
-        Motion.smoothStep(Motion.subProgress(progress, 0.08f, 0.68f))
+        Motion.smoothStep(Motion.subProgress(progress, 0.06f, 0.72f))
 
     fun fullChromeAlpha(progress: Float): Float =
-        Motion.smoothStep(Motion.subProgress(progress, 0.42f, 0.94f))
+        Motion.smoothStep(Motion.subProgress(progress, 0.44f, 0.94f))
+
+    fun morphOverlayAlpha(progress: Float): Float {
+        val fadeInFromMini = Motion.smoothStep(Motion.subProgress(progress, 0.01f, 0.09f))
+        val fadeOutIntoFull = 1f - Motion.smoothStep(Motion.subProgress(progress, 0.24f, 0.46f))
+        return (fadeInFromMini * fadeOutIntoFull).coerceIn(0f, 1f)
+    }
 
     fun fullChromeTranslationY(progress: Float, maxTravelPx: Float): Float {
         val t = fullChromeAlpha(progress)

@@ -87,7 +87,14 @@ fun SortButton(
                     SortMode.NAME_AZ -> "Name • A–Z"
                     SortMode.NAME_ZA -> "Name • Z–A"
                 }
-                Text(label, color = primaryTextColor, fontSize = 14.sp)
+                Text(
+                    label,
+                    color = primaryTextColor,
+                    fontSize = 14.sp,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                )
                 Spacer(modifier = Modifier.width(4.dp))
                 Icon(
                     imageVector = if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
