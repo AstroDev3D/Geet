@@ -78,7 +78,7 @@ Geet/
 │       │   ├── service/PlaybackService.kt   # Media3 background playback service
 │       │   └── ui/
 │       │       ├── HomeScreen.kt            # iOS large-title home, hero card, OpenUI Bento, carousels
-│       │       ├── DownloadedScreen.kt      # Library with IosSegmentedControl & Solar actions
+│       │       ├── DownloadedScreen.kt      # Library with BitChordSegmentedControl & Solar actions
 │       │       ├── PlaylistsScreen.kt       # Playlists & playlist detail flows
 │       │       ├── LikedScreen.kt / RecentScreen.kt # Capsule action rows & Solar empty states
 │       │       ├── OnboardingScreen.kt      # iOS sheet-style welcome screen

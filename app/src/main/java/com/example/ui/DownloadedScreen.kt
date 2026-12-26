@@ -92,6 +92,17 @@ private data class LibraryGroupSummary(
     val tracks: List<Track>,
 )
 
+private fun formatLibraryStats(list: List<Track>): String {
+    val totalMin = list.sumOf { it.durationMs.coerceAtLeast(0L) } / 60_000L
+    val hours = totalMin / 60L
+    val mins = totalMin % 60L
+    return when {
+        list.isEmpty() -> "No songs yet"
+        hours > 0L -> "${list.size} ${if (list.size == 1) "song" else "songs"} • ${hours}h ${mins}m"
+        else -> "${list.size} ${if (list.size == 1) "song" else "songs"} • ${mins}m"
+    }
+}
+
 @Composable
 fun DownloadedScreen(
     onNavigateBack: () -> Unit,
@@ -248,16 +259,7 @@ fun DownloadedScreen(
     val favoriteCovers = remember(favoriteTracks) { favoriteTracks.mapNotNull { it.coverUrl.takeIf(String::isNotBlank) }.distinct().take(4) }
     val recentCovers = remember(recentTracks) { recentTracks.mapNotNull { it.coverUrl.takeIf(String::isNotBlank) }.distinct().take(4) }
 
-    val totalDurationLabel = remember(tracks) {
-        val totalMin = (tracks.sumOf { it.durationMs.coerceAtLeast(0L) } / 60_000L)
-        val hours = totalMin / 60L
-        val mins = totalMin % 60L
-        when {
-            tracks.isEmpty() -> "No songs yet"
-            hours > 0L -> "${tracks.size} ${if (tracks.size == 1) "song" else "songs"} • ${hours}h ${mins}m"
-            else -> "${tracks.size} ${if (tracks.size == 1) "song" else "songs"} • ${mins}m"
-        }
-    }
+    val totalDurationLabel = remember(tracks) { formatLibraryStats(tracks) }
     var showSearchField by remember { mutableStateOf(false) }
     LaunchedEffect(searchTriggerId) {
         if (searchTriggerId > 0) {
@@ -356,24 +358,33 @@ fun DownloadedScreen(
         }
 
         if (activeGroup != null) {
-            item(key = "group-actions") {
-                Spacer(Modifier.height(6.dp))
+            item(key = "group-subtitle-${activeGroup.name}") {
+                Text(
+                    text = formatLibraryStats(activeGroup.tracks),
+                    style = AppTheme.type.subhead.copy(fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum"),
+                    color = c.secondaryLabel,
+                    modifier = Modifier.padding(horizontal = PearGutter).padding(bottom = 12.dp),
+                )
+            }
+            item(key = "group-actions-${activeGroup.name}") {
                 PearPlayShuffleButtons(
                     onPlay = { trackViewModel.playQueue(activeGroup.tracks, 0) },
                     onShuffle = { trackViewModel.playQueue(activeGroup.tracks.shuffled(), 0) },
                 )
                 Spacer(Modifier.height(10.dp))
             }
-            itemsIndexed(activeGroup.tracks, key = { _, t -> "grp-${t.id}" }) { i, track ->
-                TrackItem(
-                    track = track,
-                    isPlaying = currentTrack?.id == track.id && isPlaying,
-                    isCurrentTrack = currentTrack?.id == track.id,
-                    onClick = { trackViewModel.playQueue(activeGroup.tracks, i) },
-                    onLikeToggle = { trackViewModel.toggleFavorite(track) },
-                    onShowOptions = { showTrackMenu = track },
-                    showDivider = i != activeGroup.tracks.lastIndex,
-                )
+            itemsIndexed(activeGroup.tracks, key = { _, t -> "grp-${activeGroup.name}-${t.id}" }) { i, track ->
+                Box(Modifier.animateItem()) {
+                    TrackItem(
+                        track = track,
+                        isPlaying = currentTrack?.id == track.id && isPlaying,
+                        isCurrentTrack = currentTrack?.id == track.id,
+                        onClick = { trackViewModel.playQueue(activeGroup.tracks, i) },
+                        onLikeToggle = { trackViewModel.toggleFavorite(track) },
+                        onShowOptions = { showTrackMenu = track },
+                        showDivider = i != activeGroup.tracks.lastIndex,
+                    )
+                }
             }
             return@PearScreenScaffold
         }
@@ -449,84 +460,152 @@ fun DownloadedScreen(
         }
 
         if (selectedTab == LibraryTab.ALL_TRACKS) {
-            // BitChord single-row Play | Shuffle | Sort pills (adaptive for narrow phones, zero wrapping!)
+            // Adaptive Play | Shuffle | Sort row matching the reference screenshot with zero wrapping/clipping
             item(key = "action-bar") {
-                Row(
+                val pillShape = com.example.ui.components.SquirclePillShape()
+                val labelStyle = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold)
+                val textMeasurer = androidx.compose.ui.text.rememberTextMeasurer()
+                val density = androidx.compose.ui.platform.LocalDensity.current
+                val sortLabel = when (sortMode) {
+                    SortMode.DATE_NEWEST -> "Newest"
+                    SortMode.DATE_OLDEST -> "Oldest"
+                    SortMode.NAME_AZ -> "A–Z"
+                    SortMode.NAME_ZA -> "Z–A"
+                }
+                androidx.compose.foundation.layout.BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = PearGutter)
                         .padding(bottom = 14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val pillShape = com.example.ui.components.SquirclePillShape()
-                    Row(
-                        modifier = Modifier
-                            .weight(0.94f)
-                            .height(46.dp)
-                            .bounceClick(pressedScale = 0.94f) {
-                                if (sortedTracks.isNotEmpty()) trackViewModel.playQueue(sortedTracks, 0)
-                            }
-                            .clip(pillShape)
-                            .background(c.accent)
-                            .padding(horizontal = 8.dp),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            painter = androidx.compose.ui.res.painterResource(com.example.ui.components.SolarIcons.Play),
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(Modifier.width(5.dp))
-                        Text(
-                            text = "Play",
-                            style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold),
-                            color = Color.White,
+                    val gapDp = 8.dp
+                    val sortBg = if (c.isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.06f)
+                    val shuffleBg = c.accent.copy(alpha = if (c.isDark) 0.20f else 0.13f)
+                    val playMinWidth = with(density) {
+                        textMeasurer.measure("Play", labelStyle, maxLines = 1, softWrap = false).size.width.toDp() + 44.dp
+                    }
+                    val shuffleMinWidth = with(density) {
+                        textMeasurer.measure("Shuffle", labelStyle, maxLines = 1, softWrap = false).size.width.toDp() + 46.dp
+                    }
+                    val sortFullWidth = with(density) {
+                        textMeasurer.measure(
+                            sortLabel,
+                            labelStyle.copy(fontSize = androidx.compose.ui.unit.TextUnit(14f, androidx.compose.ui.unit.TextUnitType.Sp)),
                             maxLines = 1,
                             softWrap = false,
-                        )
+                        ).size.width.toDp() + 62.dp
+                    }
+                    val sortCompactWidth = 58.dp
+                    val useStacked = playMinWidth + shuffleMinWidth + sortCompactWidth + gapDp * 2 > maxWidth
+                    val useCompactSort = !useStacked && (playMinWidth + shuffleMinWidth + sortFullWidth + gapDp * 2 > maxWidth)
+
+                    val playPill: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
+                        Row(
+                            modifier = Modifier
+                                .weight(playMinWidth.value.coerceAtLeast(1f))
+                                .height(46.dp)
+                                .bounceClick(pressedScale = 0.94f) {
+                                    if (sortedTracks.isNotEmpty()) trackViewModel.playQueue(sortedTracks, 0)
+                                }
+                                .clip(pillShape)
+                                .background(c.accent)
+                                .padding(horizontal = 10.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                painter = androidx.compose.ui.res.painterResource(com.example.ui.components.SolarIcons.Play),
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "Play",
+                                style = labelStyle,
+                                color = Color.White,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
+                    val shufflePill: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
+                        Row(
+                            modifier = Modifier
+                                .weight(shuffleMinWidth.value.coerceAtLeast(1f))
+                                .height(46.dp)
+                                .bounceClick(pressedScale = 0.94f) {
+                                    if (sortedTracks.isNotEmpty()) trackViewModel.playQueue(sortedTracks.shuffled(), 0)
+                                }
+                                .clip(pillShape)
+                                .background(shuffleBg)
+                                .padding(horizontal = 10.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                painter = androidx.compose.ui.res.painterResource(com.example.ui.components.SolarIcons.Shuffle),
+                                contentDescription = null,
+                                tint = c.accent,
+                                modifier = Modifier.size(17.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "Shuffle",
+                                style = labelStyle,
+                                color = c.label,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
                     }
 
-                    Row(
-                        modifier = Modifier
-                            .weight(1.18f)
-                            .height(46.dp)
-                            .bounceClick(pressedScale = 0.94f) {
-                                if (sortedTracks.isNotEmpty()) trackViewModel.playQueue(sortedTracks.shuffled(), 0)
+                    if (useStacked) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(gapDp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                playPill()
+                                shufflePill()
                             }
-                            .clip(pillShape)
-                            .background(if (c.isDark) Color.White.copy(alpha = 0.13f) else Color.Black.copy(alpha = 0.07f))
-                            .padding(horizontal = 8.dp),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            painter = androidx.compose.ui.res.painterResource(com.example.ui.components.SolarIcons.Shuffle),
-                            contentDescription = null,
-                            tint = c.accent,
-                            modifier = Modifier.size(17.dp),
-                        )
-                        Spacer(Modifier.width(5.dp))
-                        Text(
-                            text = "Shuffle",
-                            style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold),
-                            color = c.label,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End,
+                            ) {
+                                SortButton(
+                                    currentSortMode = sortMode,
+                                    onSortModeChange = {
+                                        sortMode = it
+                                        prefs.setSortMode("downloaded", it)
+                                    },
+                                    primaryTextColor = c.label,
+                                    controlBgColor = sortBg,
+                                    compact = false,
+                                )
+                            }
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(gapDp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            playPill()
+                            shufflePill()
+                            SortButton(
+                                currentSortMode = sortMode,
+                                onSortModeChange = {
+                                    sortMode = it
+                                    prefs.setSortMode("downloaded", it)
+                                },
+                                primaryTextColor = c.label,
+                                controlBgColor = sortBg,
+                                compact = useCompactSort,
+                            )
+                        }
                     }
-
-                    SortButton(
-                        currentSortMode = sortMode,
-                        onSortModeChange = {
-                            sortMode = it
-                            prefs.setSortMode("downloaded", it)
-                        },
-                        primaryTextColor = c.label,
-                        controlBgColor = if (c.isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.06f),
-                    )
                 }
             }
 

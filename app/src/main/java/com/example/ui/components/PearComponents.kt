@@ -711,6 +711,37 @@ fun BoxScope.PearCollageArt(
                 }
             }
         }
+        effectiveCovers.size == 3 -> Row(Modifier.fillMaxSize()) {
+            TrackCover(
+                coverUrl = effectiveCovers[0],
+                contentDescription = null,
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+            )
+            Column(Modifier.weight(1f).fillMaxHeight()) {
+                TrackCover(
+                    coverUrl = effectiveCovers[1],
+                    contentDescription = null,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                )
+                TrackCover(
+                    coverUrl = effectiveCovers[2],
+                    contentDescription = null,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                )
+            }
+        }
+        effectiveCovers.size == 2 -> Row(Modifier.fillMaxSize()) {
+            TrackCover(
+                coverUrl = effectiveCovers[0],
+                contentDescription = null,
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+            )
+            TrackCover(
+                coverUrl = effectiveCovers[1],
+                contentDescription = null,
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+            )
+        }
         effectiveCovers.isNotEmpty() -> TrackCover(
             coverUrl = effectiveCovers.first(),
             contentDescription = null,

@@ -114,7 +114,7 @@ fun EdgeBlurredCoverBanner(
     edgeBlur: Float,
     opacity: Float,
     height: Dp,
-    backgroundColor: Color,
+    backgroundColor: Color = Color.Transparent,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -138,7 +138,7 @@ fun EdgeBlurredCoverBanner(
             .fillMaxWidth()
             .height(height)
             .clipToBounds()
-            .background(backgroundColor),
+            .then(if (backgroundColor.alpha > 0f) Modifier.background(backgroundColor) else Modifier),
         contentAlignment = Alignment.Center,
     ) {
         // 1. Wide soft ambient halo extending to all sides so outer edges dissolve smoothly into background
@@ -361,7 +361,7 @@ fun CoverPhotoSettingsScreen(
                             edgeBlur = edgeBlur,
                             opacity = if (bannerEnabled) opacity else 0.25f,
                             height = (bannerHeight.heightDp * 0.78f).dp,
-                            backgroundColor = MaterialTheme.colorScheme.background,
+                            backgroundColor = Color.Transparent,
                         )
                     } else {
                         Column(

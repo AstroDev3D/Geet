@@ -61,7 +61,8 @@ fun SortButton(
     currentSortMode: SortMode,
     onSortModeChange: (SortMode) -> Unit,
     primaryTextColor: Color = MaterialTheme.colorScheme.onBackground,
-    controlBgColor: Color = MaterialTheme.colorScheme.surfaceVariant
+    controlBgColor: Color = MaterialTheme.colorScheme.surfaceVariant,
+    compact: Boolean = false,
 ) {
     var expanded by remember { mutableStateOf(false) }
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
@@ -77,27 +78,29 @@ fun SortButton(
                     keyboardController?.hide()
                     expanded = true
                 }
-                .padding(horizontal = 10.dp),
+                .padding(horizontal = if (compact) 12.dp else 10.dp),
             contentAlignment = Alignment.Center,
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = "Sort", tint = primaryTextColor, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                val label = when (currentSortMode) {
-                    SortMode.DATE_NEWEST -> "Newest"
-                    SortMode.DATE_OLDEST -> "Oldest"
-                    SortMode.NAME_AZ -> "A–Z"
-                    SortMode.NAME_ZA -> "Z–A"
+                if (!compact) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    val label = when (currentSortMode) {
+                        SortMode.DATE_NEWEST -> "Newest"
+                        SortMode.DATE_OLDEST -> "Oldest"
+                        SortMode.NAME_AZ -> "A–Z"
+                        SortMode.NAME_ZA -> "Z–A"
+                    }
+                    Text(
+                        label,
+                        color = primaryTextColor,
+                        fontSize = 14.sp,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    )
                 }
-                Text(
-                    label,
-                    color = primaryTextColor,
-                    fontSize = 14.sp,
-                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                )
                 Spacer(modifier = Modifier.width(2.dp))
                 Icon(
                     imageVector = if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
