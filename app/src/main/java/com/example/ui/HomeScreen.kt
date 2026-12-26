@@ -160,16 +160,58 @@ fun HomeScreen(
         backdropUrl = backdropCover,
         backdropGlow = true,
         trailing = {
-            Box(
-                Modifier
-                    .size(36.dp)
-                    .bounceClick(pressedScale = 0.88f, onClick = onNavigateToSettings)
-                    .clip(CircleShape)
-                    .background(if (c.isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f))
-                    .border(0.6.dp, Color.White.copy(alpha = if (c.isDark) 0.20f else 0.55f), CircleShape),
-                contentAlignment = Alignment.Center,
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = c.label, modifier = Modifier.size(20.dp))
+                Box(
+                    Modifier
+                        .size(38.dp)
+                        .bounceClick(pressedScale = 0.88f, onClick = onNavigateToLiked)
+                        .clip(CircleShape)
+                        .background(if (c.isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f))
+                        .border(0.6.dp, Color.White.copy(alpha = if (c.isDark) 0.22f else 0.55f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Favorite,
+                        contentDescription = "Liked Songs",
+                        tint = Color(0xFFFF375F),
+                        modifier = Modifier.size(19.dp),
+                    )
+                }
+                Box(
+                    Modifier
+                        .size(38.dp)
+                        .bounceClick(pressedScale = 0.88f, onClick = onNavigateToRecent)
+                        .clip(CircleShape)
+                        .background(if (c.isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f))
+                        .border(0.6.dp, Color.White.copy(alpha = if (c.isDark) 0.22f else 0.55f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.History,
+                        contentDescription = "Recently Played",
+                        tint = Color(0xFF3A8BFF),
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Box(
+                    Modifier
+                        .size(38.dp)
+                        .bounceClick(pressedScale = 0.88f, onClick = onNavigateToSettings)
+                        .clip(CircleShape)
+                        .background(if (c.isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f))
+                        .border(0.6.dp, Color.White.copy(alpha = if (c.isDark) 0.22f else 0.55f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Settings,
+                        contentDescription = "Settings",
+                        tint = c.label,
+                        modifier = Modifier.size(19.dp),
+                    )
+                }
             }
         },
     ) {
@@ -183,10 +225,10 @@ fun HomeScreen(
         }
 
         // Clean edge-blurred custom Home cover photo with ZERO overlay buttons
-        if (showCoverBanner && coverPhotoFile != null && filter == HomeFilter.ALL) {
+        if (showCoverBanner && filter == HomeFilter.ALL) {
             item(key = "custom-hero") {
                 EdgeBlurredCoverBanner(
-                    photoFile = coverPhotoFile,
+                    photoFile = coverPhotoFile!!,
                     edgeFade = coverEdgeFade,
                     edgeBlur = coverEdgeBlur,
                     opacity = coverBannerOpacity,
@@ -194,45 +236,6 @@ fun HomeScreen(
                     backgroundColor = c.background,
                     modifier = Modifier.padding(bottom = 8.dp),
                 )
-            }
-        }
-
-        // Quick Access 4-button row — identical smooth spring bounce & navigation transitions on ALL 4
-        if (filter == HomeFilter.ALL) {
-            item(key = "quick-access-row") {
-                Column(Modifier.padding(top = 6.dp, bottom = 6.dp)) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = PearGutter),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        QuickAccessPill(
-                            icon = Icons.Rounded.Favorite,
-                            label = "Liked",
-                            tint = Color(0xFFFF375F),
-                            onClick = onNavigateToLiked,
-                        )
-                        QuickAccessPill(
-                            icon = Icons.Rounded.History,
-                            label = "Recent",
-                            tint = Color(0xFF3A8BFF),
-                            onClick = onNavigateToRecent,
-                        )
-                        QuickAccessPill(
-                            icon = Icons.Rounded.LibraryMusic,
-                            label = "Library",
-                            tint = Color(0xFF34C759),
-                            onClick = onNavigateToDownloaded,
-                        )
-                        QuickAccessPill(
-                            icon = Icons.Rounded.AutoAwesome,
-                            label = "Playlists",
-                            tint = Color(0xFF9D7BFF),
-                            onClick = onNavigateToPlaylists,
-                        )
-                    }
-                }
             }
         }
 
@@ -428,50 +431,6 @@ fun HomeScreen(
         } else {
             item(key = "spacer") { Spacer(Modifier.height(12.dp)) }
         }
-    }
-}
-
-@Composable
-private fun QuickAccessPill(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    tint: Color,
-    onClick: () -> Unit,
-) {
-    val c = AppTheme.colors
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
-            .width(74.dp)
-            .bounceClick(pressedScale = 0.90f, onClick = onClick),
-    ) {
-        Box(
-            modifier = Modifier
-                .size(62.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .background(if (c.isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.05f))
-                .border(
-                    width = 0.6.dp,
-                    color = Color.White.copy(alpha = if (c.isDark) 0.14f else 0.45f),
-                    shape = RoundedCornerShape(18.dp),
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = tint,
-                modifier = Modifier.size(26.dp),
-            )
-        }
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = label,
-            style = AppTheme.type.footnote.copy(fontWeight = FontWeight.Medium),
-            color = c.label,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }
 

@@ -69,38 +69,41 @@ fun SortButton(
     Box {
         Box(
             modifier = Modifier
-                .clip(RoundedCornerShape(16.dp))
+                .height(46.dp)
+                .clip(com.example.ui.components.SquirclePillShape())
                 .background(controlBgColor)
-                .clickable { 
+                .clickable {
                     focusManager.clearFocus(force = true)
                     keyboardController?.hide()
-                    expanded = true 
+                    expanded = true
                 }
-                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .padding(horizontal = 12.dp),
+            contentAlignment = Alignment.Center,
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = "Sort", tint = primaryTextColor, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(6.dp))
                 val label = when (currentSortMode) {
-                    SortMode.DATE_NEWEST -> "Date • Newest"
-                    SortMode.DATE_OLDEST -> "Date • Oldest"
-                    SortMode.NAME_AZ -> "Name • A–Z"
-                    SortMode.NAME_ZA -> "Name • Z–A"
+                    SortMode.DATE_NEWEST -> "Newest"
+                    SortMode.DATE_OLDEST -> "Oldest"
+                    SortMode.NAME_AZ -> "A–Z"
+                    SortMode.NAME_ZA -> "Z–A"
                 }
                 Text(
                     label,
                     color = primaryTextColor,
                     fontSize = 14.sp,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
                     maxLines = 1,
                     softWrap = false,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 )
-                Spacer(modifier = Modifier.width(4.dp))
+                Spacer(modifier = Modifier.width(2.dp))
                 Icon(
                     imageVector = if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
                     contentDescription = null,
                     tint = primaryTextColor,
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier.size(16.dp),
                 )
             }
         }
