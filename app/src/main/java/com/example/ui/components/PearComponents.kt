@@ -146,7 +146,7 @@ fun Modifier.bounceClick(
     val pressed by source.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed && !reduceMotion && enabled) pressedScale else 1f,
-        animationSpec = spring(dampingRatio = 0.7f, stiffness = 600f),
+        animationSpec = com.example.ui.utils.Motion.pressSpring(),
         label = "pearBounce",
     )
     this
@@ -366,7 +366,10 @@ fun PearLargeTitle(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        trailing?.invoke(this)
+        if (trailing != null) {
+            Spacer(Modifier.width(8.dp))
+            trailing()
+        }
     }
 }
 
@@ -659,16 +662,44 @@ fun PearNowPlayingBadge(
     }
 }
 
+/**
+ * Shared playlist artwork resolution used consistently across Home, Playlists, and PlaylistDetail:
+ * 1. Custom playlist artwork (verifies `file://` or absolute path still exists on disk).
+ * 2. Distinct non-blank track artwork belonging to this playlist (up to 4 for 2×2 collage).
+ */
+fun resolvePlaylistCovers(
+    customArtworkUri: String?,
+    tracks: List<Track>,
+): List<String> {
+    val custom = customArtworkUri?.trim()?.takeIf { it.isNotEmpty() }
+    val customReadable = custom?.let { raw ->
+        when {
+            raw.startsWith("file://") -> java.io.File(raw.removePrefix("file://")).exists()
+            raw.startsWith("/") -> java.io.File(raw).exists()
+            else -> true
+        }
+    } == true
+    return if (customReadable) {
+        listOf(custom)
+    } else {
+        tracks.mapNotNull { it.coverUrl.trim().takeIf(String::isNotEmpty) }.distinct().take(4)
+    }
+}
+
 /** 2×2 collage of up to 4 covers (or single cover / gradient icon fallback). */
 @Composable
 fun BoxScope.PearCollageArt(
     covers: List<String>,
     icon: ImageVector,
     iconSize: Dp = 52.dp,
+    fallbackCovers: List<String> = emptyList(),
 ) {
+    val primarySingle = covers.singleOrNull()
+    var primaryFailed by remember(primarySingle) { mutableStateOf(false) }
+    val effectiveCovers = if (primaryFailed && fallbackCovers.isNotEmpty()) fallbackCovers else covers
     when {
-        covers.size >= 4 -> Column(Modifier.fillMaxSize()) {
-            covers.take(4).chunked(2).forEach { pair ->
+        effectiveCovers.size >= 4 -> Column(Modifier.fillMaxSize()) {
+            effectiveCovers.take(4).chunked(2).forEach { pair ->
                 Row(Modifier.weight(1f).fillMaxWidth()) {
                     pair.forEach { url ->
                         TrackCover(
@@ -680,10 +711,15 @@ fun BoxScope.PearCollageArt(
                 }
             }
         }
-        covers.isNotEmpty() -> TrackCover(
-            coverUrl = covers.first(),
+        effectiveCovers.isNotEmpty() -> TrackCover(
+            coverUrl = effectiveCovers.first(),
             contentDescription = null,
             modifier = Modifier.fillMaxSize(),
+            onLoadFailed = if (effectiveCovers === covers && fallbackCovers.isNotEmpty()) {
+                { failed -> primaryFailed = failed }
+            } else {
+                null
+            },
         )
         else -> Icon(
             icon,

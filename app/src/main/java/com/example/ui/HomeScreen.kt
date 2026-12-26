@@ -265,15 +265,17 @@ fun HomeScreen(
                             val pl = playlists[idx]
                             val plTracksFlow = remember(pl.id) { trackViewModel.getTracksForPlaylist(pl.id) }
                             val plTracks by plTracksFlow.collectAsStateWithLifecycle(initialValue = emptyList())
-                            val covers = remember(pl.customArtworkUri, plTracks) {
-                                val custom = pl.customArtworkUri?.takeIf { it.isNotBlank() }
-                                if (custom != null) listOf(custom)
-                                else plTracks.mapNotNull { it.coverUrl.takeIf(String::isNotBlank) }.distinct().take(4)
+                            val trackCovers = remember(plTracks) {
+                                plTracks.mapNotNull { it.coverUrl.trim().takeIf(String::isNotEmpty) }.distinct().take(4)
+                            }
+                            val covers = remember(pl.customArtworkUri, trackCovers, plTracks) {
+                                com.example.ui.components.resolvePlaylistCovers(pl.customArtworkUri, plTracks)
                             }
                             HomePlaylistCard(
                                 name = pl.name,
                                 songCount = plTracks.size,
                                 covers = covers,
+                                fallbackCovers = trackCovers,
                                 fallbackGradient = PEAR_PLAYLIST_GRADIENTS[idx % PEAR_PLAYLIST_GRADIENTS.size],
                                 onClick = { onNavigateToPlaylist(pl.id.toLong()) },
                             )
@@ -439,6 +441,7 @@ private fun HomePlaylistCard(
     name: String,
     songCount: Int,
     covers: List<String>,
+    fallbackCovers: List<String> = emptyList(),
     fallbackGradient: List<Color>,
     onClick: () -> Unit,
 ) {
@@ -464,6 +467,7 @@ private fun HomePlaylistCard(
                 covers = covers,
                 icon = Icons.Rounded.LibraryMusic,
                 iconSize = 44.dp,
+                fallbackCovers = fallbackCovers,
             )
             if (covers.isEmpty()) {
                 Box(

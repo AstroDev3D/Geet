@@ -41,7 +41,23 @@ import android.net.Uri
 import coil.compose.AsyncImage
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 
+
+private suspend fun persistPlaylistArtwork(context: android.content.Context, uri: Uri): String =
+    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        runCatching {
+            val dir = java.io.File(context.filesDir, "playlist_covers").apply { mkdirs() }
+            val target = java.io.File(dir, "playlist_cover_${System.currentTimeMillis()}.jpg")
+            val input = context.contentResolver.openInputStream(uri) ?: return@runCatching uri.toString()
+            input.use { src ->
+                java.io.FileOutputStream(target).use { dst ->
+                    src.copyTo(dst)
+                }
+            }
+            "file://${target.absolutePath}"
+        }.getOrElse { uri.toString() }
+    }
 
 @Composable
 fun CreatePlaylistDialog(
@@ -50,7 +66,9 @@ fun CreatePlaylistDialog(
 ) {
     var text by remember { mutableStateOf("") }
     var selectedArtworkUri by remember { mutableStateOf<Uri?>(null) }
+    var isSaving by remember { mutableStateOf(false) }
     val context = LocalView.current.context
+    val scope = rememberCoroutineScope()
     
     val imagePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -105,19 +123,25 @@ fun CreatePlaylistDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    if (text.isNotBlank()) {
+                    if (text.isNotBlank() && !isSaving) {
+                        isSaving = true
+                        val trimmed = text.trim()
+                        val uriToPersist = selectedArtworkUri
                         try { view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY) } catch (e: Exception) {}
-                        onCreatePlaylist(text.trim(), selectedArtworkUri?.toString())
-                        onDismissRequest()
+                        scope.launch {
+                            val savedArt = uriToPersist?.let { persistPlaylistArtwork(context, it) }
+                            onCreatePlaylist(trimmed, savedArt)
+                            onDismissRequest()
+                        }
                     }
                 },
-                enabled = text.isNotBlank()
+                enabled = text.isNotBlank() && !isSaving
             ) {
                 Text("Create")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismissRequest) {
+            TextButton(onClick = onDismissRequest, enabled = !isSaving) {
                 Text("Cancel")
             }
         }
@@ -132,9 +156,12 @@ fun EditPlaylistDialog(
     onSave: (String, String?) -> Unit
 ) {
     var text by remember { mutableStateOf(initialName) }
-    var selectedArtworkUri by remember { mutableStateOf<Uri?>(initialArtwork?.let { Uri.parse(it) }) }
+    var selectedArtworkUri by remember { mutableStateOf<Uri?>(initialArtwork?.takeIf { it.isNotBlank() }?.let { Uri.parse(it) }) }
+    var pickedNewArtwork by remember { mutableStateOf(false) }
+    var isSaving by remember { mutableStateOf(false) }
     val view = LocalView.current
     val context = view.context
+    val scope = rememberCoroutineScope()
     
     val imagePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -147,6 +174,7 @@ fun EditPlaylistDialog(
                 )
             } catch (e: Exception) {}
             selectedArtworkUri = it
+            pickedNewArtwork = true
         }
     }
 
@@ -170,7 +198,10 @@ fun EditPlaylistDialog(
                         }
                     )
                     Spacer(modifier = Modifier.height(8.dp))
-                    TextButton(onClick = { selectedArtworkUri = null }) {
+                    TextButton(onClick = {
+                        selectedArtworkUri = null
+                        pickedNewArtwork = false
+                    }) {
                         Text("Remove Art")
                     }
                 } else {
@@ -191,19 +222,26 @@ fun EditPlaylistDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    if (text.isNotBlank()) {
+                    if (text.isNotBlank() && !isSaving) {
+                        isSaving = true
+                        val trimmed = text.trim()
+                        val uriToSave = selectedArtworkUri
+                        val shouldPersist = pickedNewArtwork && uriToSave != null
                         try { view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY) } catch (e: Exception) {}
-                        onSave(text.trim(), selectedArtworkUri?.toString())
-                        onDismissRequest()
+                        scope.launch {
+                            val savedArt = if (shouldPersist) persistPlaylistArtwork(context, uriToSave!!) else uriToSave?.toString()
+                            onSave(trimmed, savedArt)
+                            onDismissRequest()
+                        }
                     }
                 },
-                enabled = text.isNotBlank()
+                enabled = text.isNotBlank() && !isSaving
             ) {
                 Text("Save")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismissRequest) {
+            TextButton(onClick = onDismissRequest, enabled = !isSaving) {
                 Text("Cancel")
             }
         }

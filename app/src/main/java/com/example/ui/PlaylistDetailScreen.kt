@@ -237,10 +237,11 @@ fun PlaylistDetailScreen(
         )
     }
 
-    val covers = remember(playlist.customArtworkUri, tracks) {
-        val custom = playlist.customArtworkUri?.takeIf { it.isNotBlank() }
-        if (custom != null) listOf(custom)
-        else tracks.mapNotNull { it.coverUrl.takeIf(String::isNotBlank) }.distinct().take(4)
+    val trackCovers = remember(tracks) {
+        tracks.mapNotNull { it.coverUrl.trim().takeIf(String::isNotEmpty) }.distinct().take(4)
+    }
+    val covers = remember(playlist.customArtworkUri, trackCovers, tracks) {
+        com.example.ui.components.resolvePlaylistCovers(playlist.customArtworkUri, tracks)
     }
 
     val backdrop = rememberGlassBackdrop()
@@ -315,6 +316,7 @@ fun PlaylistDetailScreen(
                                     covers = covers,
                                     icon = Icons.AutoMirrored.Rounded.QueueMusic,
                                     iconSize = 72.dp,
+                                    fallbackCovers = trackCovers,
                                 )
                             }
 

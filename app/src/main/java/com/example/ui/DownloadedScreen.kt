@@ -388,9 +388,31 @@ fun DownloadedScreen(
             )
         }
 
-        // Expandable search bar
-        if (showSearchField || localSearchQuery.isNotBlank()) {
-            item(key = "search") {
+        // Expandable search bar with smooth Motion-aware AnimatedVisibility
+        item(key = "search") {
+            val reduceMotion = com.example.ui.utils.LocalReduceMotion.current
+            androidx.compose.animation.AnimatedVisibility(
+                visible = showSearchField || localSearchQuery.isNotBlank(),
+                enter = if (reduceMotion) {
+                    androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(com.example.ui.utils.Motion.ReducedMotionFadeMs))
+                } else {
+                    androidx.compose.animation.fadeIn(com.example.ui.utils.Motion.appear()) +
+                        androidx.compose.animation.expandVertically(
+                            animationSpec = androidx.compose.animation.core.tween(
+                                durationMillis = com.example.ui.utils.Motion.AppearDurationMs,
+                                easing = com.example.ui.utils.Motion.FluidEasing,
+                            ),
+                        )
+                },
+                exit = if (reduceMotion) {
+                    androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(com.example.ui.utils.Motion.ReducedMotionFadeMs))
+                } else {
+                    androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(160, easing = com.example.ui.utils.Motion.QuickEasing)) +
+                        androidx.compose.animation.shrinkVertically(
+                            animationSpec = androidx.compose.animation.core.tween(180, easing = com.example.ui.utils.Motion.QuickEasing),
+                        )
+                },
+            ) {
                 PearSearchField(
                     value = localSearchQuery,
                     onValueChange = { localSearchQuery = it },
@@ -408,6 +430,7 @@ fun DownloadedScreen(
                 onSelect = { idx ->
                     selectedTab = LibraryTab.entries[idx]
                     selectedGroupName = null
+                    coroutineScope.launch { listState.scrollToItem(0) }
                 },
                 modifier = Modifier.padding(horizontal = PearGutter).padding(bottom = 14.dp),
             )
@@ -426,27 +449,27 @@ fun DownloadedScreen(
         }
 
         if (selectedTab == LibraryTab.ALL_TRACKS) {
-            // BitChord single-row Play | Shuffle | Sort pills (zero mid-word wrapping!)
+            // BitChord single-row Play | Shuffle | Sort pills (adaptive for narrow phones, zero wrapping!)
             item(key = "action-bar") {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = PearGutter)
                         .padding(bottom = 14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     val pillShape = com.example.ui.components.SquirclePillShape()
                     Row(
                         modifier = Modifier
-                            .weight(1f)
+                            .weight(0.94f)
                             .height(46.dp)
                             .bounceClick(pressedScale = 0.94f) {
                                 if (sortedTracks.isNotEmpty()) trackViewModel.playQueue(sortedTracks, 0)
                             }
                             .clip(pillShape)
                             .background(c.accent)
-                            .padding(horizontal = 12.dp),
+                            .padding(horizontal = 8.dp),
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -456,7 +479,7 @@ fun DownloadedScreen(
                             tint = Color.White,
                             modifier = Modifier.size(16.dp),
                         )
-                        Spacer(Modifier.width(6.dp))
+                        Spacer(Modifier.width(5.dp))
                         Text(
                             text = "Play",
                             style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold),
@@ -468,14 +491,14 @@ fun DownloadedScreen(
 
                     Row(
                         modifier = Modifier
-                            .weight(1.12f)
+                            .weight(1.18f)
                             .height(46.dp)
                             .bounceClick(pressedScale = 0.94f) {
                                 if (sortedTracks.isNotEmpty()) trackViewModel.playQueue(sortedTracks.shuffled(), 0)
                             }
                             .clip(pillShape)
                             .background(if (c.isDark) Color.White.copy(alpha = 0.13f) else Color.Black.copy(alpha = 0.07f))
-                            .padding(horizontal = 12.dp),
+                            .padding(horizontal = 8.dp),
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -485,7 +508,7 @@ fun DownloadedScreen(
                             tint = c.accent,
                             modifier = Modifier.size(17.dp),
                         )
-                        Spacer(Modifier.width(6.dp))
+                        Spacer(Modifier.width(5.dp))
                         Text(
                             text = "Shuffle",
                             style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold),

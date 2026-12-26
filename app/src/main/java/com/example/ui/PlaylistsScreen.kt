@@ -257,10 +257,11 @@ fun PlaylistsScreen(
             itemsIndexed(sortedPlaylists, key = { _, p -> "pl-${p.id}" }) { i, playlist ->
                 val plTracksFlow = remember(playlist.id) { trackViewModel.getTracksForPlaylist(playlist.id) }
                 val plTracks by plTracksFlow.collectAsStateWithLifecycle(initialValue = emptyList())
-                val covers = remember(playlist.customArtworkUri, plTracks) {
-                    val custom = playlist.customArtworkUri?.takeIf { it.isNotBlank() }
-                    if (custom != null) listOf(custom)
-                    else plTracks.mapNotNull { it.coverUrl.takeIf(String::isNotBlank) }.distinct().take(4)
+                val trackCovers = remember(plTracks) {
+                    plTracks.mapNotNull { it.coverUrl.trim().takeIf(String::isNotEmpty) }.distinct().take(4)
+                }
+                val covers = remember(playlist.customArtworkUri, trackCovers, plTracks) {
+                    com.example.ui.components.resolvePlaylistCovers(playlist.customArtworkUri, plTracks)
                 }
                 var menuOpen by remember { mutableStateOf(false) }
 
@@ -282,6 +283,7 @@ fun PlaylistsScreen(
                             covers = covers,
                             icon = Icons.AutoMirrored.Rounded.QueueMusic,
                             iconSize = 26.dp,
+                            fallbackCovers = trackCovers,
                         )
                     }
                     Spacer(Modifier.width(14.dp))

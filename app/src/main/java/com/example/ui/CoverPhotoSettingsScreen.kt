@@ -141,10 +141,11 @@ fun EdgeBlurredCoverBanner(
             .background(backgroundColor),
         contentAlignment = Alignment.Center,
     ) {
-        // 1. Soft blurred ambient halo extending to all edges so sides blur into the background
+        // 1. Wide soft ambient halo extending to all sides so outer edges dissolve smoothly into background
         if (blur > 0.02f) {
             PearBlurredImage(
                 coverData = photoFile,
+                cacheKey = imageKey,
                 blurWidth = 48,
                 blurRadius = (3 + blur * 7f).roundToInt(),
                 saturation = 1.15f,
@@ -156,14 +157,14 @@ fun EdgeBlurredCoverBanner(
                         scaleY = 1.18f
                     }
                     .dualEdgeFadeMask(
-                        horizontalEdge = 0.04f + fade * 0.24f,
-                        verticalTopEdge = 0.02f + fade * 0.16f,
+                        horizontalEdge = 0.05f + fade * 0.26f,
+                        verticalTopEdge = 0.03f + fade * 0.16f,
                         verticalBottomEdge = 0.08f + fade * 0.30f,
                     ),
             )
         }
 
-        // 2. Crisp foreground photo with smooth feathered fade on left, right, top & bottom edges
+        // 2. Crisp foreground photo with smoothstep feathering on left, right, top & bottom edges
         AsyncImage(
             model = sharpRequest,
             contentDescription = "Home Cover Photo",
@@ -172,11 +173,30 @@ fun EdgeBlurredCoverBanner(
                 .fillMaxSize()
                 .graphicsLayer { this.alpha = alpha }
                 .dualEdgeFadeMask(
-                    horizontalEdge = 0.01f + fade * 0.24f,
-                    verticalTopEdge = fade * 0.14f,
-                    verticalBottomEdge = 0.04f + fade * 0.34f,
+                    horizontalEdge = 0.02f + fade * 0.28f,
+                    verticalTopEdge = fade * 0.15f,
+                    verticalBottomEdge = 0.05f + fade * 0.34f,
                 ),
         )
+
+        // 3. Progressive edge-blur band: keeps center crisp while left & right edges optically blur into background
+        if (blur > 0.05f) {
+            PearBlurredImage(
+                coverData = photoFile,
+                cacheKey = imageKey,
+                blurWidth = 64,
+                blurRadius = (2 + blur * 5f).roundToInt(),
+                saturation = 1.05f,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { this.alpha = (blur * 0.88f * alpha).coerceIn(0f, 1f) }
+                    .edgeBlurBandMask(
+                        horizontalBand = 0.10f + fade * 0.26f,
+                        verticalTopEdge = fade * 0.16f,
+                        verticalBottomEdge = 0.06f + fade * 0.34f,
+                    ),
+            )
+        }
     }
 }
 
@@ -195,19 +215,77 @@ private fun Modifier.dualEdgeFadeMask(
             drawRect(
                 brush = Brush.horizontalGradient(
                     0.00f to Color.Transparent,
+                    (hx * 0.25f) to Color.Black.copy(alpha = 0.16f),
+                    (hx * 0.50f) to Color.Black.copy(alpha = 0.50f),
+                    (hx * 0.75f) to Color.Black.copy(alpha = 0.84f),
                     hx to Color.Black,
                     (1f - hx) to Color.Black,
+                    (1f - hx * 0.75f) to Color.Black.copy(alpha = 0.84f),
+                    (1f - hx * 0.50f) to Color.Black.copy(alpha = 0.50f),
+                    (1f - hx * 0.25f) to Color.Black.copy(alpha = 0.16f),
                     1.00f to Color.Transparent,
                 ),
                 blendMode = BlendMode.DstIn,
             )
         }
         if (vt > 0.005f || vb > 0.005f) {
+            val topEnd = vt.coerceAtLeast(0.004f)
+            val botStart = (1f - vb).coerceAtMost(0.996f)
             drawRect(
                 brush = Brush.verticalGradient(
                     0.00f to if (vt > 0.005f) Color.Transparent else Color.Black,
-                    vt.coerceAtLeast(0.001f) to Color.Black,
-                    (1f - vb).coerceAtMost(0.999f) to Color.Black,
+                    (topEnd * 0.50f) to if (vt > 0.005f) Color.Black.copy(alpha = 0.50f) else Color.Black,
+                    topEnd to Color.Black,
+                    botStart to Color.Black,
+                    (1f - vb * 0.50f).coerceIn(botStart, 0.998f) to if (vb > 0.005f) Color.Black.copy(alpha = 0.50f) else Color.Black,
+                    1.00f to if (vb > 0.005f) Color.Transparent else Color.Black,
+                ),
+                blendMode = BlendMode.DstIn,
+            )
+        }
+    }
+
+/**
+ * Masks the blurred transition copy so the center stays 100% sharp (alpha 0), blur ramps up
+ * softly across the left/right edges, and feathers back down to 0 into the background.
+ */
+private fun Modifier.edgeBlurBandMask(
+    horizontalBand: Float,
+    verticalTopEdge: Float,
+    verticalBottomEdge: Float,
+): Modifier = this
+    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        val bw = horizontalBand.coerceIn(0.06f, 0.44f)
+        val peak = (bw * 0.42f).coerceIn(0.02f, bw - 0.02f)
+        val vt = verticalTopEdge.coerceIn(0f, 0.40f)
+        val vb = verticalBottomEdge.coerceIn(0f, 0.48f)
+        drawRect(
+            brush = Brush.horizontalGradient(
+                0.00f to Color.Transparent,
+                (peak * 0.5f) to Color.Black.copy(alpha = 0.35f),
+                peak to Color.Black.copy(alpha = 0.85f),
+                (bw * 0.72f) to Color.Black.copy(alpha = 0.48f),
+                bw to Color.Transparent,
+                (1f - bw) to Color.Transparent,
+                (1f - bw * 0.72f) to Color.Black.copy(alpha = 0.48f),
+                (1f - peak) to Color.Black.copy(alpha = 0.85f),
+                (1f - peak * 0.5f) to Color.Black.copy(alpha = 0.35f),
+                1.00f to Color.Transparent,
+            ),
+            blendMode = BlendMode.DstIn,
+        )
+        if (vt > 0.005f || vb > 0.005f) {
+            val topEnd = vt.coerceAtLeast(0.004f)
+            val botStart = (1f - vb).coerceAtMost(0.996f)
+            drawRect(
+                brush = Brush.verticalGradient(
+                    0.00f to if (vt > 0.005f) Color.Transparent else Color.Black,
+                    (topEnd * 0.50f) to if (vt > 0.005f) Color.Black.copy(alpha = 0.50f) else Color.Black,
+                    topEnd to Color.Black,
+                    botStart to Color.Black,
+                    (1f - vb * 0.50f).coerceIn(botStart, 0.998f) to if (vb > 0.005f) Color.Black.copy(alpha = 0.50f) else Color.Black,
                     1.00f to if (vb > 0.005f) Color.Transparent else Color.Black,
                 ),
                 blendMode = BlendMode.DstIn,
@@ -394,7 +472,7 @@ fun CoverPhotoSettingsScreen(
                 SettingsGroupDivider()
                 SegmentedPreference(
                     title = "Banner Height",
-                    subtitle = "Adjust how tall the cover photo sits above Quick Access",
+                    subtitle = "Adjust how tall the cover banner appears on Home",
                     options = CoverBannerHeight.entries.map { it to it.label },
                     selected = bannerHeight,
                     enabled = photoFile != null && bannerEnabled,
@@ -702,11 +780,14 @@ private fun performCrop(
         val croppedBitmap = Bitmap.createBitmap(source, srcLeft.toInt(), srcTop.toInt(), cropWidth, cropHeight)
         val coversDir = File(context.filesDir, "covers").apply { mkdirs() }
         // Use a timestamped filename so Coil immediately busts cache on re-crop or photo change
-        coversDir.listFiles()?.filter { it.name.startsWith("home_cover_") }?.forEach { it.delete() }
         val targetFile = File(coversDir, "home_cover_${System.currentTimeMillis()}.jpg")
         FileOutputStream(targetFile).use { out ->
             croppedBitmap.compress(Bitmap.CompressFormat.JPEG, 92, out)
         }
+        // Only remove previous cover files after the new image is safely written
+        coversDir.listFiles()
+            ?.filter { it.name.startsWith("home_cover_") && it.absolutePath != targetFile.absolutePath }
+            ?.forEach { runCatching { it.delete() } }
         targetFile
     } catch (e: Exception) {
         e.printStackTrace()

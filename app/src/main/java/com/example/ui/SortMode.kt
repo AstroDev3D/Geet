@@ -77,7 +77,7 @@ fun SortButton(
                     keyboardController?.hide()
                     expanded = true
                 }
-                .padding(horizontal = 12.dp),
+                .padding(horizontal = 10.dp),
             contentAlignment = Alignment.Center,
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {

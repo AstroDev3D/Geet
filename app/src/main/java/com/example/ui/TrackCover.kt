@@ -25,25 +25,40 @@ import java.io.File
 fun TrackCover(
     coverUrl: String?,
     modifier: Modifier = Modifier,
-    contentDescription: String? = null
+    contentDescription: String? = null,
+    onLoadFailed: ((Boolean) -> Unit)? = null,
 ) {
     val context = LocalContext.current
-    val cleanUrl = coverUrl?.ifEmpty { null }
-    val model = remember(cleanUrl) {
-        cleanUrl?.let { if (it.startsWith("file://")) File(it.removePrefix("file://")) else it }
+    val cleanUrl = coverUrl?.trim()?.ifEmpty { null }
+    val modelAndKey = remember(cleanUrl) {
+        cleanUrl?.let { raw ->
+            when {
+                raw.startsWith("file://") -> {
+                    val file = File(raw.removePrefix("file://"))
+                    file to "${file.absolutePath}_${file.lastModified()}"
+                }
+                raw.startsWith("/") -> {
+                    val file = File(raw)
+                    file to "${file.absolutePath}_${file.lastModified()}"
+                }
+                else -> raw to raw
+            }
+        }
     }
-    val request = remember(model, context) {
+    val model = modelAndKey?.first
+    val cacheKey = modelAndKey?.second
+    val request = remember(model, cacheKey, context) {
         model?.let {
             ImageRequest.Builder(context)
                 .data(it)
-                .memoryCacheKey(cleanUrl)
-                .diskCacheKey(cleanUrl)
-                .placeholderMemoryCacheKey(cleanUrl)
+                .memoryCacheKey(cacheKey)
+                .diskCacheKey(cacheKey)
+                .placeholderMemoryCacheKey(cacheKey)
                 .crossfade(false)
                 .build()
         }
     }
-    var loadFailed by remember(cleanUrl) { mutableStateOf(false) }
+    var loadFailed by remember(cleanUrl, cacheKey) { mutableStateOf(false) }
 
     Box(
         modifier = modifier.background(Color(0xFF1F1F24)),
@@ -64,7 +79,11 @@ fun TrackCover(
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
                 onState = { state ->
-                    loadFailed = state is AsyncImagePainter.State.Error
+                    val failed = state is AsyncImagePainter.State.Error
+                    if (failed != loadFailed) {
+                        loadFailed = failed
+                        onLoadFailed?.invoke(failed)
+                    }
                 },
             )
         }

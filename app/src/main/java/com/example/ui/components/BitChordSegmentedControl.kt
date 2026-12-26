@@ -235,10 +235,20 @@ fun BitChordSegmentedControl(
                             .padding(vertical = LABEL_VERTICAL_PADDING),
                         contentAlignment = Alignment.Center,
                     ) {
+                        val targetAlpha = when {
+                            index in disabled -> DISABLED_LABEL_ALPHA
+                            index == selected -> 1f
+                            else -> 0.68f
+                        }
+                        val labelAlpha by animateFloatAsState(
+                            targetValue = targetAlpha,
+                            animationSpec = if (reduceMotion) snap() else spring(PILL_DAMPING, Spring.StiffnessMediumLow),
+                            label = "bcSegAlpha",
+                        )
                         Text(
                             text = label,
                             style = style,
-                            color = if (index in disabled) labelColor.copy(alpha = DISABLED_LABEL_ALPHA) else labelColor,
+                            color = labelColor.copy(alpha = labelAlpha),
                             maxLines = 1,
                             softWrap = false,
                         )
