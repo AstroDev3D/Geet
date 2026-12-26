@@ -123,11 +123,12 @@ internal fun SettingsSection(title: String, content: @Composable () -> Unit) {
     Column {
         Text(
             text = title.uppercase(),
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontWeight = FontWeight.Medium,
+                letterSpacing = 0.6.sp,
+            ),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            letterSpacing = 1.2.sp,
-            modifier = Modifier.padding(start = 8.dp, bottom = 10.dp),
+            modifier = Modifier.padding(start = 6.dp, bottom = 8.dp),
         )
         content()
     }
@@ -135,18 +136,13 @@ internal fun SettingsSection(title: String, content: @Composable () -> Unit) {
 
 @Composable
 internal fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        tonalElevation = 2.dp,
-        shadowElevation = 0.dp,
-    ) {
-        Column(
-            modifier = Modifier.padding(6.dp),
-            content = content,
-        )
-    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)),
+        content = content,
+    )
 }
 
 @Composable
@@ -155,40 +151,35 @@ internal fun SettingsRow(
     title: String,
     subtitle: String,
     onClick: () -> Unit,
-    tint: Color = MaterialTheme.colorScheme.primary,
+    tint: Color = MaterialTheme.colorScheme.onBackground,
     titleColor: Color = MaterialTheme.colorScheme.onBackground,
     showChevron: Boolean = false,
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.97f else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
-        label = "rowScale",
-    )
-
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .scale(scale)
-            .clip(RoundedCornerShape(18.dp))
-            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SettingsRowIcon(icon = icon, tint = tint)
-        Spacer(modifier = Modifier.width(16.dp))
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (tint == MaterialTheme.colorScheme.primary) MaterialTheme.colorScheme.onBackground else tint,
+            modifier = Modifier.size(22.dp),
+        )
+        Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(text = title, color = titleColor, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text(text = title, color = titleColor, style = MaterialTheme.typography.bodyLarge)
             Spacer(modifier = Modifier.height(2.dp))
-            Text(text = subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+            Text(text = subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
         }
         if (showChevron) {
             Icon(
                 imageVector = Icons.Rounded.ChevronRight,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(24.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                modifier = Modifier.size(20.dp),
             )
         }
     }
@@ -201,32 +192,28 @@ internal fun SettingsToggleRow(
     subtitle: String,
     enabled: Boolean,
     onToggle: (Boolean) -> Unit,
-    tint: Color = MaterialTheme.colorScheme.primary,
+    tint: Color = MaterialTheme.colorScheme.onBackground,
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.97f else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
-        label = "toggleScale",
-    )
-
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .scale(scale)
-            .clip(RoundedCornerShape(18.dp))
-            .clickable(interactionSource = interactionSource, indication = null) { onToggle(!enabled) }
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .clickable { onToggle(!enabled) }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SettingsRowIcon(icon = icon, tint = tint)
-        Spacer(modifier = Modifier.width(16.dp))
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (tint == MaterialTheme.colorScheme.primary) MaterialTheme.colorScheme.onBackground else tint,
+            modifier = Modifier.size(22.dp),
+        )
+        Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(text = title, color = MaterialTheme.colorScheme.onBackground, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text(text = title, color = MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.bodyLarge)
             Spacer(modifier = Modifier.height(2.dp))
-            Text(text = subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+            Text(text = subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
         }
+        Spacer(modifier = Modifier.width(12.dp))
         com.example.ui.components.GlassSwitch(
             checked = enabled,
             onCheckedChange = onToggle,
@@ -235,26 +222,13 @@ internal fun SettingsToggleRow(
 }
 
 @Composable
-private fun SettingsRowIcon(icon: ImageVector, tint: Color) {
-    Box(
-        modifier = Modifier
-            .size(48.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(tint.copy(alpha = 0.12f)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = Modifier.size(26.dp))
-    }
-}
-
-@Composable
 internal fun SettingsDivider() {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 4.dp)
-            .height(1.dp)
-            .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+            .padding(start = 52.dp)
+            .height(0.5.dp)
+            .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
     )
 }
 
@@ -264,37 +238,32 @@ internal fun SettingsHubRow(
     title: String,
     value: String,
     onClick: () -> Unit,
-    tint: Color = MaterialTheme.colorScheme.primary,
+    tint: Color = MaterialTheme.colorScheme.onBackground,
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.97f else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
-        label = "hubScale",
-    )
-
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .scale(scale)
-            .clip(RoundedCornerShape(18.dp))
-            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SettingsRowIcon(icon = icon, tint = tint)
-        Spacer(modifier = Modifier.width(16.dp))
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (tint == MaterialTheme.colorScheme.primary) MaterialTheme.colorScheme.onBackground else tint,
+            modifier = Modifier.size(22.dp),
+        )
+        Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(text = title, color = MaterialTheme.colorScheme.onBackground, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text(text = title, color = MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.bodyLarge)
             Spacer(modifier = Modifier.height(2.dp))
-            Text(text = value, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(text = value, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Icon(
             imageVector = Icons.Rounded.ChevronRight,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(24.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+            modifier = Modifier.size(20.dp),
         )
     }
 }
@@ -312,26 +281,11 @@ internal fun SettingsDetailScaffold(
             .background(MaterialTheme.colorScheme.background),
     ) {
         TopAppBar(
-            title = {
-                Text(
-                    text = title,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    fontWeight = FontWeight.Bold,
-                    style = MaterialTheme.typography.headlineSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            },
+            title = {},
             navigationIcon = {
                 IconButton(
                     onClick = onBack,
-                    colors = IconButtonDefaults.iconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        contentColor = MaterialTheme.colorScheme.onBackground,
-                    ),
-                    modifier = Modifier
-                        .padding(start = 8.dp)
-                        .size(44.dp),
+                    modifier = Modifier.padding(start = 6.dp),
                 ) {
                     Icon(imageVector = Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
                 }
@@ -341,10 +295,20 @@ internal fun SettingsDetailScaffold(
         )
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
-            content = content,
-        )
+        ) {
+            item(key = "bc-page-title") {
+                Text(
+                    text = title,
+                    style = com.example.ui.theme.AppTheme.type.largeTitle,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.padding(start = 4.dp, bottom = 4.dp),
+                )
+            }
+            content()
+            item(key = "bc-bottom-space") { Spacer(Modifier.height(28.dp)) }
+        }
     }
 }
 
@@ -547,12 +511,7 @@ private fun SettingsHomeScreen(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = {
-                    Text(
-                        text = "Settings",
-                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                    )
-                },
+                title = {},
                 navigationIcon = {
                     IconButton(
                         onClick = onNavigateBack,
@@ -581,78 +540,51 @@ private fun SettingsHomeScreen(
                 modifier = Modifier
                     .widthIn(max = 680.dp)
                     .fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
-                // 1. Live Search Bar indexed via SettingsSearchCatalog
+                // Large BitChord-style heading
+                item(key = "settings_large_title") {
+                    Text(
+                        text = "Settings",
+                        style = com.example.ui.theme.AppTheme.type.largeTitle,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.padding(start = 4.dp),
+                    )
+                }
+
+                // 1. Clean capsule Search Field indexed via SettingsSearchCatalog
                 item(key = "settings_search_bar") {
-                    OutlinedTextField(
+                    com.example.ui.components.PearSearchField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
-                        placeholder = {
-                            Text(
-                                text = "Search settings (glass, AMOLED, EQ, backup...)",
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Outlined.Search,
-                                contentDescription = "Search settings",
-                            )
-                        },
-                        trailingIcon = {
-                            if (searchQuery.isNotEmpty()) {
-                                IconButton(
-                                    onClick = { searchQuery = "" },
-                                    modifier = Modifier.testTag("settings_search_clear"),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Close,
-                                        contentDescription = "Clear search",
-                                    )
-                                }
-                            }
-                        },
-                        singleLine = true,
-                        shape = RoundedCornerShape(22.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                            focusedBorderColor = MaterialTheme.colorScheme.primary,
-                            unfocusedBorderColor = Color.Transparent,
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("settings_search_input"),
+                        placeholder = "Search settings",
+                        modifier = Modifier.testTag("settings_search_input"),
                     )
                 }
 
                 if (searchQuery.isNotBlank()) {
                     item(key = "settings_search_results") {
                         if (searchResults.isEmpty()) {
-                            Surface(
-                                shape = RoundedCornerShape(24.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                modifier = Modifier.fillMaxWidth(),
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f))
+                                    .padding(24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
-                                Column(
-                                    modifier = Modifier.padding(24.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                ) {
-                                    Text(
-                                        text = "No matching settings",
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Text(
-                                        text = "Try searching for \"Liquid Glass\", \"AMOLED\", \"Equalizer\", \"Excluded folders\", or \"Backup\".",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
+                                Text(
+                                    text = "No matching settings",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "Try \"Liquid Glass\", \"Cover Photo\", \"Equalizer\", or \"Backup\".",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
                         } else {
                             Material3SettingsGroup(title = "Search Results (${searchResults.size})") {
@@ -674,38 +606,31 @@ private fun SettingsHomeScreen(
                         }
                     }
                 } else {
-                    // 2. Profile Hero Card
+                    // 2. Top Profile Card (BitChord Account group style)
                     item(key = "settings_profile_card") {
-                        Surface(
-                            shape = RoundedCornerShape(26.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            tonalElevation = 1.dp,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("settings_category_profile")
-                                .clip(RoundedCornerShape(26.dp))
-                                .clickable { onNavigateTo(SettingsRoute.PROFILE) },
-                        ) {
+                        Material3SettingsGroup {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 16.dp),
+                                    .testTag("settings_category_profile")
+                                    .clickable { onNavigateTo(SettingsRoute.PROFILE) }
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                ProfileAvatar(profile = activeProfile, size = 56)
+                                ProfileAvatar(profile = activeProfile, size = 44)
                                 Spacer(modifier = Modifier.width(14.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = activeProfile?.name ?: "Local Listener",
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.onSurface,
+                                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.onBackground,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     Spacer(modifier = Modifier.height(2.dp))
                                     Text(
-                                        text = "Offline profile · Name, avatar & local preferences",
-                                        style = MaterialTheme.typography.bodySmall,
+                                        text = "Offline profile · Local preferences",
+                                        style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -714,18 +639,19 @@ private fun SettingsHomeScreen(
                                 Icon(
                                     imageVector = Icons.Rounded.ChevronRight,
                                     contentDescription = "Open Profile settings",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                    modifier = Modifier.size(20.dp),
                                 )
                             }
                         }
                     }
 
-                    // 3. Appearance & Liquid Glass
+                    // 3. Appearance, Cover Photo & Liquid Glass
                     item(key = "settings_group_visuals") {
                         Material3SettingsGroup(title = "Appearance & Visuals") {
                             PreferenceEntry(
-                                title = "Appearance & Personalisation",
-                                subtitle = "Theme, AMOLED black, presets, fonts, cover photo & layout",
+                                title = "Appearance",
+                                subtitle = "Theme, AMOLED black, palettes, fonts & layout",
                                 icon = Icons.Outlined.Palette,
                                 trailingText = themeSummary,
                                 testTag = "settings_category_appearance",
@@ -733,8 +659,16 @@ private fun SettingsHomeScreen(
                             )
                             SettingsGroupDivider()
                             PreferenceEntry(
+                                title = "Home Cover Photo",
+                                subtitle = "Custom banner, edge blur, feather fade & height",
+                                icon = Icons.Rounded.Wallpaper,
+                                testTag = "settings_category_cover_photo",
+                                onClick = { onNavigateTo(SettingsRoute.COVER_PHOTO) },
+                            )
+                            SettingsGroupDivider()
+                            PreferenceEntry(
                                 title = "Liquid Glass",
-                                subtitle = "Live preview, glass style, blur, lens refraction, tint & puck",
+                                subtitle = "Glass style, refraction, tint & contrast",
                                 icon = Icons.Default.AutoAwesome,
                                 trailingText = glassSummary,
                                 testTag = "settings_category_liquid_glass",
@@ -743,12 +677,12 @@ private fun SettingsHomeScreen(
                         }
                     }
 
-                    // 4. Player, Audio, Local Library & Queue
+                    // 4. Playback, Audio & Library
                     item(key = "settings_group_audio_library") {
-                        Material3SettingsGroup(title = "Audio, Library & Playback") {
+                        Material3SettingsGroup(title = "Playback & Library") {
                             PreferenceEntry(
                                 title = "Player & Audio",
-                                subtitle = "Equalizer, skip silence, crossfade, speed, volume bar & wake lock",
+                                subtitle = "Equalizer, skip silence, crossfade, speed & volume",
                                 icon = Icons.Outlined.GraphicEq,
                                 trailingText = if (settings.skipSilence) "Skip Silence" else "${settings.defaultPlaybackSpeed}x",
                                 testTag = "settings_category_player_audio",
@@ -756,17 +690,17 @@ private fun SettingsHomeScreen(
                             )
                             SettingsGroupDivider()
                             PreferenceEntry(
-                                title = "Local Music Library",
-                                subtitle = "Import local audio, rescan metadata & excluded SAF folders",
+                                title = "Local Music",
+                                subtitle = "Import local audio, rescan & excluded folders",
                                 icon = Icons.Outlined.FolderCopy,
-                                trailingText = "$trackCount tracks",
+                                trailingText = "$trackCount",
                                 testTag = "settings_category_local_library",
                                 onClick = { onNavigateTo(SettingsRoute.LOCAL_LIBRARY) },
                             )
                             SettingsGroupDivider()
                             PreferenceEntry(
-                                title = "Playback & Queue",
-                                subtitle = "Persistent queue, shuffle/repeat memory, duplicates & task clear",
+                                title = "Queue & Playback",
+                                subtitle = "Persistent queue, shuffle/repeat memory & duplicates",
                                 icon = Icons.AutoMirrored.Outlined.QueueMusic,
                                 testTag = "settings_category_playback_queue",
                                 onClick = { onNavigateTo(SettingsRoute.PLAYBACK_QUEUE) },
@@ -776,10 +710,10 @@ private fun SettingsHomeScreen(
 
                     // 5. Storage, Privacy, Backup & About
                     item(key = "settings_group_data_system") {
-                        Material3SettingsGroup(title = "Storage, Privacy & System") {
+                        Material3SettingsGroup(title = "Storage & System") {
                             PreferenceEntry(
                                 title = "Storage & Cache",
-                                subtitle = "Artwork & lyrics cache limit, breakdown & safe cleanup",
+                                subtitle = "Artwork & lyrics cache limit and cleanup",
                                 icon = Icons.Outlined.Storage,
                                 testTag = "settings_category_storage_cache",
                                 onClick = { onNavigateTo(SettingsRoute.STORAGE_CACHE) },
@@ -787,7 +721,7 @@ private fun SettingsHomeScreen(
                             SettingsGroupDivider()
                             PreferenceEntry(
                                 title = "Privacy & Data",
-                                subtitle = "Listening history toggle, retention window & offline guarantee",
+                                subtitle = "Listening history, retention & offline guarantee",
                                 icon = Icons.Outlined.Shield,
                                 testTag = "settings_category_privacy_data",
                                 onClick = { onNavigateTo(SettingsRoute.PRIVACY_DATA) },
@@ -795,15 +729,15 @@ private fun SettingsHomeScreen(
                             SettingsGroupDivider()
                             PreferenceEntry(
                                 title = "Backup & Restore",
-                                subtitle = "Export or restore settings, glass studio & playlists as JSON",
+                                subtitle = "Export or restore settings & playlists as JSON",
                                 icon = Icons.Outlined.Backup,
                                 testTag = "settings_category_backup_restore",
                                 onClick = { onNavigateTo(SettingsRoute.BACKUP_RESTORE) },
                             )
                             SettingsGroupDivider()
                             PreferenceEntry(
-                                title = "About GEET",
-                                subtitle = "Version $versionName (Build $versionCode) · Licenses & credits",
+                                title = "About Geet",
+                                subtitle = "Version $versionName (Build $versionCode)",
                                 icon = Icons.Outlined.Info,
                                 trailingText = "v$versionName",
                                 testTag = "settings_category_about",

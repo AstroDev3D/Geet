@@ -18,6 +18,11 @@ class ThemeViewModel(private val themePreferences: ThemePreferences) : ViewModel
     val playerStyle: StateFlow<PlayerStyle> = themePreferences.playerStyle
     val playerArtworkColors: StateFlow<Boolean> = themePreferences.playerArtworkColors
     val coverPhotoPath: StateFlow<String?> = themePreferences.coverPhotoPath
+    val coverBannerEnabled: StateFlow<Boolean> = themePreferences.coverBannerEnabled
+    val coverEdgeFade: StateFlow<Float> = themePreferences.coverEdgeFade
+    val coverEdgeBlur: StateFlow<Float> = themePreferences.coverEdgeBlur
+    val coverBannerOpacity: StateFlow<Float> = themePreferences.coverBannerOpacity
+    val coverBannerHeight: StateFlow<CoverBannerHeight> = themePreferences.coverBannerHeight
 
     fun setThemeMode(mode: ThemeMode) { themePreferences.setThemeMode(mode) }
     fun setReduceAnimations(reduce: Boolean) { themePreferences.setReduceAnimations(reduce) }
@@ -30,4 +35,10 @@ class ThemeViewModel(private val themePreferences: ThemePreferences) : ViewModel
     fun setPlayerStyle(style: PlayerStyle) { themePreferences.setPlayerStyle(style) }
     fun setPlayerArtworkColors(enabled: Boolean) { themePreferences.setPlayerArtworkColors(enabled) }
     fun setCoverPhotoPath(path: String?) { themePreferences.setCoverPhotoPath(path) }
+    fun setCoverBannerEnabled(enabled: Boolean) { themePreferences.setCoverBannerEnabled(enabled) }
+    fun setCoverEdgeFade(value: Float) { themePreferences.setCoverEdgeFade(value) }
+    fun setCoverEdgeBlur(value: Float) { themePreferences.setCoverEdgeBlur(value) }
+    fun setCoverBannerOpacity(value: Float) { themePreferences.setCoverBannerOpacity(value) }
+    fun setCoverBannerHeight(height: CoverBannerHeight) { themePreferences.setCoverBannerHeight(height) }
+    fun resetCoverBannerAdjustments() { themePreferences.resetCoverBannerAdjustments() }
 }

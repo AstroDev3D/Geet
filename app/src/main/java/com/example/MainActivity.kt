@@ -356,19 +356,35 @@ class MainActivity : ComponentActivity() {
                                             startDestination = ROUTE_TABS,
                                             enterTransition = {
                                                 if (reduceMotion) fadeIn(tween(Motion.ReducedMotionFadeMs))
-                                                else slideInHorizontally(tween(340, easing = PearPushEasing)) { it }
+                                                else slideInHorizontally(tween(360, easing = PearPushEasing)) { it } +
+                                                    androidx.compose.animation.scaleIn(
+                                                        animationSpec = tween(360, easing = PearPushEasing),
+                                                        initialScale = 0.94f,
+                                                    )
                                             },
                                             exitTransition = {
                                                 if (reduceMotion) fadeOut(tween(Motion.ReducedMotionFadeMs))
-                                                else slideOutHorizontally(tween(340, easing = PearPushEasing)) { -it / 4 }
+                                                else slideOutHorizontally(tween(360, easing = PearPushEasing)) { -it / 4 } +
+                                                    androidx.compose.animation.scaleOut(
+                                                        animationSpec = tween(360, easing = PearPushEasing),
+                                                        targetScale = 0.94f,
+                                                    )
                                             },
                                             popEnterTransition = {
                                                 if (reduceMotion) fadeIn(tween(Motion.ReducedMotionFadeMs))
-                                                else slideInHorizontally(tween(340, easing = PearPushEasing)) { -it / 4 }
+                                                else slideInHorizontally(tween(360, easing = PearPushEasing)) { -it / 4 } +
+                                                    androidx.compose.animation.scaleIn(
+                                                        animationSpec = tween(360, easing = PearPushEasing),
+                                                        initialScale = 0.94f,
+                                                    )
                                             },
                                             popExitTransition = {
                                                 if (reduceMotion) fadeOut(tween(Motion.ReducedMotionFadeMs))
-                                                else slideOutHorizontally(tween(340, easing = PearPushEasing)) { it }
+                                                else slideOutHorizontally(tween(360, easing = PearPushEasing)) { it } +
+                                                    androidx.compose.animation.scaleOut(
+                                                        animationSpec = tween(360, easing = PearPushEasing),
+                                                        targetScale = 0.94f,
+                                                    )
                                             },
                                             modifier = Modifier.fillMaxSize(),
                                         ) {
@@ -413,6 +429,10 @@ class MainActivity : ComponentActivity() {
                                                                 onNavigateToRecent = {
                                                                     subRouteOriginTab = 0
                                                                     navController.navigate("recent")
+                                                                },
+                                                                onNavigateToPlaylist = { id ->
+                                                                    subRouteOriginTab = 0
+                                                                    navController.navigate("playlist/$id")
                                                                 },
                                                                 trackViewModel = trackViewModel,
                                                                 themeViewModel = themeViewModel,

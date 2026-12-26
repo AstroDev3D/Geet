@@ -70,34 +70,49 @@ import com.example.data.settings.LocalGeetSettings
 import com.example.data.settings.argbIntToColor
 import com.example.data.settings.colorToArgbLong
 
+private val BitChordGroupShape = RoundedCornerShape(14.dp)
+private val BitChordRowInset = 16.dp
+private val BitChordIconSize = 22.dp
+private val BitChordIconGap = 14.dp
+private val BitChordTextInset = BitChordRowInset + BitChordIconSize + BitChordIconGap
+
 /**
- * Reusable Material 3 grouped card container adapted from BeatWave's `Material3SettingsGroup`.
+ * Inset grouped card adapted directly from BitChord's `SettingsGroup`:
+ * uppercase secondary header above, 14dp rounded container, optional footer below.
  */
 @Composable
 fun Material3SettingsGroup(
     title: String? = null,
     modifier: Modifier = Modifier,
+    footer: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
         if (!title.isNullOrBlank()) {
             Text(
-                text = title,
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 0.25.sp,
+                text = title.uppercase(),
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.Medium,
+                    letterSpacing = 0.6.sp,
                 ),
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(start = 16.dp, bottom = 8.dp, top = 4.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 6.dp, bottom = 8.dp, top = 6.dp),
             )
         }
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            tonalElevation = 1.dp,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(modifier = Modifier.fillMaxWidth(), content = content)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(BitChordGroupShape)
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)),
+            content = content,
+        )
+        if (!footer.isNullOrBlank()) {
+            Text(
+                text = footer,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 8.dp),
+            )
         }
     }
 }
@@ -105,23 +120,23 @@ fun Material3SettingsGroup(
 @Composable
 fun SettingsGroupDivider() {
     HorizontalDivider(
-        modifier = Modifier.padding(horizontal = 20.dp),
-        thickness = 0.75.dp,
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+        modifier = Modifier.padding(start = BitChordTextInset),
+        thickness = 0.5.dp,
+        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
     )
 }
 
 /**
- * BeatWave-style clickable preference row with leading icon container, title, optional subtitle,
- * trailing badge/value, and chevron.
+ * BitChord-style preference row: bare 22dp leading glyph, title + optional subtitle,
+ * trailing value + 20dp chevron (or custom trailing switch/badge).
  */
 @Composable
 fun PreferenceEntry(
     title: String,
     subtitle: String? = null,
     icon: ImageVector? = null,
-    iconTint: Color = MaterialTheme.colorScheme.primary,
-    iconContainerColor: Color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+    iconTint: Color = MaterialTheme.colorScheme.onBackground,
+    iconContainerColor: Color = Color.Transparent,
     trailingText: String? = null,
     showChevron: Boolean = true,
     enabled: Boolean = true,
@@ -134,49 +149,40 @@ fun PreferenceEntry(
     val titleColor = when {
         !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
         isDestructive -> MaterialTheme.colorScheme.error
-        else -> MaterialTheme.colorScheme.onSurface
+        else -> MaterialTheme.colorScheme.onBackground
     }
-    val resolvedIconTint = if (isDestructive) MaterialTheme.colorScheme.error else iconTint
-    val resolvedIconBg = if (isDestructive) {
-        MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f)
-    } else {
-        iconContainerColor
+    val resolvedIconTint = when {
+        isDestructive -> MaterialTheme.colorScheme.error
+        iconTint == MaterialTheme.colorScheme.primary -> MaterialTheme.colorScheme.onBackground
+        else -> iconTint
     }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = (56f * densityScale).coerceAtLeast(48f).dp)
+            .defaultMinSize(minHeight = (52f * densityScale).coerceAtLeast(48f).dp)
             .let { base -> if (testTag != null) base.testTag(testTag) else base }
             .let { base ->
                 if (onClick != null) base.clickable(enabled = enabled, onClick = onClick) else base
             }
-            .alpha(if (enabled) 1f else 0.55f)
-            .padding(horizontal = 16.dp, vertical = (13f * densityScale).dp),
+            .alpha(if (enabled) 1f else 0.45f)
+            .padding(horizontal = BitChordRowInset, vertical = (12f * densityScale).dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(13.dp))
-                    .background(resolvedIconBg),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = resolvedIconTint,
-                    modifier = Modifier.size(21.dp),
-                )
-            }
-            Spacer(modifier = Modifier.width(14.dp))
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = resolvedIconTint,
+                modifier = Modifier.size(BitChordIconSize),
+            )
+            Spacer(modifier = Modifier.width(BitChordIconGap))
         }
 
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Normal),
                 color = titleColor,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -185,9 +191,9 @@ fun PreferenceEntry(
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 3,
+                    maxLines = 4,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -198,16 +204,17 @@ fun PreferenceEntry(
             trailingContent()
         } else {
             if (!trailingText.isNullOrBlank()) {
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(10.dp))
                 Text(
                     text = trailingText,
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             if (showChevron && onClick != null) {
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(4.dp))
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = null,
@@ -220,7 +227,7 @@ fun PreferenceEntry(
 }
 
 /**
- * BeatWave-style Material 3 toggle preference row.
+ * BitChord-style toggle row with GlassSwitch / iOS toggle.
  */
 @Composable
 fun SwitchPreference(
@@ -251,8 +258,9 @@ fun SwitchPreference(
 }
 
 /**
- * BeatWave-style Material 3 continuous or stepped slider preference row with formatted value badge.
+ * BitChord-style SliderRow: bare icon, inline label + value, minimal track without tick dots.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SliderPreference(
     title: String,
@@ -266,81 +274,76 @@ fun SliderPreference(
     icon: ImageVector? = null,
     testTag: String? = null,
 ) {
-    val densityScale = LocalGeetSettings.current.displayDensity.verticalPaddingScale
+    val colors = SliderDefaults.colors(
+        thumbColor = MaterialTheme.colorScheme.primary,
+        activeTrackColor = MaterialTheme.colorScheme.primary,
+        inactiveTrackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+    )
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .let { if (testTag != null) it.testTag(testTag) else it }
-            .alpha(if (enabled) 1f else 0.5f)
-            .padding(horizontal = 16.dp, vertical = (12f * densityScale).dp),
+            .alpha(if (enabled) 1f else 0.45f)
+            .padding(start = BitChordRowInset, end = BitChordRowInset, top = 12.dp, bottom = 4.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (icon != null) {
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(RoundedCornerShape(11.dp))
-                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(19.dp),
-                    )
-                }
-                Spacer(modifier = Modifier.width(12.dp))
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.size(BitChordIconSize),
+                )
+                Spacer(modifier = Modifier.width(BitChordIconGap))
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                    color = MaterialTheme.colorScheme.onSurface,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onBackground,
                 )
                 if (!subtitle.isNullOrBlank()) {
                     Text(
                         text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
-            Spacer(modifier = Modifier.width(8.dp))
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = MaterialTheme.colorScheme.secondaryContainer,
-            ) {
-                Text(
-                    text = valueLabel,
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                )
-            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Text(
+                text = valueLabel,
+                style = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = "tnum"),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
-        Spacer(modifier = Modifier.height(6.dp))
         Slider(
             value = value.coerceIn(valueRange.start, valueRange.endInclusive),
             onValueChange = onValueChange,
             valueRange = valueRange,
             steps = steps,
             enabled = enabled,
-            colors = SliderDefaults.colors(
-                thumbColor = MaterialTheme.colorScheme.primary,
-                activeTrackColor = MaterialTheme.colorScheme.primary,
-                inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-            ),
-            modifier = Modifier.fillMaxWidth(),
+            colors = colors,
+            track = { state ->
+                SliderDefaults.Track(
+                    sliderState = state,
+                    colors = colors,
+                    drawStopIndicator = null,
+                    drawTick = { _, _ -> },
+                )
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (icon != null) Modifier.padding(start = BitChordIconSize + BitChordIconGap) else Modifier),
         )
     }
 }
 
 /**
- * Multi-choice segmented pill selector inside a settings group.
+ * Multi-choice segmented selector powered by BitChord's exact sliding [com.example.ui.components.BitChordSegmentedControl].
  */
 @Composable
 fun <T> SegmentedPreference(
@@ -352,92 +355,35 @@ fun <T> SegmentedPreference(
     enabled: Boolean = true,
     testTagPrefix: String? = null,
 ) {
-    val densityScale = LocalGeetSettings.current.displayDensity.verticalPaddingScale
+    val selectedIdx = options.indexOfFirst { it.first == selected }
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .alpha(if (enabled) 1f else 0.5f)
-            .padding(horizontal = 16.dp, vertical = (13f * densityScale).dp),
+            .alpha(if (enabled) 1f else 0.45f)
+            .padding(horizontal = BitChordRowInset, vertical = 12.dp),
     ) {
         Text(
             text = title,
-            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-            color = MaterialTheme.colorScheme.onSurface,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onBackground,
         )
         if (!subtitle.isNullOrBlank()) {
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         Spacer(modifier = Modifier.height(10.dp))
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            options.forEach { (option, label) ->
-                val isSelected = option == selected
-                val bg by animateColorAsState(
-                    targetValue = if (isSelected) {
-                        MaterialTheme.colorScheme.primaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerHigh
-                    },
-                    label = "segBg_$label",
-                )
-                val fg by animateColorAsState(
-                    targetValue = if (isSelected) {
-                        MaterialTheme.colorScheme.onPrimaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    label = "segFg_$label",
-                )
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = bg,
-                    border = if (isSelected) {
-                        BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary)
-                    } else {
-                        null
-                    },
-                    modifier = Modifier
-                        .defaultMinSize(minHeight = 40.dp)
-                        .let { m ->
-                            if (testTagPrefix != null) m.testTag("${testTagPrefix}_$label") else m
-                        }
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable(enabled = enabled) { onSelect(option) },
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        if (isSelected) {
-                            Icon(
-                                imageVector = Icons.Default.Check,
-                                contentDescription = null,
-                                tint = fg,
-                                modifier = Modifier.size(16.dp),
-                            )
-                        }
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                            ),
-                            color = fg,
-                            maxLines = 1,
-                        )
-                    }
-                }
-            }
-        }
+        com.example.ui.components.BitChordSegmentedControl(
+            options = options.map { it.second },
+            selectedIndex = selectedIdx,
+            enabled = enabled,
+            onSelect = { idx ->
+                options.getOrNull(idx)?.let { onSelect(it.first) }
+            },
+        )
     }
 }
 
@@ -680,14 +626,7 @@ fun SettingsSubScreenScaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
+                title = {},
                 navigationIcon = {
                     IconButton(
                         onClick = onNavigateBack,
@@ -719,8 +658,14 @@ fun SettingsSubScreenScaffold(
                     .fillMaxSize()
                     .let { if (scrollable) it.verticalScroll(rememberScrollState()) else it }
                     .padding(contentPadding),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
+                Text(
+                    text = title,
+                    style = com.example.ui.theme.AppTheme.type.largeTitle,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.padding(start = 4.dp, bottom = 2.dp),
+                )
                 content()
                 Spacer(modifier = Modifier.height(28.dp))
             }

@@ -56,6 +56,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.Track
+import com.example.ui.components.PearCollageArt
 import com.example.ui.components.PearEmptyState
 import com.example.ui.components.PearFilterChips
 import com.example.ui.components.PearGutter
@@ -97,6 +98,7 @@ fun HomeScreen(
     onNavigateToPlaylists: () -> Unit,
     onNavigateToLiked: () -> Unit,
     onNavigateToRecent: () -> Unit,
+    onNavigateToPlaylist: (Long) -> Unit = { onNavigateToPlaylists() },
     trackViewModel: TrackViewModel,
     themeViewModel: ThemeViewModel? = null,
     bottomInset: PaddingValues = PaddingValues(0.dp),
@@ -110,6 +112,11 @@ fun HomeScreen(
     val currentTrack by trackViewModel.currentTrack.collectAsStateWithLifecycle()
     val isPlaying by trackViewModel.isPlaying.collectAsStateWithLifecycle()
     val coverPhotoPath by (themeViewModel?.coverPhotoPath?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(null) })
+    val coverBannerEnabled by (themeViewModel?.coverBannerEnabled?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(true) })
+    val coverEdgeFade by (themeViewModel?.coverEdgeFade?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(0.72f) })
+    val coverEdgeBlur by (themeViewModel?.coverEdgeBlur?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(0.65f) })
+    val coverBannerOpacity by (themeViewModel?.coverBannerOpacity?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(0.96f) })
+    val coverBannerHeight by (themeViewModel?.coverBannerHeight?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(com.example.ui.theme.CoverBannerHeight.BALANCED) })
 
     var filter by rememberSaveable { mutableStateOf(HomeFilter.ALL) }
     var menuTrack by remember { mutableStateOf<Track?>(null) }
@@ -138,8 +145,10 @@ fun HomeScreen(
         }
     }
 
-    val hasCoverPhoto = !coverPhotoPath.isNullOrEmpty() &&
-        runCatching { File(coverPhotoPath!!).exists() }.getOrDefault(false)
+    val coverPhotoFile = remember(coverPhotoPath) {
+        coverPhotoPath?.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() }
+    }
+    val showCoverBanner = coverBannerEnabled && coverPhotoFile != null
     val backdropCover = currentTrack?.coverUrl?.takeIf { it.isNotBlank() }
         ?: tracks.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl
 
@@ -173,72 +182,98 @@ fun HomeScreen(
             )
         }
 
+        // Clean edge-blurred custom Home cover photo with ZERO overlay buttons
+        if (showCoverBanner && coverPhotoFile != null && filter == HomeFilter.ALL) {
+            item(key = "custom-hero") {
+                EdgeBlurredCoverBanner(
+                    photoFile = coverPhotoFile,
+                    edgeFade = coverEdgeFade,
+                    edgeBlur = coverEdgeBlur,
+                    opacity = coverBannerOpacity,
+                    height = coverBannerHeight.heightDp.dp,
+                    backgroundColor = c.background,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+            }
+        }
+
+        // Quick Access 4-button row — identical smooth spring bounce & navigation transitions on ALL 4
+        if (filter == HomeFilter.ALL) {
+            item(key = "quick-access-row") {
+                Column(Modifier.padding(top = 6.dp, bottom = 6.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = PearGutter),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        QuickAccessPill(
+                            icon = Icons.Rounded.Favorite,
+                            label = "Liked",
+                            tint = Color(0xFFFF375F),
+                            onClick = onNavigateToLiked,
+                        )
+                        QuickAccessPill(
+                            icon = Icons.Rounded.History,
+                            label = "Recent",
+                            tint = Color(0xFF3A8BFF),
+                            onClick = onNavigateToRecent,
+                        )
+                        QuickAccessPill(
+                            icon = Icons.Rounded.LibraryMusic,
+                            label = "Library",
+                            tint = Color(0xFF34C759),
+                            onClick = onNavigateToDownloaded,
+                        )
+                        QuickAccessPill(
+                            icon = Icons.Rounded.AutoAwesome,
+                            label = "Playlists",
+                            tint = Color(0xFF9D7BFF),
+                            onClick = onNavigateToPlaylists,
+                        )
+                    }
+                }
+            }
+        }
+
         item(key = "filters") {
             PearFilterChips(
                 options = HomeFilter.entries,
                 selected = filter,
                 label = { it.label },
                 onSelect = { filter = it },
-                modifier = Modifier.padding(bottom = 8.dp),
+                modifier = Modifier.padding(top = 10.dp, bottom = 6.dp),
             )
         }
 
-        if (hasCoverPhoto && filter == HomeFilter.ALL) {
-            item(key = "custom-hero") {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = PearGutter, vertical = 8.dp)
-                        .pearAppear(0)
-                        .shadow(20.dp, RoundedCornerShape(18.dp), ambientColor = Color.Black.copy(alpha = 0.30f))
-                        .clip(RoundedCornerShape(18.dp))
-                        .aspectRatio(16f / 9f)
-                        .bounceClick(pressedScale = 0.98f) {
-                            val target = currentTrack ?: tracks.firstOrNull()
-                            if (target != null) trackViewModel.playQueue(tracks.ifEmpty { listOf(target) }, tracks.indexOf(target).coerceAtLeast(0))
-                        },
-                ) {
-                    AsyncImage(
-                        model = File(coverPhotoPath!!),
-                        contentDescription = "Home Cover Photo",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f)))),
-                    )
-                    Row(
-                        Modifier.align(Alignment.BottomStart).padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+        // Your Playlists carousel with real cover photos & 2×2 collages (matches Playlists tab!)
+        if (playlists.isNotEmpty() && (filter == HomeFilter.ALL || filter == HomeFilter.PLAYLISTS)) {
+            item(key = "your-playlists") {
+                Column {
+                    PearSectionHeader("Your Playlists", onClick = onNavigateToPlaylists)
+                    val plState = rememberLazyListState()
+                    LazyRow(
+                        state = plState,
+                        contentPadding = PaddingValues(horizontal = PearGutter),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        flingBehavior = rememberSnapFlingBehavior(plState, SnapPosition.Start),
                     ) {
-                        Image(
-                            painter = painterResource(R.drawable.ic_app_logo),
-                            contentDescription = "Geet",
-                            modifier = Modifier.size(38.dp).clip(RoundedCornerShape(10.dp)),
-                        )
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                currentTrack?.title ?: "Geet",
-                                style = AppTheme.type.headline,
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                        items(playlists.size, key = { "home-pl-${playlists[it].id}" }) { idx ->
+                            val pl = playlists[idx]
+                            val plTracksFlow = remember(pl.id) { trackViewModel.getTracksForPlaylist(pl.id) }
+                            val plTracks by plTracksFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+                            val covers = remember(pl.customArtworkUri, plTracks) {
+                                val custom = pl.customArtworkUri?.takeIf { it.isNotBlank() }
+                                if (custom != null) listOf(custom)
+                                else plTracks.mapNotNull { it.coverUrl.takeIf(String::isNotBlank) }.distinct().take(4)
+                            }
+                            HomePlaylistCard(
+                                name = pl.name,
+                                songCount = plTracks.size,
+                                covers = covers,
+                                fallbackGradient = PEAR_PLAYLIST_GRADIENTS[idx % PEAR_PLAYLIST_GRADIENTS.size],
+                                onClick = { onNavigateToPlaylist(pl.id.toLong()) },
                             )
-                            Text(
-                                currentTrack?.artist ?: "Tap to start listening",
-                                style = AppTheme.type.footnote,
-                                color = Color.White.copy(alpha = 0.78f),
-                                maxLines = 1,
-                            )
-                        }
-                        Box(
-                            Modifier.size(38.dp).clip(CircleShape).background(c.accent),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(22.dp))
                         }
                     }
                 }
@@ -248,7 +283,7 @@ fun HomeScreen(
         // Top Picks / Made For You tall frosted cards (Pear Music TopPicksShelf)
         if (filter == HomeFilter.ALL || filter == HomeFilter.PLAYLISTS) {
             item(key = "top-picks") {
-                Column(Modifier.pearAppear(1)) {
+                Column {
                     PearSectionHeader("Top Picks for You", onClick = onNavigateToPlaylists)
                     BoxWithConstraints(Modifier.fillMaxWidth()) {
                         val cardWidth = (pearPhoneWidth(maxWidth) - PearGutter * 2 - 12.dp) / 1.45f
@@ -262,14 +297,6 @@ fun HomeScreen(
                                 Triple("HISTORY", "Recently Played", recentTracks.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl)
                                     to (PEAR_PLAYLIST_GRADIENTS[1] to onNavigateToRecent)
                             )
-                            playlists.forEachIndexed { idx, pl ->
-                                val art = pl.customArtworkUri?.takeIf { it.isNotBlank() }
-                                    ?: tracks.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl
-                                add(
-                                    Triple("PLAYLIST", pl.name, art)
-                                        to (PEAR_PLAYLIST_GRADIENTS[(idx + 2) % PEAR_PLAYLIST_GRADIENTS.size] to onNavigateToPlaylists)
-                                )
-                            }
                         }
                         LazyRow(
                             state = state,
@@ -401,5 +428,105 @@ fun HomeScreen(
         } else {
             item(key = "spacer") { Spacer(Modifier.height(12.dp)) }
         }
+    }
+}
+
+@Composable
+private fun QuickAccessPill(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    tint: Color,
+    onClick: () -> Unit,
+) {
+    val c = AppTheme.colors
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .width(74.dp)
+            .bounceClick(pressedScale = 0.90f, onClick = onClick),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(62.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(if (c.isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.05f))
+                .border(
+                    width = 0.6.dp,
+                    color = Color.White.copy(alpha = if (c.isDark) 0.14f else 0.45f),
+                    shape = RoundedCornerShape(18.dp),
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = tint,
+                modifier = Modifier.size(26.dp),
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = label,
+            style = AppTheme.type.footnote.copy(fontWeight = FontWeight.Medium),
+            color = c.label,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun HomePlaylistCard(
+    name: String,
+    songCount: Int,
+    covers: List<String>,
+    fallbackGradient: List<Color>,
+    onClick: () -> Unit,
+) {
+    val c = AppTheme.colors
+    Column(
+        modifier = Modifier
+            .width(142.dp)
+            .bounceClick(pressedScale = 0.95f, onClick = onClick),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(142.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(Brush.linearGradient(fallbackGradient))
+                .border(
+                    width = 0.6.dp,
+                    color = Color.White.copy(alpha = if (c.isDark) 0.18f else 0.40f),
+                    shape = RoundedCornerShape(18.dp),
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            PearCollageArt(
+                covers = covers,
+                icon = Icons.Rounded.LibraryMusic,
+                iconSize = 44.dp,
+            )
+            if (covers.isEmpty()) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.35f)))),
+                )
+            }
+        }
+        Spacer(Modifier.height(7.dp))
+        Text(
+            text = name,
+            style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold),
+            color = c.label,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = "$songCount ${if (songCount == 1) "song" else "songs"}",
+            style = AppTheme.type.footnote,
+            color = c.secondaryLabel,
+            maxLines = 1,
+        )
     }
 }

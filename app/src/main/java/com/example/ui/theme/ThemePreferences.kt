@@ -14,6 +14,12 @@ enum class PlayerStyle {
     CLASSIC, GESTURE, EDITORIAL, POSTER, BENTO, STICKER, MORPH, DIAL
 }
 
+enum class CoverBannerHeight(val label: String, val heightDp: Int) {
+    COMPACT("Compact", 176),
+    BALANCED("Balanced", 216),
+    TALL("Tall", 260),
+}
+
 class ThemePreferences(context: Context) {
 
     private val prefs: SharedPreferences = context.getSharedPreferences("theme_prefs", Context.MODE_PRIVATE)
@@ -30,6 +36,11 @@ class ThemePreferences(context: Context) {
         private const val KEY_REDUCE_ANIMATIONS = "reduce_animations"
         private const val KEY_REDUCE_BLUR = "reduce_blur"
         private const val KEY_COVER_PHOTO_PATH = "cover_photo_path"
+        private const val KEY_COVER_BANNER_ENABLED = "cover_banner_enabled"
+        private const val KEY_COVER_EDGE_FADE = "cover_edge_fade"
+        private const val KEY_COVER_EDGE_BLUR = "cover_edge_blur"
+        private const val KEY_COVER_BANNER_OPACITY = "cover_banner_opacity"
+        private const val KEY_COVER_BANNER_HEIGHT = "cover_banner_height"
         const val DEFAULT_COLOR_PALETTE = "dynamic"
     }
 
@@ -38,6 +49,21 @@ class ThemePreferences(context: Context) {
 
     private val _coverPhotoPath = MutableStateFlow(prefs.getString(KEY_COVER_PHOTO_PATH, null))
     val coverPhotoPath: StateFlow<String?> = _coverPhotoPath.asStateFlow()
+
+    private val _coverBannerEnabled = MutableStateFlow(prefs.getBoolean(KEY_COVER_BANNER_ENABLED, true))
+    val coverBannerEnabled: StateFlow<Boolean> = _coverBannerEnabled.asStateFlow()
+
+    private val _coverEdgeFade = MutableStateFlow(prefs.getFloat(KEY_COVER_EDGE_FADE, 0.72f))
+    val coverEdgeFade: StateFlow<Float> = _coverEdgeFade.asStateFlow()
+
+    private val _coverEdgeBlur = MutableStateFlow(prefs.getFloat(KEY_COVER_EDGE_BLUR, 0.65f))
+    val coverEdgeBlur: StateFlow<Float> = _coverEdgeBlur.asStateFlow()
+
+    private val _coverBannerOpacity = MutableStateFlow(prefs.getFloat(KEY_COVER_BANNER_OPACITY, 0.96f))
+    val coverBannerOpacity: StateFlow<Float> = _coverBannerOpacity.asStateFlow()
+
+    private val _coverBannerHeight = MutableStateFlow(getCoverBannerHeightPreference())
+    val coverBannerHeight: StateFlow<CoverBannerHeight> = _coverBannerHeight.asStateFlow()
 
     private val _amoledTheme = MutableStateFlow(prefs.getBoolean(KEY_AMOLED_THEME, false))
     val amoledTheme: StateFlow<Boolean> = _amoledTheme.asStateFlow()
@@ -74,6 +100,11 @@ class ThemePreferences(context: Context) {
     private fun getPlayerStylePreference(): PlayerStyle {
         val style = prefs.getString(KEY_PLAYER_STYLE, PlayerStyle.CLASSIC.name) ?: PlayerStyle.CLASSIC.name
         return try { PlayerStyle.valueOf(style) } catch (e: Exception) { PlayerStyle.CLASSIC }
+    }
+
+    private fun getCoverBannerHeightPreference(): CoverBannerHeight {
+        val raw = prefs.getString(KEY_COVER_BANNER_HEIGHT, CoverBannerHeight.BALANCED.name) ?: CoverBannerHeight.BALANCED.name
+        return try { CoverBannerHeight.valueOf(raw) } catch (e: Exception) { CoverBannerHeight.BALANCED }
     }
 
     fun setThemeMode(mode: ThemeMode) {
@@ -133,5 +164,41 @@ class ThemePreferences(context: Context) {
             prefs.edit().putString(KEY_COVER_PHOTO_PATH, path).apply()
         }
         _coverPhotoPath.value = path
+    }
+
+    fun setCoverBannerEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_COVER_BANNER_ENABLED, enabled).apply()
+        _coverBannerEnabled.value = enabled
+    }
+
+    fun setCoverEdgeFade(value: Float) {
+        val clamped = value.coerceIn(0f, 1f)
+        prefs.edit().putFloat(KEY_COVER_EDGE_FADE, clamped).apply()
+        _coverEdgeFade.value = clamped
+    }
+
+    fun setCoverEdgeBlur(value: Float) {
+        val clamped = value.coerceIn(0f, 1f)
+        prefs.edit().putFloat(KEY_COVER_EDGE_BLUR, clamped).apply()
+        _coverEdgeBlur.value = clamped
+    }
+
+    fun setCoverBannerOpacity(value: Float) {
+        val clamped = value.coerceIn(0.3f, 1f)
+        prefs.edit().putFloat(KEY_COVER_BANNER_OPACITY, clamped).apply()
+        _coverBannerOpacity.value = clamped
+    }
+
+    fun setCoverBannerHeight(height: CoverBannerHeight) {
+        prefs.edit().putString(KEY_COVER_BANNER_HEIGHT, height.name).apply()
+        _coverBannerHeight.value = height
+    }
+
+    fun resetCoverBannerAdjustments() {
+        setCoverBannerEnabled(true)
+        setCoverEdgeFade(0.72f)
+        setCoverEdgeBlur(0.65f)
+        setCoverBannerOpacity(0.96f)
+        setCoverBannerHeight(CoverBannerHeight.BALANCED)
     }
 }

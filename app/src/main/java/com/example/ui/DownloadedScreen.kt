@@ -248,6 +248,23 @@ fun DownloadedScreen(
     val favoriteCovers = remember(favoriteTracks) { favoriteTracks.mapNotNull { it.coverUrl.takeIf(String::isNotBlank) }.distinct().take(4) }
     val recentCovers = remember(recentTracks) { recentTracks.mapNotNull { it.coverUrl.takeIf(String::isNotBlank) }.distinct().take(4) }
 
+    val totalDurationLabel = remember(tracks) {
+        val totalMin = (tracks.sumOf { it.durationMs.coerceAtLeast(0L) } / 60_000L)
+        val hours = totalMin / 60L
+        val mins = totalMin % 60L
+        when {
+            tracks.isEmpty() -> "No songs yet"
+            hours > 0L -> "${tracks.size} ${if (tracks.size == 1) "song" else "songs"} • ${hours}h ${mins}m"
+            else -> "${tracks.size} ${if (tracks.size == 1) "song" else "songs"} • ${mins}m"
+        }
+    }
+    var showSearchField by remember { mutableStateOf(false) }
+    LaunchedEffect(searchTriggerId) {
+        if (searchTriggerId > 0) {
+            showSearchField = true
+        }
+    }
+
     val showFastScroller = activeGroup == null && (
         (selectedTab == LibraryTab.ALL_TRACKS && sortedTracks.size >= 25) ||
             (selectedTab != LibraryTab.ALL_TRACKS && groupedSummaries.size >= 20)
@@ -268,24 +285,44 @@ fun DownloadedScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(
                         Modifier
-                            .size(36.dp)
+                            .size(38.dp)
                             .bounceClick(pressedScale = 0.88f) { launcher.launch(arrayOf("audio/*")) }
                             .clip(CircleShape)
-                            .background(c.accent),
+                            .background(if (c.isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f))
+                            .border(0.6.dp, Color.White.copy(alpha = if (c.isDark) 0.22f else 0.55f), CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(Icons.Rounded.Add, contentDescription = "Import audio", tint = Color.White, modifier = Modifier.size(22.dp))
+                        Icon(Icons.Rounded.Add, contentDescription = "Import audio", tint = c.label, modifier = Modifier.size(21.dp))
                     }
                     Box(
                         Modifier
-                            .size(36.dp)
+                            .size(38.dp)
+                            .bounceClick(pressedScale = 0.88f) { showSearchField = !showSearchField }
+                            .clip(CircleShape)
+                            .background(
+                                if (showSearchField) c.accent
+                                else if (c.isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f)
+                            )
+                            .border(0.6.dp, Color.White.copy(alpha = if (c.isDark) 0.22f else 0.55f), CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Rounded.Search,
+                            contentDescription = "Search library",
+                            tint = if (showSearchField) Color.White else c.label,
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
+                    Box(
+                        Modifier
+                            .size(38.dp)
                             .bounceClick(pressedScale = 0.88f, onClick = onNavigateToSettings)
                             .clip(CircleShape)
                             .background(if (c.isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f))
-                            .border(0.6.dp, Color.White.copy(alpha = if (c.isDark) 0.20f else 0.55f), CircleShape),
+                            .border(0.6.dp, Color.White.copy(alpha = if (c.isDark) 0.22f else 0.55f), CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = c.label, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = c.label, modifier = Modifier.size(19.dp))
                     }
                 }
             }
@@ -341,78 +378,38 @@ fun DownloadedScreen(
             return@PearScreenScaffold
         }
 
-        // Pinned 2×2 collage cards (Pear Music LibraryScreen)
-        if (localSearchQuery.isBlank() && (favoriteTracks.isNotEmpty() || recentTracks.isNotEmpty())) {
-            item(key = "pins") {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = PearGutter)
-                        .padding(top = 6.dp, bottom = 14.dp)
-                        .pearAppear(0),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    PearPinnedCard(
-                        title = "Favorite Songs",
-                        subtitle = "${favoriteTracks.size} songs",
-                        covers = favoriteCovers,
-                        icon = Icons.Rounded.Favorite,
-                        gradient = listOf(Color(0xFFFF5E62), Color(0xFFD7263D)),
-                        modifier = Modifier.weight(1f),
-                        onClick = { if (favoriteTracks.isNotEmpty()) trackViewModel.playQueue(favoriteTracks, 0) },
-                    )
-                    PearPinnedCard(
-                        title = "Recently Played",
-                        subtitle = "${recentTracks.size} songs",
-                        covers = recentCovers,
-                        icon = Icons.Rounded.History,
-                        gradient = listOf(Color(0xFF4FACFE), Color(0xFF2B5BD7)),
-                        modifier = Modifier.weight(1f),
-                        onClick = { if (recentTracks.isNotEmpty()) trackViewModel.playQueue(recentTracks, 0) },
-                    )
-                    if (landscape) {
-                        PearPinnedCard(
-                            title = "All Songs",
-                            subtitle = "${tracks.size} songs",
-                            covers = tracks.mapNotNull { it.coverUrl.takeIf(String::isNotBlank) }.distinct().take(4),
-                            icon = Icons.Rounded.LibraryMusic,
-                            gradient = listOf(Color(0xFF43E97B), Color(0xFF1E9E63)),
-                            modifier = Modifier.weight(1f),
-                            onClick = { if (tracks.isNotEmpty()) trackViewModel.playQueue(tracks, 0) },
-                        )
-                        PearPinnedCard(
-                            title = "Playlists",
-                            subtitle = "${playlists.size} lists",
-                            covers = emptyList(),
-                            icon = Icons.AutoMirrored.Rounded.QueueMusic,
-                            gradient = listOf(Color(0xFFB27CFF), Color(0xFF5B3CC4)),
-                            modifier = Modifier.weight(1f),
-                            onClick = { selectedTab = LibraryTab.ALBUMS },
-                        )
-                    }
-                }
-            }
-        }
-
-        item(key = "search") {
-            PearSearchField(
-                value = localSearchQuery,
-                onValueChange = { localSearchQuery = it },
-                placeholder = "Songs, Artists, Albums, and Genres",
-                modifier = Modifier.padding(horizontal = PearGutter, vertical = 6.dp),
+        // Library stats subtitle matching BitChord / user screenshot
+        item(key = "library-subtitle") {
+            Text(
+                text = totalDurationLabel,
+                style = AppTheme.type.subhead.copy(fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum"),
+                color = c.secondaryLabel,
+                modifier = Modifier.padding(horizontal = PearGutter).padding(bottom = 12.dp),
             )
         }
 
+        // Expandable search bar
+        if (showSearchField || localSearchQuery.isNotBlank()) {
+            item(key = "search") {
+                PearSearchField(
+                    value = localSearchQuery,
+                    onValueChange = { localSearchQuery = it },
+                    placeholder = "Songs, Artists, Albums, and Genres",
+                    modifier = Modifier.padding(horizontal = PearGutter).padding(bottom = 12.dp),
+                )
+            }
+        }
+
+        // BitChord animated sliding squircle segmented control (Tracks | Albums | Artists | Genres)
         item(key = "tabs") {
-            PearFilterChips(
-                options = LibraryTab.entries,
-                selected = selectedTab,
-                label = { it.label },
-                onSelect = {
-                    selectedTab = it
+            com.example.ui.components.BitChordSegmentedControl(
+                options = LibraryTab.entries.map { it.label },
+                selectedIndex = LibraryTab.entries.indexOf(selectedTab),
+                onSelect = { idx ->
+                    selectedTab = LibraryTab.entries[idx]
                     selectedGroupName = null
                 },
-                modifier = Modifier.padding(top = 6.dp, bottom = 6.dp),
+                modifier = Modifier.padding(horizontal = PearGutter).padding(bottom = 14.dp),
             )
         }
 
@@ -429,24 +426,83 @@ fun DownloadedScreen(
         }
 
         if (selectedTab == LibraryTab.ALL_TRACKS) {
-            if (sortedTracks.size > 1) {
-                item(key = "sort") {
-                    PearFilterChips(
-                        options = SortMode.entries,
-                        selected = sortMode,
-                        label = {
-                            when (it) {
-                                SortMode.DATE_NEWEST -> "Recent"
-                                SortMode.DATE_OLDEST -> "Oldest"
-                                SortMode.NAME_AZ -> "A–Z"
-                                SortMode.NAME_ZA -> "Z–A"
+            // BitChord single-row Play | Shuffle | Sort pills (zero mid-word wrapping!)
+            item(key = "action-bar") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = PearGutter)
+                        .padding(bottom = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val pillShape = com.example.ui.components.SquirclePillShape()
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(46.dp)
+                            .bounceClick(pressedScale = 0.94f) {
+                                if (sortedTracks.isNotEmpty()) trackViewModel.playQueue(sortedTracks, 0)
                             }
-                        },
-                        onSelect = {
+                            .clip(pillShape)
+                            .background(c.accent)
+                            .padding(horizontal = 12.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            painter = androidx.compose.ui.res.painterResource(com.example.ui.components.SolarIcons.Play),
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "Play",
+                            style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold),
+                            color = Color.White,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .weight(1.12f)
+                            .height(46.dp)
+                            .bounceClick(pressedScale = 0.94f) {
+                                if (sortedTracks.isNotEmpty()) trackViewModel.playQueue(sortedTracks.shuffled(), 0)
+                            }
+                            .clip(pillShape)
+                            .background(if (c.isDark) Color.White.copy(alpha = 0.13f) else Color.Black.copy(alpha = 0.07f))
+                            .padding(horizontal = 12.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            painter = androidx.compose.ui.res.painterResource(com.example.ui.components.SolarIcons.Shuffle),
+                            contentDescription = null,
+                            tint = c.accent,
+                            modifier = Modifier.size(17.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "Shuffle",
+                            style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold),
+                            color = c.label,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+
+                    SortButton(
+                        currentSortMode = sortMode,
+                        onSortModeChange = {
                             sortMode = it
                             prefs.setSortMode("downloaded", it)
                         },
-                        modifier = Modifier.padding(bottom = 8.dp),
+                        primaryTextColor = c.label,
+                        controlBgColor = if (c.isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.06f),
                     )
                 }
             }
@@ -456,9 +512,6 @@ fun DownloadedScreen(
                     PearEmptyState(Icons.Rounded.Search, "No matches", "Try another search.")
                 }
             } else {
-                item(key = "tracks-header") {
-                    PearSectionHeader("Songs (${sortedTracks.size})")
-                }
                 itemsIndexed(sortedTracks, key = { _, t -> "lib-${t.id}" }) { i, track ->
                     Box(Modifier.animateItem()) {
                         TrackItem(
@@ -479,7 +532,7 @@ fun DownloadedScreen(
                     PearEmptyState(Icons.Rounded.Album, "Nothing found", "Try another search or tab.")
                 }
             } else {
-                itemsIndexed(groupedSummaries, key = { _, g -> "grp-row-${g.name}" }) { i, group ->
+                itemsIndexed(groupedSummaries, key = { _, g -> "grp-row-${selectedTab.name}-${g.name}" }) { i, group ->
                     PearCollectionRow(
                         title = group.name,
                         subtitle = group.subtitle,
