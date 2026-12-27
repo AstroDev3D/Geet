@@ -39,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -155,6 +156,7 @@ fun HomeScreen(
                 Box(
                     Modifier
                         .size(38.dp)
+                        .testTag("home_liked_button")
                         .bounceClick(pressedScale = 0.88f, onClick = onNavigateToLiked)
                         .clip(CircleShape)
                         .background(if (c.isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f))
@@ -171,6 +173,7 @@ fun HomeScreen(
                 Box(
                     Modifier
                         .size(38.dp)
+                        .testTag("home_recent_button")
                         .bounceClick(pressedScale = 0.88f, onClick = onNavigateToRecent)
                         .clip(CircleShape)
                         .background(if (c.isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f))
@@ -187,6 +190,7 @@ fun HomeScreen(
                 Box(
                     Modifier
                         .size(38.dp)
+                        .testTag("home_settings_button")
                         .bounceClick(pressedScale = 0.88f, onClick = onNavigateToSettings)
                         .clip(CircleShape)
                         .background(if (c.isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f))

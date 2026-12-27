@@ -181,7 +181,7 @@ fun ExpandedAboutSettingsScreen(
             SettingsGroupDivider()
             PreferenceEntry(
                 title = "Build & Package",
-                subtitle = "${BuildConfig.APPLICATION_ID} · ${BuildConfig.BUILD_TYPE}",
+                subtitle = "${BuildConfig.APPLICATION_ID} · ${BuildConfig.BUILD_TYPE} · ${BuildConfig.BUILD_ORIGIN} (${BuildConfig.GIT_SHA})",
                 icon = Icons.Outlined.Code,
                 trailingText = "#$versionCode",
                 showChevron = false,

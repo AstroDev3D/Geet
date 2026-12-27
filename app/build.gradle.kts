@@ -17,8 +17,17 @@ android {
     applicationId = "com.aistudio.luxtune.kxmpzq"
     minSdk = 24
     targetSdk = 36
-    versionCode = 25
-    versionName = "1.9.6"
+    versionCode = 26
+    versionName = "1.9.7"
+
+    val gitSha = runCatching {
+      providers.exec {
+        commandLine("git", "rev-parse", "--short", "HEAD")
+      }.standardOutput.asText.get().trim()
+    }.getOrNull()?.takeIf { it.isNotBlank() } ?: "unknown"
+    val buildOrigin = if (System.getenv("GITHUB_ACTIONS") == "true") "github-actions" else "local"
+    buildConfigField("String", "GIT_SHA", "\"$gitSha\"")
+    buildConfigField("String", "BUILD_ORIGIN", "\"$buildOrigin\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
