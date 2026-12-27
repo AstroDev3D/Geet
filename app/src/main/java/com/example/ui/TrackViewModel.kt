@@ -51,9 +51,26 @@ enum class RepeatMode { OFF, ALL, ONE }
 
 enum class LibraryGrouping { TRACKS, ARTIST, ALBUM, GENRE }
 
+data class PearEqPreset(
+    val id: String,
+    val label: String,
+    val gains: List<Float>,
+)
+
+val PEAR_EQ_PRESETS = listOf(
+    PearEqPreset("off", "Off", listOf(0f, 0f, 0f, 0f, 0f)),
+    PearEqPreset("bass", "Bass Booster", listOf(6f, 3f, 0f, 0f, 0f)),
+    PearEqPreset("vocal", "Vocal", listOf(-2f, 0f, 3f, 3f, 0f)),
+    PearEqPreset("treble", "Treble Booster", listOf(0f, 0f, 0f, 3f, 5f)),
+    PearEqPreset("acoustic", "Acoustic", listOf(3f, 1f, 1f, 2f, 2f)),
+    PearEqPreset("electronic", "Electronic", listOf(4f, 2f, -1f, 2f, 4f)),
+    PearEqPreset("late", "Late Night", listOf(-3f, 0f, 2f, 1f, -3f)),
+    PearEqPreset("loud", "Loudness", listOf(4f, 1f, 0f, 1f, 3f)),
+)
+
 data class EqualizerState(
-    val isEnabled: Boolean = true,
-    val preset: String = "Normal",
+    val isEnabled: Boolean = false,
+    val preset: String = "Off",
     val band60Hz: Float = 0f,   // -12dB to +12dB
     val band230Hz: Float = 0f,
     val band910Hz: Float = 0f,
@@ -132,8 +149,14 @@ class TrackViewModel(
 
 
     
+    private val _sleepTimerEndOfSong = MutableStateFlow(false)
+    val sleepTimerEndOfSong: StateFlow<Boolean> = _sleepTimerEndOfSong.asStateFlow()
+
+    val soundCheckEnabled: StateFlow<Boolean> = playbackPrefs.soundCheckEnabled
+
     fun startSleepTimer(minutes: Int) {
         sleepTimerJob?.cancel()
+        _sleepTimerEndOfSong.value = false
         _sleepTimerMinutesLeft.value = minutes
         sleepTimerJob = viewModelScope.launch {
             var minsLeft = minutes
@@ -142,15 +165,28 @@ class TrackViewModel(
                 minsLeft--
                 _sleepTimerMinutesLeft.value = minsLeft
             }
-            mediaController?.stop()
+            mediaController?.pause()
             _isPlaying.value = false
             _sleepTimerMinutesLeft.value = null
         }
     }
 
+    fun startSleepTimerEndOfSong() {
+        sleepTimerJob?.cancel()
+        _sleepTimerMinutesLeft.value = null
+        _sleepTimerEndOfSong.value = true
+    }
+
     fun cancelSleepTimer() {
         sleepTimerJob?.cancel()
         _sleepTimerMinutesLeft.value = null
+        _sleepTimerEndOfSong.value = false
+    }
+
+    fun toggleSoundCheck() {
+        val next = !playbackPrefs.soundCheckEnabled.value
+        playbackPrefs.setSoundCheckEnabled(next)
+        applySoundCheckSettings(next)
     }
 
     fun toggleCrossfade() { playbackPrefs.setCrossfadeEnabled(!useCrossfade.value) }
@@ -310,6 +346,13 @@ class TrackViewModel(
                         Player.REPEAT_MODE_ONE -> RepeatMode.ONE
                         else -> RepeatMode.OFF
                     }
+                    val savedEqPreset = playbackPrefs.eqPreset.value
+                    if (savedEqPreset != "Off") {
+                        applyEqualizerPreset(savedEqPreset)
+                    }
+                    if (playbackPrefs.soundCheckEnabled.value) {
+                        applySoundCheckSettings(true)
+                    }
                     _isPlaying.value = controller.isPlaying
                 } catch (e: Throwable) {
                     android.util.Log.w("TrackViewModel", "Initial controller state read error: ${e.message}")
@@ -340,6 +383,12 @@ class TrackViewModel(
                     override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
                         super.onMediaItemTransition(mediaItem, reason)
                         android.util.Log.i("GeetPlayback", "onMediaItemTransition: reason=$reason, mediaId=${mediaItem?.mediaId}")
+                        if (_sleepTimerEndOfSong.value && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+                            _sleepTimerEndOfSong.value = false
+                            controller.pause()
+                            controller.seekTo(0)
+                            _isPlaying.value = false
+                        }
                         mediaItem?.mediaId?.toIntOrNull()?.let { id ->
                             viewModelScope.launch {
                                 val tracksList = repository.allTracks.first()
@@ -354,7 +403,10 @@ class TrackViewModel(
                     }
 
                     override fun onPlaybackStateChanged(state: Int) {
-                        // STATE_ENDED is handled natively by ExoPlayer if queue is synced
+                        if (state == Player.STATE_ENDED && _sleepTimerEndOfSong.value) {
+                            _sleepTimerEndOfSong.value = false
+                            _isPlaying.value = false
+                        }
                     }
                     
                     override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
@@ -659,18 +711,21 @@ fun updateSearchQuery(query: String) {
     }
 
     fun toggleEqualizer(enabled: Boolean) {
-        _equalizerState.value = _equalizerState.value.copy(isEnabled = enabled)
+        val current = _equalizerState.value
+        val nextPreset = if (!enabled) "Off" else if (current.preset == "Off") "Bass Booster" else current.preset
+        _equalizerState.value = current.copy(isEnabled = enabled, preset = nextPreset)
+        playbackPrefs.setEqPreset(if (enabled) nextPreset else "Off")
         applyEqualizerSettings()
     }
 
     fun updateEqualizerBand(bandIndex: Int, value: Float) {
         val current = _equalizerState.value
         val updated = when (bandIndex) {
-            0 -> current.copy(band60Hz = value, preset = "Custom")
-            1 -> current.copy(band230Hz = value, preset = "Custom")
-            2 -> current.copy(band910Hz = value, preset = "Custom")
-            3 -> current.copy(band36kHz = value, preset = "Custom")
-            4 -> current.copy(band14kHz = value, preset = "Custom")
+            0 -> current.copy(band60Hz = value, preset = "Custom", isEnabled = true)
+            1 -> current.copy(band230Hz = value, preset = "Custom", isEnabled = true)
+            2 -> current.copy(band910Hz = value, preset = "Custom", isEnabled = true)
+            3 -> current.copy(band36kHz = value, preset = "Custom", isEnabled = true)
+            4 -> current.copy(band14kHz = value, preset = "Custom", isEnabled = true)
             else -> current
         }
         _equalizerState.value = updated
@@ -679,27 +734,48 @@ fun updateSearchQuery(query: String) {
 
     fun applyEqualizerPreset(presetName: String) {
         val current = _equalizerState.value
+        val pearMatch = PEAR_EQ_PRESETS.firstOrNull {
+            it.label.equals(presetName, ignoreCase = true) || it.id.equals(presetName, ignoreCase = true)
+        }
         val bands = current.customPresets[presetName]
-        val updated = if (bands != null) {
-            current.copy(
+        val updated = when {
+            pearMatch != null && pearMatch.id == "off" -> current.copy(
+                isEnabled = false,
+                preset = "Off",
+                band60Hz = 0f,
+                band230Hz = 0f,
+                band910Hz = 0f,
+                band36kHz = 0f,
+                band14kHz = 0f,
+            )
+            pearMatch != null -> current.copy(
+                isEnabled = true,
+                preset = pearMatch.label,
+                band60Hz = pearMatch.gains[0],
+                band230Hz = pearMatch.gains[1],
+                band910Hz = pearMatch.gains[2],
+                band36kHz = pearMatch.gains[3],
+                band14kHz = pearMatch.gains[4],
+            )
+            bands != null -> current.copy(
+                isEnabled = true,
                 preset = presetName,
                 band60Hz = bands[0],
                 band230Hz = bands[1],
                 band910Hz = bands[2],
                 band36kHz = bands[3],
-                band14kHz = bands[4]
+                band14kHz = bands[4],
             )
-        } else {
-            when (presetName) {
-                "Bass Boost" -> current.copy(preset = "Bass Boost", band60Hz = 8f, band230Hz = 5f, band910Hz = 0f, band36kHz = -2f, band14kHz = -4f)
-                "Vocal" -> current.copy(preset = "Vocal", band60Hz = -3f, band230Hz = 2f, band910Hz = 7f, band36kHz = 4f, band14kHz = 1f)
-                "Rock" -> current.copy(preset = "Rock", band60Hz = 6f, band230Hz = 3f, band910Hz = -1f, band36kHz = 4f, band14kHz = 7f)
-                "Pop" -> current.copy(preset = "Pop", band60Hz = 2f, band230Hz = 4f, band910Hz = 6f, band36kHz = 3f, band14kHz = 1f)
-                "Jazz" -> current.copy(preset = "Jazz", band60Hz = 4f, band230Hz = 2f, band910Hz = -2f, band36kHz = 3f, band14kHz = 5f)
-                else -> current.copy(preset = "Normal", band60Hz = 0f, band230Hz = 0f, band910Hz = 0f, band36kHz = 0f, band14kHz = 0f)
+            else -> when (presetName) {
+                "Bass Boost" -> current.copy(isEnabled = true, preset = "Bass Booster", band60Hz = 6f, band230Hz = 3f, band910Hz = 0f, band36kHz = 0f, band14kHz = 0f)
+                "Rock" -> current.copy(isEnabled = true, preset = "Rock", band60Hz = 6f, band230Hz = 3f, band910Hz = -1f, band36kHz = 4f, band14kHz = 7f)
+                "Pop" -> current.copy(isEnabled = true, preset = "Pop", band60Hz = 2f, band230Hz = 4f, band910Hz = 6f, band36kHz = 3f, band14kHz = 1f)
+                "Jazz" -> current.copy(isEnabled = true, preset = "Jazz", band60Hz = 4f, band230Hz = 2f, band910Hz = -2f, band36kHz = 3f, band14kHz = 5f)
+                else -> current.copy(isEnabled = false, preset = "Off", band60Hz = 0f, band230Hz = 0f, band910Hz = 0f, band36kHz = 0f, band14kHz = 0f)
             }
         }
         _equalizerState.value = updated
+        playbackPrefs.setEqPreset(updated.preset)
         applyEqualizerSettings()
     }
 
@@ -707,14 +783,50 @@ fun updateSearchQuery(query: String) {
         val current = _equalizerState.value
         val bands = listOf(current.band60Hz, current.band230Hz, current.band910Hz, current.band36kHz, current.band14kHz)
         val updatedCustomPresets = current.customPresets + (name to bands)
-        _equalizerState.value = current.copy(customPresets = updatedCustomPresets, preset = name)
+        _equalizerState.value = current.copy(customPresets = updatedCustomPresets, preset = name, isEnabled = true)
     }
 
     private var nativeEqualizer: android.media.audiofx.Equalizer? = null
+    private var nativeLoudnessEnhancer: android.media.audiofx.LoudnessEnhancer? = null
+
+    private fun applySoundCheckSettings(enabled: Boolean) {
+        runCatching {
+            if (nativeLoudnessEnhancer == null && enabled) {
+                nativeLoudnessEnhancer = android.media.audiofx.LoudnessEnhancer(0)
+            }
+            nativeLoudnessEnhancer?.let { le ->
+                le.setTargetGain(if (enabled) 350 else 0) // ~+3.5 dB gentle loudness normalization
+                le.enabled = enabled
+            }
+        }.onFailure { e ->
+            android.util.Log.w("TrackViewModel", "Sound Check unavailable: ${e.message}")
+        }
+    }
+
+    /**
+     * Builds a local smart radio station starting with [seedTrack], followed by shuffled
+     * tracks matching the same artist, album, or genre, then the remaining library.
+     */
+    fun startStation(seedTrack: Track) {
+        val all = tracks.value
+        if (all.isEmpty()) return
+        val seedArtist = seedTrack.artist.trim().lowercase()
+        val seedAlbum = seedTrack.album.trim().lowercase()
+        val seedGenre = seedTrack.genre.trim().lowercase()
+        val others = all.filter { it.id != seedTrack.id }
+        val related = others.filter { t ->
+            (seedArtist.isNotEmpty() && t.artist.trim().lowercase() == seedArtist) ||
+                (seedAlbum.isNotEmpty() && t.album.trim().lowercase() == seedAlbum) ||
+                (seedGenre.isNotEmpty() && t.genre.trim().lowercase() == seedGenre)
+        }.shuffled()
+        val relatedIds = related.map { it.id }.toSet()
+        val remaining = others.filter { it.id !in relatedIds }.shuffled()
+        playQueue(listOf(seedTrack) + related + remaining, 0)
+    }
 
     private fun applyEqualizerSettings() {
         try {
-            if (nativeEqualizer == null) {
+            if (nativeEqualizer == null && _equalizerState.value.isEnabled) {
                 nativeEqualizer = android.media.audiofx.Equalizer(0, 0)
             }
             val eq = nativeEqualizer ?: return
@@ -1167,6 +1279,10 @@ fun setQueue(newQueue: List<Track>) {
         progressJob?.cancel()
         crossfadeJob?.cancel()
         sleepTimerJob?.cancel()
+        runCatching { nativeEqualizer?.release() }
+        nativeEqualizer = null
+        runCatching { nativeLoudnessEnhancer?.release() }
+        nativeLoudnessEnhancer = null
         
         mediaController?.release()
         mediaController = null

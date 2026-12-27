@@ -152,8 +152,25 @@ import coil.request.SuccessResult
 import com.example.data.Track
 import com.example.data.settings.LocalGeetSettings
 import com.example.data.settings.LyricsAlignment
+import android.widget.Toast
+import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Equalizer
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.RemoveCircleOutline
+import androidx.compose.material.icons.rounded.Sensors
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.TimerOff
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import com.example.ui.PEAR_EQ_PRESETS
+import com.example.ui.glass.glassSource
+import com.example.ui.glass.rememberGlassBackdrop
 import com.example.ui.AddToPlaylistDialog
-import com.example.ui.MoreOptionsBottomSheet
 import com.example.ui.RepeatMode
 import com.example.ui.SyncedLyricLine
 import com.example.ui.TrackViewModel
@@ -205,6 +222,8 @@ fun PlayerV2(
     morphProgress: Float = 1f,
     sheetState: PlayerSheetState? = null,
     onDismissed: () -> Unit = onCollapse,
+    onGoToAlbum: ((String) -> Unit)? = null,
+    onGoToArtist: ((String) -> Unit)? = null,
 ) {
     val currentTrack by trackViewModel.currentTrack.collectAsStateWithLifecycle()
     val track = currentTrack ?: return
@@ -217,7 +236,10 @@ fun PlayerV2(
 
     var mode by rememberSaveable { mutableStateOf(PearPanelMode.Artwork) }
     var lyricsFull by rememberSaveable { mutableStateOf(false) }
-    var showMoreOptions by remember { mutableStateOf(false) }
+    var removeCandidate by remember { mutableStateOf<Track?>(null) }
+
+    val menuController = rememberPlayerMenuController()
+    val playerBackdrop = rememberGlassBackdrop()
 
     val addToPlaylistTrack by trackViewModel.showAddToPlaylistTrack.collectAsStateWithLifecycle(initialValue = null)
     addToPlaylistTrack?.let { target ->
@@ -273,7 +295,11 @@ fun PlayerV2(
     val chromeAlpha = PlayerMorphMath.fullChromeAlpha(morphProgress)
 
     BackHandler {
-        if (mode != PearPanelMode.Artwork) mode = PearPanelMode.Artwork else onCollapse()
+        when {
+            menuController.isActive -> menuController.dismissMenu()
+            mode != PearPanelMode.Artwork -> mode = PearPanelMode.Artwork
+            else -> onCollapse()
+        }
     }
 
     val codecText = track.codec ?: track.mimeType?.substringAfter("audio/")?.uppercase()
@@ -305,7 +331,7 @@ fun PlayerV2(
                 .pointerInput(Unit) { detectTapGestures { } }
                 .draggable(
                     orientation = Orientation.Vertical,
-                    enabled = mode == PearPanelMode.Artwork,
+                    enabled = mode == PearPanelMode.Artwork && !menuController.isActive,
                     state = rememberDraggableState { delta ->
                         if (sheetState != null) {
                             if (delta > 0f || sheetState.progress < 1f) {
@@ -332,169 +358,217 @@ fun PlayerV2(
                     },
                 ),
         ) {
-            // 1. Exact Pear Music FullBleedArtwork (progressive blur + sharp cover dissolve + adaptive scrim)
-            PearFullBleedArtwork(
-                coverUrl = track.coverUrl,
-                palette = palette,
-                sharp = mode == PearPanelMode.Artwork,
-                modifier = Modifier.graphicsLayer { alpha = backdropAlpha },
-            )
-
-            // 2. Main vertical chrome (identical spacing & hierarchy to Pear Music NowPlayingScreen)
-            Column(
-                Modifier
-                    .fillMaxSize()
-                    .statusBarsPadding()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 30.dp)
-                    .graphicsLayer { alpha = chromeAlpha },
-            ) {
-                // Top grabber capsule
-                Box(
-                    Modifier
-                        .align(Alignment.CenterHorizontally)
-                        .padding(top = 6.dp)
-                        .size(width = 40.dp, height = 5.dp)
-                        .clip(CircleShape)
-                        .background(palette.tint.copy(alpha = 0.55f))
-                        .clickable { onCollapse() },
+            Box(Modifier.fillMaxSize().glassSource(playerBackdrop, palette.bottom)) {
+                // 1. Exact Pear Music FullBleedArtwork (progressive blur + sharp cover dissolve + adaptive scrim)
+                PearFullBleedArtwork(
+                    coverUrl = track.coverUrl,
+                    palette = palette,
+                    sharp = mode == PearPanelMode.Artwork,
+                    modifier = Modifier.graphicsLayer { alpha = backdropAlpha },
                 )
 
-                AnimatedContent(
-                    targetState = mode,
-                    transitionSpec = { fadeIn(tween(240)) togetherWith fadeOut(tween(160)) },
-                    modifier = Modifier.weight(1f),
-                    label = "pearPlayerPanel",
-                ) { panel ->
-                    when (panel) {
-                        PearPanelMode.Artwork -> Column(Modifier.fillMaxSize()) {
-                            Spacer(Modifier.weight(1f))
-                            PearTitleRow(
-                                track = track,
-                                onFavorite = toggleFavorite,
-                                onMore = { showMoreOptions = true },
-                            )
-                        }
-                        PearPanelMode.Lyrics -> Column(Modifier.fillMaxSize()) {
-                            PearCompactHeader(track = track, onFavorite = toggleFavorite) {
-                                if (hasLyrics) {
-                                    PearPlayerCircleButton(
-                                        icon = if (lyricsFull) Icons.Rounded.CloseFullscreen else Icons.Rounded.OpenInFull,
-                                        description = if (lyricsFull) "Exit full screen" else "Full screen",
-                                        onClick = { lyricsFull = !lyricsFull },
-                                    )
-                                    Spacer(Modifier.width(10.dp))
-                                }
+                // 2. Main vertical chrome (identical spacing & hierarchy to Pear Music NowPlayingScreen)
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 30.dp)
+                        .graphicsLayer { alpha = chromeAlpha },
+                ) {
+                    // Top grabber capsule
+                    Box(
+                        Modifier
+                            .align(Alignment.CenterHorizontally)
+                            .padding(top = 6.dp)
+                            .size(width = 40.dp, height = 5.dp)
+                            .clip(CircleShape)
+                            .background(palette.tint.copy(alpha = 0.55f))
+                            .clickable { onCollapse() },
+                    )
+
+                    AnimatedContent(
+                        targetState = mode,
+                        transitionSpec = { fadeIn(tween(240)) togetherWith fadeOut(tween(160)) },
+                        modifier = Modifier.weight(1f),
+                        label = "pearPlayerPanel",
+                    ) { panel ->
+                        when (panel) {
+                            PearPanelMode.Artwork -> Column(Modifier.fillMaxSize()) {
+                                Spacer(Modifier.weight(1f))
+                                PearTitleRow(
+                                    track = track,
+                                    trackViewModel = trackViewModel,
+                                    menuController = menuController,
+                                    onFavorite = toggleFavorite,
+                                    onRequestRemove = { removeCandidate = track },
+                                    onGoToAlbum = onGoToAlbum?.let { cb ->
+                                        { album ->
+                                            onCollapse()
+                                            cb(album)
+                                        }
+                                    },
+                                    onGoToArtist = onGoToArtist?.let { cb ->
+                                        { artist ->
+                                            onCollapse()
+                                            cb(artist)
+                                        }
+                                    },
+                                )
                             }
-                            PearLyricsPanel(
-                                rawLyrics = track.lyrics,
+                            PearPanelMode.Lyrics -> Column(Modifier.fillMaxSize()) {
+                                PearCompactHeader(track = track, onFavorite = toggleFavorite) {
+                                    if (hasLyrics) {
+                                        PearPlayerCircleButton(
+                                            icon = if (lyricsFull) Icons.Rounded.CloseFullscreen else Icons.Rounded.OpenInFull,
+                                            description = if (lyricsFull) "Exit full screen" else "Full screen",
+                                            onClick = { lyricsFull = !lyricsFull },
+                                        )
+                                        Spacer(Modifier.width(10.dp))
+                                    }
+                                }
+                                PearLyricsPanel(
+                                    rawLyrics = track.lyrics,
+                                    positionMs = positionMs,
+                                    isPlaying = isPlaying,
+                                    trackTitle = track.title,
+                                    trackArtist = track.artist,
+                                    onSeek = { trackViewModel.seekToMs(it) },
+                                )
+                            }
+                            PearPanelMode.Queue -> Column(Modifier.fillMaxSize()) {
+                                PearCompactHeader(track = track, onFavorite = toggleFavorite)
+                                PearQueuePanel(
+                                    queue = queue,
+                                    currentTrack = track,
+                                    shuffle = shuffle,
+                                    repeatMode = repeatMode,
+                                    crossfade = crossfade,
+                                    accent = palette.top,
+                                    trackViewModel = trackViewModel,
+                                )
+                            }
+                        }
+                    }
+
+                    // Controls collapse smoothly during full-screen lyrics
+                    AnimatedVisibility(
+                        visible = !(mode == PearPanelMode.Lyrics && lyricsFull),
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut(),
+                    ) {
+                        Column {
+                            Spacer(Modifier.height(22.dp))
+                            PearScrubber(
                                 positionMs = positionMs,
-                                isPlaying = isPlaying,
-                                trackTitle = track.title,
-                                trackArtist = track.artist,
+                                durationMs = track.durationMs,
+                                badge = qualityBadge,
                                 onSeek = { trackViewModel.seekToMs(it) },
                             )
-                        }
-                        PearPanelMode.Queue -> Column(Modifier.fillMaxSize()) {
-                            PearCompactHeader(track = track, onFavorite = toggleFavorite)
-                            PearQueuePanel(
-                                queue = queue,
-                                currentTrack = track,
-                                shuffle = shuffle,
-                                repeatMode = repeatMode,
-                                crossfade = crossfade,
-                                accent = palette.top,
-                                trackViewModel = trackViewModel,
+                            Spacer(Modifier.height(18.dp))
+                            PearTransport(
+                                isPlaying = isPlaying,
+                                onPrevious = {
+                                    runCatching { view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY) }
+                                    trackViewModel.playPrevious()
+                                },
+                                onToggle = {
+                                    runCatching { view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY) }
+                                    trackViewModel.togglePlayPause()
+                                },
+                                onNext = {
+                                    runCatching { view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY) }
+                                    trackViewModel.playNext()
+                                },
+                            )
+                            Spacer(Modifier.height(22.dp))
+                            PearVolumeRow(
+                                volume = volume,
+                                onVolumeChange = { v ->
+                                    volume = v
+                                    val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                                    audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, (v * max).roundToInt(), 0)
+                                },
                             )
                         }
                     }
-                }
 
-                // Controls collapse smoothly during full-screen lyrics
-                AnimatedVisibility(
-                    visible = !(mode == PearPanelMode.Lyrics && lyricsFull),
-                    enter = expandVertically() + fadeIn(),
-                    exit = shrinkVertically() + fadeOut(),
-                ) {
-                    Column {
-                        Spacer(Modifier.height(22.dp))
-                        PearScrubber(
-                            positionMs = positionMs,
-                            durationMs = track.durationMs,
-                            badge = qualityBadge,
-                            onSeek = { trackViewModel.seekToMs(it) },
-                        )
-                        Spacer(Modifier.height(18.dp))
-                        PearTransport(
-                            isPlaying = isPlaying,
-                            onPrevious = {
-                                runCatching { view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY) }
-                                trackViewModel.playPrevious()
-                            },
-                            onToggle = {
-                                runCatching { view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY) }
-                                trackViewModel.togglePlayPause()
-                            },
-                            onNext = {
-                                runCatching { view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY) }
-                                trackViewModel.playNext()
-                            },
-                        )
-                        Spacer(Modifier.height(22.dp))
-                        PearVolumeRow(
-                            volume = volume,
-                            onVolumeChange = { v ->
-                                volume = v
-                                val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-                                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, (v * max).roundToInt(), 0)
-                            },
-                        )
+                    Spacer(Modifier.height(20.dp))
+
+                    // Bottom 3-icon Pear Music mode bar: Lyrics, Output (AirPlay), Playing Next
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 30.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        PearToggleIcon(
+                            icon = Icons.Rounded.FormatQuote,
+                            description = "Lyrics",
+                            active = mode == PearPanelMode.Lyrics,
+                            accent = palette.top,
+                            dimmed = !hasLyrics,
+                            testTag = "player_lyrics_button",
+                        ) { mode = if (mode == PearPanelMode.Lyrics) PearPanelMode.Artwork else PearPanelMode.Lyrics }
+
+                        PearToggleIcon(
+                            icon = Icons.Rounded.Airplay,
+                            description = "Output",
+                            active = false,
+                            accent = palette.top,
+                        ) { openSystemOutputSwitcher(context) }
+
+                        PearToggleIcon(
+                            icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                            description = "Playing Next",
+                            active = mode == PearPanelMode.Queue,
+                            accent = palette.top,
+                            testTag = "player_queue_button",
+                        ) { mode = if (mode == PearPanelMode.Queue) PearPanelMode.Artwork else PearPanelMode.Queue }
                     }
+
+                    Spacer(Modifier.height(8.dp))
                 }
-
-                Spacer(Modifier.height(20.dp))
-
-                // Bottom 3-icon Pear Music mode bar: Lyrics, Output (AirPlay), Playing Next
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 30.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    PearToggleIcon(
-                        icon = Icons.Rounded.FormatQuote,
-                        description = "Lyrics",
-                        active = mode == PearPanelMode.Lyrics,
-                        accent = palette.top,
-                        dimmed = !hasLyrics,
-                        testTag = "player_lyrics_button",
-                    ) { mode = if (mode == PearPanelMode.Lyrics) PearPanelMode.Artwork else PearPanelMode.Lyrics }
-
-                    PearToggleIcon(
-                        icon = Icons.Rounded.Airplay,
-                        description = "Output",
-                        active = false,
-                        accent = palette.top,
-                    ) { openSystemOutputSwitcher(context) }
-
-                    PearToggleIcon(
-                        icon = Icons.AutoMirrored.Rounded.QueueMusic,
-                        description = "Playing Next",
-                        active = mode == PearPanelMode.Queue,
-                        accent = palette.top,
-                        testTag = "player_queue_button",
-                    ) { mode = if (mode == PearPanelMode.Queue) PearPanelMode.Artwork else PearPanelMode.Queue }
-                }
-
-                Spacer(Modifier.height(8.dp))
             }
+
+            // 3. Exact Pear Music Liquid Glass three-dot context menu + Sleep Timer / EQ / Speed submenus
+            PlayerContextMenuLayer(
+                controller = menuController,
+                backdrop = playerBackdrop,
+                fallbackArtworkUrl = track.coverUrl,
+                modifier = Modifier.zIndex(10f),
+            )
         }
     }
 
-    if (showMoreOptions) {
-        MoreOptionsBottomSheet(
-            onDismiss = { showMoreOptions = false },
-            currentTrack = track,
-            trackViewModel = trackViewModel,
+    removeCandidate?.let { target ->
+        AlertDialog(
+            onDismissRequest = { removeCandidate = null },
+            icon = {
+                Icon(
+                    imageVector = Icons.Rounded.RemoveCircleOutline,
+                    contentDescription = null,
+                    tint = Color(0xFFFF453A),
+                )
+            },
+            title = { Text("Remove Download?") },
+            text = {
+                Text("Remove \"${target.title}\" from your Geet library? The original file on your device will not be deleted.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        trackViewModel.deleteTrack(target)
+                        removeCandidate = null
+                    },
+                ) {
+                    Text("Remove", color = Color(0xFFFF453A))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { removeCandidate = null }) {
+                    Text("Cancel")
+                }
+            },
         )
     }
 }
@@ -659,8 +733,12 @@ private fun PearFullBleedArtwork(
 @Composable
 private fun PearTitleRow(
     track: Track,
+    trackViewModel: TrackViewModel,
+    menuController: PlayerMenuController,
     onFavorite: () -> Unit,
-    onMore: () -> Unit,
+    onRequestRemove: () -> Unit,
+    onGoToAlbum: ((String) -> Unit)? = null,
+    onGoToArtist: ((String) -> Unit)? = null,
 ) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
@@ -686,12 +764,230 @@ private fun PearTitleRow(
             onClick = onFavorite,
         )
         Spacer(Modifier.width(12.dp))
-        PearPlayerCircleButton(
-            icon = Icons.Rounded.MoreHoriz,
-            description = "More options",
-            modifier = Modifier.testTag("player_more_options_button"),
-            onClick = onMore,
+        PearPlayerMoreMenuButton(
+            track = track,
+            trackViewModel = trackViewModel,
+            menuController = menuController,
+            onRequestRemove = onRequestRemove,
+            onGoToAlbum = onGoToAlbum,
+            onGoToArtist = onGoToArtist,
         )
+    }
+}
+
+private fun formatSpeedLabel(speed: Float): String {
+    return when {
+        kotlin.math.abs(speed - 0.75f) < 0.01f -> "0.75"
+        kotlin.math.abs(speed - 1.0f) < 0.01f -> "1.0"
+        kotlin.math.abs(speed - 1.25f) < 0.01f -> "1.25"
+        kotlin.math.abs(speed - 1.5f) < 0.01f -> "1.5"
+        kotlin.math.abs(speed - 2.0f) < 0.01f -> "2.0"
+        else -> "%.2f".format(speed).trimEnd('0').trimEnd('.')
+    }
+}
+
+@Composable
+private fun PearPlayerMoreMenuButton(
+    track: Track,
+    trackViewModel: TrackViewModel,
+    menuController: PlayerMenuController,
+    onRequestRemove: () -> Unit,
+    onGoToAlbum: ((String) -> Unit)?,
+    onGoToArtist: ((String) -> Unit)?,
+) {
+    val context = LocalContext.current
+    val sleepMinutes by trackViewModel.sleepTimerMinutesLeft.collectAsStateWithLifecycle(initialValue = null)
+    val sleepEndOfSong by trackViewModel.sleepTimerEndOfSong.collectAsStateWithLifecycle(initialValue = false)
+    val speed by trackViewModel.playbackSpeed.collectAsStateWithLifecycle(initialValue = 1f)
+    val eqState by trackViewModel.equalizerState.collectAsStateWithLifecycle()
+    val soundCheck by trackViewModel.soundCheckEnabled.collectAsStateWithLifecycle(initialValue = false)
+
+    val activeEqLabel = if (!eqState.isEnabled || eqState.preset.equals("Off", ignoreCase = true) || eqState.preset.equals("Normal", ignoreCase = true)) {
+        "Off"
+    } else {
+        eqState.preset
+    }
+
+    Box(
+        Modifier
+            .size(40.dp)
+            .testTag("player_more_options_button")
+            .pearMenuButton(controller = menuController) { anchor ->
+                val quick = listOf(
+                    PearMenuAction("Play Next", Icons.AutoMirrored.Rounded.QueueMusic) {
+                        trackViewModel.enqueueNext(track)
+                        Toast.makeText(context, "Playing next", Toast.LENGTH_SHORT).show()
+                    },
+                    PearMenuAction("Play Last", Icons.AutoMirrored.Rounded.PlaylistAdd) {
+                        trackViewModel.enqueue(track)
+                        Toast.makeText(context, "Added to end of queue", Toast.LENGTH_SHORT).show()
+                    },
+                    PearMenuAction(
+                        label = if (track.isFavorite) "Unfavorite" else "Favorite",
+                        icon = if (track.isFavorite) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                    ) {
+                        trackViewModel.toggleFavorite(track)
+                    },
+                    PearMenuAction("Share", Icons.Rounded.Share) {
+                        val shareText = buildString {
+                            append(track.title)
+                            if (track.artist.isNotBlank()) append(" — ").append(track.artist)
+                            if (track.album.isNotBlank() && !track.album.equals("Unknown Album", ignoreCase = true)) {
+                                append(" (").append(track.album).append(")")
+                            }
+                        }
+                        val intent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_SUBJECT, track.title)
+                            putExtra(Intent.EXTRA_TEXT, shareText)
+                        }
+                        runCatching {
+                            context.startActivity(Intent.createChooser(intent, "Share Song"))
+                        }
+                    },
+                )
+
+                val libraryGroup = listOf(
+                    PearMenuAction("Start Station", Icons.Rounded.Sensors) {
+                        trackViewModel.startStation(track)
+                        Toast.makeText(context, "Started station", Toast.LENGTH_SHORT).show()
+                    },
+                    PearMenuAction(
+                        label = "Remove Download",
+                        icon = Icons.Rounded.RemoveCircleOutline,
+                        destructive = true,
+                    ) {
+                        onRequestRemove()
+                    },
+                )
+
+                val goGroup = buildList {
+                    if (onGoToAlbum != null && track.album.isNotBlank() && !track.album.equals("Unknown Album", ignoreCase = true)) {
+                        add(PearMenuAction("Go to Album", Icons.Rounded.Album) { onGoToAlbum(track.album) })
+                    }
+                    if (onGoToArtist != null && track.artist.isNotBlank() && !track.artist.equals("Unknown Artist", ignoreCase = true)) {
+                        add(PearMenuAction("Go to Artist", Icons.Rounded.Person) { onGoToArtist(track.artist) })
+                    }
+                }
+
+                val sleepLabel = when {
+                    sleepEndOfSong -> "Sleep Timer: End of Song"
+                    sleepMinutes != null -> "Sleep Timer: $sleepMinutes min"
+                    else -> "Sleep Timer"
+                }
+
+                val speedLabel = if (kotlin.math.abs(speed - 1f) < 0.01f) {
+                    "Playback Speed"
+                } else {
+                    "Playback Speed: ${formatSpeedLabel(speed)}×"
+                }
+
+                val toolsGroup = listOf(
+                    PearMenuAction(sleepLabel, Icons.Rounded.Bedtime) {
+                        menuController.showMenu(
+                            PearMenuSpec(
+                                title = "Sleep Timer",
+                                subtitle = "Pause playback after",
+                                groups = listOf(
+                                    listOf(15, 30, 45, 60).map { mins ->
+                                        PearMenuAction(
+                                            label = "$mins minutes",
+                                            icon = Icons.Rounded.Timer,
+                                            checked = !sleepEndOfSong && sleepMinutes == mins,
+                                        ) {
+                                            trackViewModel.startSleepTimer(mins)
+                                            Toast.makeText(context, "Sleep timer: $mins min", Toast.LENGTH_SHORT).show()
+                                        }
+                                    } + PearMenuAction(
+                                        label = "End of This Song",
+                                        icon = Icons.Rounded.MusicNote,
+                                        checked = sleepEndOfSong,
+                                    ) {
+                                        trackViewModel.startSleepTimerEndOfSong()
+                                        Toast.makeText(context, "Pausing at end of song", Toast.LENGTH_SHORT).show()
+                                    },
+                                ) + if (sleepMinutes != null || sleepEndOfSong) {
+                                    listOf(
+                                        listOf(
+                                            PearMenuAction(
+                                                label = "Turn Off",
+                                                icon = Icons.Rounded.TimerOff,
+                                                destructive = true,
+                                            ) {
+                                                trackViewModel.cancelSleepTimer()
+                                                Toast.makeText(context, "Sleep timer off", Toast.LENGTH_SHORT).show()
+                                            },
+                                        ),
+                                    )
+                                } else {
+                                    emptyList()
+                                },
+                            ),
+                            anchor,
+                        )
+                    },
+                    PearMenuAction("Equalizer: $activeEqLabel", Icons.Rounded.GraphicEq) {
+                        menuController.showMenu(
+                            PearMenuSpec(
+                                title = "Equalizer",
+                                subtitle = if (soundCheck) "Sound Check is on" else null,
+                                groups = listOf(
+                                    PEAR_EQ_PRESETS.map { preset ->
+                                        PearMenuAction(
+                                            label = preset.label,
+                                            icon = Icons.Rounded.GraphicEq,
+                                            checked = activeEqLabel.equals(preset.label, ignoreCase = true),
+                                        ) {
+                                            trackViewModel.applyEqualizerPreset(preset.label)
+                                        }
+                                    },
+                                    listOf(
+                                        PearMenuAction(
+                                            label = "Sound Check",
+                                            icon = Icons.Rounded.Equalizer,
+                                            checked = soundCheck,
+                                        ) {
+                                            trackViewModel.toggleSoundCheck()
+                                        },
+                                    ),
+                                ),
+                            ),
+                            anchor,
+                        )
+                    },
+                    PearMenuAction(speedLabel, Icons.Rounded.Speed) {
+                        menuController.showMenu(
+                            PearMenuSpec(
+                                title = "Playback Speed",
+                                groups = listOf(
+                                    listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f).map { value ->
+                                        PearMenuAction(
+                                            label = "${formatSpeedLabel(value)}×",
+                                            icon = Icons.Rounded.Speed,
+                                            checked = kotlin.math.abs(value - speed) < 0.01f,
+                                        ) {
+                                            trackViewModel.setPlaybackSpeed(value)
+                                        }
+                                    },
+                                ),
+                            ),
+                            anchor,
+                        )
+                    },
+                )
+
+                PearMenuSpec(
+                    title = track.title,
+                    subtitle = track.artist,
+                    artworkUrl = track.coverUrl,
+                    quick = quick,
+                    groups = listOf(libraryGroup, goGroup, toolsGroup).filter { it.isNotEmpty() },
+                )
+            }
+            .glassChip(tint = Color.White.copy(alpha = 0.18f), rim = 0.6f),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(Icons.Rounded.MoreHoriz, "More options", tint = Color.White, modifier = Modifier.size(22.dp))
     }
 }
 

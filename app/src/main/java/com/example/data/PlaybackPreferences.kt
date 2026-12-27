@@ -21,6 +21,12 @@ class PlaybackPreferences(context: Context) {
     private val _saveMusicHistory = MutableStateFlow(prefs.getBoolean("save_music_history", true))
     val saveMusicHistory: StateFlow<Boolean> = _saveMusicHistory.asStateFlow()
 
+    private val _soundCheckEnabled = MutableStateFlow(prefs.getBoolean("sound_check_enabled", false))
+    val soundCheckEnabled: StateFlow<Boolean> = _soundCheckEnabled.asStateFlow()
+
+    private val _eqPreset = MutableStateFlow(prefs.getString("eq_preset", "Off") ?: "Off")
+    val eqPreset: StateFlow<String> = _eqPreset.asStateFlow()
+
     fun setCrossfadeEnabled(enabled: Boolean) {
         prefs.edit().putBoolean("crossfade_enabled", enabled).apply()
         _crossfadeEnabled.value = enabled
@@ -42,7 +48,15 @@ class PlaybackPreferences(context: Context) {
         _saveMusicHistory.value = enabled
     }
 
-    
+    fun setSoundCheckEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("sound_check_enabled", enabled).apply()
+        _soundCheckEnabled.value = enabled
+    }
+
+    fun setEqPreset(preset: String) {
+        prefs.edit().putString("eq_preset", preset).apply()
+        _eqPreset.value = preset
+    }
 
     fun getSortMode(screen: String, defaultMode: SortMode = SortMode.DATE_NEWEST): SortMode {
         val saved = prefs.getString("sort_mode_$screen", defaultMode.name) ?: defaultMode.name

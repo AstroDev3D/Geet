@@ -103,6 +103,12 @@ private fun formatLibraryStats(list: List<Track>): String {
     }
 }
 
+data class LibraryGroupNavRequest(
+    val id: Int,
+    val isArtist: Boolean,
+    val name: String,
+)
+
 @Composable
 fun DownloadedScreen(
     onNavigateBack: () -> Unit,
@@ -111,6 +117,8 @@ fun DownloadedScreen(
     bottomInset: PaddingValues = PaddingValues(0.dp),
     searchTriggerId: Int = 0,
     resetTriggerId: Int = 0,
+    groupNavRequest: LibraryGroupNavRequest? = null,
+    onGroupNavConsumed: () -> Unit = {},
 ) {
     val c = AppTheme.colors
     val tracks by trackViewModel.tracks.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -142,6 +150,14 @@ fun DownloadedScreen(
         if (resetTriggerId > 0) {
             selectedGroupName = null
         }
+    }
+    LaunchedEffect(groupNavRequest?.id) {
+        val req = groupNavRequest ?: return@LaunchedEffect
+        localSearchQuery = ""
+        selectedTab = if (req.isArtist) LibraryTab.ARTISTS else LibraryTab.ALBUMS
+        selectedGroupName = req.name
+        listState.scrollToItem(0)
+        onGroupNavConsumed()
     }
 
     BackHandler(enabled = selectedGroupName != null) {

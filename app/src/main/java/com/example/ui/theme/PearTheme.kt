@@ -143,8 +143,8 @@ fun chromeGlass(dark: Boolean) = if (dark) {
 /** Frosted material for context menus and sheets: heavy blur, light lens, soft rim. */
 fun menuGlass(dark: Boolean) = if (dark) {
     PearGlassStyle(
-        tint = Color(0x94262629), blur = 34.dp, refraction = 10.dp, band = 18.dp, chroma = 0.06f,
-        sheen = 0.04f, rim = 0.32f, edge = Color.White.copy(alpha = 0.06f),
+        tint = Color(0x8828262B), blur = 34.dp, refraction = 10.dp, band = 18.dp, chroma = 0.06f,
+        sheen = 0.07f, rim = 0.44f, edge = Color.White.copy(alpha = 0.14f),
     )
 } else {
     PearGlassStyle(

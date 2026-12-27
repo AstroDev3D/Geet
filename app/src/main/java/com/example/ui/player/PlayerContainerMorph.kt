@@ -39,6 +39,8 @@ fun BottomSheetPlayer(
     trackViewModel: TrackViewModel,
     onDismissed: () -> Unit,
     modifier: Modifier = Modifier,
+    onGoToAlbum: ((String) -> Unit)? = null,
+    onGoToArtist: ((String) -> Unit)? = null,
 ) {
     val progress = sheetState.progress
     if (progress <= 0.001f) return
@@ -125,6 +127,8 @@ fun BottomSheetPlayer(
                     sheetState.collapseSoft(onFinished = onDismissed)
                 },
                 onDismissed = onDismissed,
+                onGoToAlbum = onGoToAlbum,
+                onGoToArtist = onGoToArtist,
             )
         }
     }

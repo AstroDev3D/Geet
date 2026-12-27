@@ -169,6 +169,8 @@ class MainActivity : ComponentActivity() {
                 val floatingNavScrollConnection = rememberFloatingTabBarScrollConnection()
                 var librarySearchRequestId by remember { mutableIntStateOf(0) }
                 var libraryResetRequestId by remember { mutableIntStateOf(0) }
+                var libraryGroupNavRequest by remember { mutableStateOf<com.example.ui.LibraryGroupNavRequest?>(null) }
+                var libraryGroupNavSeq by remember { mutableIntStateOf(0) }
                 var subRouteOriginTab by remember { mutableIntStateOf(0) }
                 val scope = rememberCoroutineScope()
 
@@ -288,14 +290,14 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
 
-                            val selectTab: (Int) -> Unit = { index ->
+                            val selectTabInternal: (Int, Boolean) -> Unit = { index, resetLibrary ->
                                 val safeIndex = index.coerceIn(0, navItems.lastIndex)
                                 val liveRoute = navController.currentDestination?.route ?: ROUTE_TABS
                                 val leavingSubRoute = liveRoute != ROUTE_TABS
                                 if (playerSheetState.isExpanded) {
                                     playerSheetState.collapseSoft { trackViewModel.dismissPlayerBottomSheet() }
                                 }
-                                if (safeIndex == 1) {
+                                if (safeIndex == 1 && resetLibrary) {
                                     libraryResetRequestId++
                                 }
                                 floatingNavScrollConnection.reset()
@@ -312,6 +314,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                             }
+                            val selectTab: (Int) -> Unit = { selectTabInternal(it, true) }
 
                             val previewTab: (Int) -> Unit = { index ->
                                 val liveRoute = navController.currentDestination?.route ?: ROUTE_TABS
@@ -445,6 +448,8 @@ class MainActivity : ComponentActivity() {
                                                                 bottomInset = bottomInset,
                                                                 searchTriggerId = librarySearchRequestId,
                                                                 resetTriggerId = libraryResetRequestId,
+                                                                groupNavRequest = libraryGroupNavRequest,
+                                                                onGroupNavConsumed = { libraryGroupNavRequest = null },
                                                             )
                                                             else -> PlaylistsScreen(
                                                                 onNavigateBack = { selectTab(0) },
@@ -577,6 +582,24 @@ class MainActivity : ComponentActivity() {
                                             sheetState = playerSheetState,
                                             trackViewModel = trackViewModel,
                                             onDismissed = { trackViewModel.dismissPlayerBottomSheet() },
+                                            onGoToAlbum = { albumName ->
+                                                libraryGroupNavSeq++
+                                                libraryGroupNavRequest = com.example.ui.LibraryGroupNavRequest(
+                                                    id = libraryGroupNavSeq,
+                                                    isArtist = false,
+                                                    name = albumName,
+                                                )
+                                                selectTabInternal(1, false)
+                                            },
+                                            onGoToArtist = { artistName ->
+                                                libraryGroupNavSeq++
+                                                libraryGroupNavRequest = com.example.ui.LibraryGroupNavRequest(
+                                                    id = libraryGroupNavSeq,
+                                                    isArtist = true,
+                                                    name = artistName,
+                                                )
+                                                selectTabInternal(1, false)
+                                            },
                                         )
                                     }
                                 }
