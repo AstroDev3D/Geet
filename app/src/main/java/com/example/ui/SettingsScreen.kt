@@ -139,8 +139,8 @@ internal fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)),
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer),
         content = content,
     )
 }
@@ -353,10 +353,11 @@ fun SettingsScreen(
     }
 
     val reduceMotion = com.example.ui.utils.LocalReduceMotion.current
+    val animSpeed = com.example.ui.utils.LocalAnimationSpeed.current
     AnimatedContent(
         targetState = currentRoute,
         transitionSpec = {
-            Motion.pearPageTransform(forward = !isPopping, reduceMotion = reduceMotion)
+            Motion.pearPageTransform(forward = !isPopping, reduceMotion = reduceMotion, speed = animSpeed)
         },
         label = "geetSettingsNavigation",
     ) { route ->
@@ -645,11 +646,33 @@ private fun SettingsHomeScreen(
                         Material3SettingsGroup(title = "Appearance & Visuals") {
                             PreferenceEntry(
                                 title = "Appearance",
-                                subtitle = "Theme, AMOLED black, palettes, fonts & layout",
+                                subtitle = "Mornye (Beta) style, accent, app icon & motion",
                                 icon = Icons.Outlined.Palette,
-                                trailingText = themeSummary,
                                 testTag = "settings_category_appearance",
                                 onClick = { onNavigateTo(SettingsRoute.APPEARANCE) },
+                                trailingContent = {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        if (settings.mornyeStyleEnabled) {
+                                            com.example.ui.components.BetaBadge(label = "Mornye")
+                                        } else {
+                                            Text(
+                                                text = themeSummary,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                            )
+                                        }
+                                        Icon(
+                                            imageVector = Icons.Rounded.ChevronRight,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
+                                },
                             )
                             SettingsGroupDivider()
                             PreferenceEntry(
@@ -731,7 +754,7 @@ private fun SettingsHomeScreen(
                             SettingsGroupDivider()
                             PreferenceEntry(
                                 title = "About Geet",
-                                subtitle = "Version $versionName (Build $versionCode)",
+                                subtitle = "Version $versionName",
                                 icon = Icons.Outlined.Info,
                                 trailingText = "v$versionName",
                                 testTag = "settings_category_about",

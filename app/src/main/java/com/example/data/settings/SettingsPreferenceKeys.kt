@@ -36,6 +36,17 @@ object SettingsPreferenceKeys {
     val LiquidGlassMiniPlayerEnabledKey = booleanPreferencesKey("liquid_glass_mini_player_enabled")
     val LiquidGlassPlayerEnabledKey = booleanPreferencesKey("liquid_glass_player_enabled")
 
+    // Mornye (Beta) App Customisation
+    val MornyeStyleEnabledKey = booleanPreferencesKey("mornye_style_enabled")
+    val MornyeAccentKey = stringPreferencesKey("mornye_accent")
+    val MornyeGlassClarityKey = floatPreferencesKey("mornye_glass_clarity")
+    val MornyeGlassOutlinesKey = booleanPreferencesKey("mornye_glass_outlines")
+    val MornyeFullLiquidGlassKey = booleanPreferencesKey("mornye_full_liquid_glass")
+    val MornyeUseCustomAccentKey = booleanPreferencesKey("mornye_use_custom_accent")
+    val AnimationSpeedKey = floatPreferencesKey("animation_speed")
+    val AppIconVariantKey = stringPreferencesKey("app_icon_variant")
+    val MatchIconToAccentKey = booleanPreferencesKey("match_icon_to_accent")
+
     // Appearance & Personalisation
     val AppFontFamilyKey = stringPreferencesKey("app_font_family")
     val DisplayDensityKey = stringPreferencesKey("display_density")

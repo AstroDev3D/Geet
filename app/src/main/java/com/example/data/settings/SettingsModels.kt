@@ -196,6 +196,28 @@ fun colorToArgbLong(color: Color): Long =
     }
 
 /**
+ * Mornye (Beta) accent palette choices mapped to calibrated Light/Dark swatches.
+ * Matches Mornye's `MornyeAccent` tokens and Geet's switchable custom app icons.
+ */
+enum class MornyeAccent(
+    val id: String,
+    val label: String,
+    val lightHex: Long,
+    val darkHex: Long,
+    val iconId: String,
+) {
+    RED("red", "Coral Red", 0xFFCC2E33, 0xFFFF453A, "red"),
+    ORANGE("orange", "Sunset Orange", 0xFFC75B00, 0xFFFF9F0A, "orange"),
+    GREEN("green", "Emerald Green", 0xFF24863D, 0xFF30D158, "green"),
+    TEAL("teal", "Ocean Teal", 0xFF007A8C, 0xFF40C8E0, "teal"),
+    BLUE("blue", "Royal Blue", 0xFF0071E3, 0xFF0A84FF, "blue"),
+    PURPLE("purple", "Iris Purple", 0xFF7B3FE4, 0xFFBF5AF2, "purple"),
+    PINK("pink", "Rose Pink", 0xFFCC2161, 0xFFFF375F, "pink");
+
+    fun colorFor(isDark: Boolean): Color = Color(if (isDark) darkHex else lightHex)
+}
+
+/**
  * Immutable snapshot of all DataStore-persisted GEET settings.
  */
 @Immutable
@@ -220,6 +242,17 @@ data class GeetSettingsState(
     val glassNavBarEnabled: Boolean = true,
     val glassMiniPlayerEnabled: Boolean = true,
     val glassPlayerEnabled: Boolean = true,
+
+    // Mornye (Beta) App Customisation
+    val mornyeStyleEnabled: Boolean = true,
+    val mornyeAccent: MornyeAccent = MornyeAccent.RED,
+    val mornyeGlassClarity: Float = 0.62f,
+    val mornyeGlassOutlines: Boolean = true,
+    val mornyeFullLiquidGlass: Boolean = true,
+    val mornyeUseCustomAccent: Boolean = true,
+    val animationSpeed: Float = 1.0f,
+    val appIconVariant: String = "brand",
+    val matchIconToAccent: Boolean = false,
 
     // Appearance & Personalisation
     val appFontFamily: AppFontFamily = AppFontFamily.SYSTEM,

@@ -96,16 +96,26 @@ import com.example.ui.theme.OfflineMusicTheme
 import com.example.ui.theme.ThemeMode
 import com.example.ui.theme.ThemePreferences
 import com.example.ui.theme.ThemeViewModel
+import com.example.ui.utils.LocalAnimationSpeed
 import com.example.ui.utils.LocalReduceMotion
 import com.example.ui.utils.Motion
+import com.example.util.AppIconSwitcher
 import kotlinx.coroutines.launch
 import kotlin.math.abs
-
-private val PearTabSpring = Motion.pearTabSpring<Float>()
 
 private const val ROUTE_TABS = "tabs"
 
 class MainActivity : ComponentActivity() {
+    override fun onStart() {
+        super.onStart()
+        AppIconSwitcher.repairOnStart(this)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        AppIconSwitcher.applyAfterLeaving(this)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -137,6 +147,7 @@ class MainActivity : ComponentActivity() {
                 }.getOrDefault(false)
             }
             val reduceMotion = reduceAnimationsPref || systemReduceMotion
+            val animSpeed = if (reduceMotion) 1f else geetSettings.animationSpeed
 
             val isSystemDark = isSystemInDarkTheme()
             val isDarkTheme = when (themeMode) {
@@ -149,12 +160,19 @@ class MainActivity : ComponentActivity() {
                 geetSettings.toGlassEffectConfig(reduceBlurOverride = reduceBlur)
             }
             val glassAllowed = isGlassAllowed()
+            val mornyeAccentColor = if (geetSettings.mornyeStyleEnabled && geetSettings.mornyeUseCustomAccent) {
+                geetSettings.mornyeAccent.colorFor(isDarkTheme)
+            } else {
+                null
+            }
 
             OfflineMusicTheme(
                 darkTheme = isDarkTheme,
                 colorPalette = colorPalette,
                 amoledDark = amoledTheme,
                 fontFamily = geetSettings.appFontFamily,
+                mornyeStyleEnabled = geetSettings.mornyeStyleEnabled,
+                mornyeAccentOverride = mornyeAccentColor,
             ) {
                 if (!settingsLoaded) {
                     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
@@ -191,6 +209,7 @@ class MainActivity : ComponentActivity() {
                     LocalGlassEffectConfig provides glassConfig,
                     LocalAppBackdrop provides if (captureBackdropEnabled) appBackdrop else null,
                     LocalReduceMotion provides reduceMotion,
+                    LocalAnimationSpeed provides animSpeed,
                     LocalPearMenuController provides rootMenuController,
                 ) {
                     Box(Modifier.fillMaxSize()) {
@@ -284,9 +303,9 @@ class MainActivity : ComponentActivity() {
                             val sysBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                             val bottomMargin = 6.dp
                             val bottomInsetHeight = when {
-                                showBottomBar && showMiniPlayer -> sysBottom + bottomMargin + 66.dp + 10.dp + 60.dp + 20.dp
-                                showBottomBar -> sysBottom + bottomMargin + 66.dp + 20.dp
-                                showMiniPlayer -> sysBottom + bottomMargin + 60.dp + 20.dp
+                                showBottomBar && showMiniPlayer -> sysBottom + bottomMargin + 64.dp + 8.dp + 56.dp + 20.dp
+                                showBottomBar -> sysBottom + bottomMargin + 64.dp + 20.dp
+                                showMiniPlayer -> sysBottom + bottomMargin + 56.dp + 20.dp
                                 else -> sysBottom
                             }
                             val bottomInset = PaddingValues(bottom = bottomInsetHeight)
@@ -319,7 +338,7 @@ class MainActivity : ComponentActivity() {
                                 } else {
                                     scope.launch {
                                         if (reduceMotion) pagerState.scrollToPage(safeIndex)
-                                        else pagerState.animateScrollToPage(safeIndex, animationSpec = PearTabSpring)
+                                        else pagerState.animateScrollToPage(safeIndex, animationSpec = Motion.pearTabSpring(animSpeed))
                                     }
                                 }
                             }
@@ -331,7 +350,7 @@ class MainActivity : ComponentActivity() {
                                     val safeIndex = index.coerceIn(0, navItems.lastIndex)
                                     scope.launch {
                                         if (reduceMotion) pagerState.scrollToPage(safeIndex)
-                                        else pagerState.animateScrollToPage(safeIndex, animationSpec = PearTabSpring)
+                                        else pagerState.animateScrollToPage(safeIndex, animationSpec = Motion.pearTabSpring(animSpeed))
                                     }
                                 }
                             }
@@ -375,13 +394,13 @@ class MainActivity : ComponentActivity() {
                                             NavHost(
                                                 navController = navController,
                                                 startDestination = ROUTE_TABS,
-                                                enterTransition = { Motion.pearPageEnter(forward = true, reduceMotion = reduceMotion) },
-                                                exitTransition = { Motion.pearPageExit(forward = true, reduceMotion = reduceMotion) },
-                                                popEnterTransition = { Motion.pearPageEnter(forward = false, reduceMotion = reduceMotion) },
-                                                popExitTransition = { Motion.pearPageExit(forward = false, reduceMotion = reduceMotion) },
+                                                enterTransition = { Motion.pearPageEnter(forward = true, reduceMotion = reduceMotion, speed = animSpeed) },
+                                                exitTransition = { Motion.pearPageExit(forward = true, reduceMotion = reduceMotion, speed = animSpeed) },
+                                                popEnterTransition = { Motion.pearPageEnter(forward = false, reduceMotion = reduceMotion, speed = animSpeed) },
+                                                popExitTransition = { Motion.pearPageExit(forward = false, reduceMotion = reduceMotion, speed = animSpeed) },
                                                 modifier = Modifier.fillMaxSize(),
                                             ) {
-                                            // Primary tabs inside Pear Music HorizontalPager (card shrink + rounded corners in flight!)
+                                            // Primary tabs synced to Mornye nav bar (0.92f scale + soft rounded card morph)
                                             composable(ROUTE_TABS) {
                                                 HorizontalPager(
                                                     state = pagerState,
@@ -397,12 +416,12 @@ class MainActivity : ComponentActivity() {
                                                                 val offset = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
                                                                 val d = abs(offset).coerceAtMost(1f)
                                                                 val inFlight = (d * 2f).coerceAtMost(1f) * (1f - (d - 0.5f).coerceAtLeast(0f))
-                                                                val s = 1f - 0.07f * (d * 2f).coerceAtMost(1f)
+                                                                val s = 1f - 0.08f * (d * 2f).coerceAtMost(1f)
                                                                 scaleX = s
                                                                 scaleY = s
-                                                                alpha = 1f - 0.4f * d
+                                                                alpha = 1f - 0.42f * d
                                                                 if (d > 0.001f) {
-                                                                    shape = RoundedCornerShape((34f * inFlight.coerceAtLeast(0.6f)).dp)
+                                                                    shape = RoundedCornerShape((32f * inFlight.coerceAtLeast(0.6f)).dp)
                                                                     clip = true
                                                                 } else {
                                                                     clip = false

@@ -2,10 +2,12 @@ package com.example.ui.settings
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,16 +21,19 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.Animation
 import androidx.compose.material.icons.outlined.BlurOff
 import androidx.compose.material.icons.outlined.ColorLens
 import androidx.compose.material.icons.outlined.DarkMode
-import androidx.compose.material.icons.outlined.FontDownload
-import androidx.compose.material.icons.outlined.FormatAlignCenter
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Palette
-import androidx.compose.material.icons.outlined.ViewAgenda
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -41,29 +46,46 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.R
 import com.example.data.settings.AppFontFamily
 import com.example.data.settings.AppearancePreset
 import com.example.data.settings.DefaultStartTab
 import com.example.data.settings.DisplayDensity
 import com.example.data.settings.GeetSettingsRepository
 import com.example.data.settings.LyricsAlignment
+import com.example.data.settings.MornyeAccent
+import com.example.ui.components.BetaBadge
+import com.example.ui.components.MornyePreviewTabBar
+import com.example.ui.components.MornyeSlider
+import com.example.ui.components.SolarIcons
+import com.example.ui.components.bounceClick
+import com.example.ui.components.mornyeGlassRim
+import com.example.ui.theme.AppTheme
 import com.example.ui.theme.ThemeMode
 import com.example.ui.theme.ThemePreferences
 import com.example.ui.theme.ThemeViewModel
 import com.example.ui.theme.findPaletteInfo
+import com.example.ui.utils.MornyeMotion
+import com.example.util.AppIconSwitcher
+import kotlin.math.roundToInt
 
 /**
- * Expanded Appearance & Personalisation screen preserving 100% of GEET's existing
- * appearance preferences (ThemeMode, AMOLED, ColorPalette, Cover Photo, Reduce Animations,
- * Reduce Blur, Album Art Colors) and adding BeatWave-inspired Theme Presets, Font Style,
- * Display Density, Default Start Tab, and Lyrics Alignment.
+ * Mornye (Beta)-styled Appearance & Personalisation screen preserving 100% of Geet's existing
+ * appearance preferences while replicating Mornye's live preview card, accent swatch picker,
+ * glass clarity slider, full liquid glass / outlines toggles, animation speed slider, and
+ * switchable custom app icon picker.
  */
 @Composable
 fun ExpandedAppearanceSettingsScreen(
@@ -76,6 +98,7 @@ fun ExpandedAppearanceSettingsScreen(
 ) {
     val context = LocalContext.current
     val themePrefs = remember { ThemePreferences(context) }
+    val appIconSwitcher = remember { AppIconSwitcher(context.applicationContext) }
 
     val themeMode by themeViewModel.themeMode.collectAsStateWithLifecycle()
     val amoledTheme by themeViewModel.amoledTheme.collectAsStateWithLifecycle()
@@ -85,16 +108,44 @@ fun ExpandedAppearanceSettingsScreen(
     val playerArtworkColors by themePrefs.playerArtworkColors.collectAsStateWithLifecycle()
     val coverPhotoPath by themePrefs.coverPhotoPath.collectAsStateWithLifecycle()
     val settings by settingsRepository.settings.collectAsStateWithLifecycle()
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
 
     SettingsSubScreenScaffold(
-        title = "Appearance & Personalisation",
+        title = "Appearance",
         onNavigateBack = onNavigateBack,
     ) {
-        // 1. Theme & AMOLED
-        Material3SettingsGroup(title = "Theme") {
+        // 0. Live Mornye Theme Preview Card
+        MornyeThemePreviewCard(appName = stringResource(id = R.string.app_name))
+
+        // 1. Mornye (Beta) Style & Glass Customisation
+        Material3SettingsGroup(
+            title = "App Style",
+            footer = "Mornye (Beta) enables grouped surfaces, dual-stroke glass rims, velocity-carrying tab pills, and refractive slider lenses.",
+        ) {
+            PreferenceEntry(
+                title = "Mornye Style",
+                subtitle = "Native liquid-glass interface & motion language",
+                icon = Icons.Outlined.Layers,
+                showChevron = false,
+                testTag = "appearance_mornye_style_toggle",
+                onClick = { settingsRepository.setMornyeStyleEnabled(!settings.mornyeStyleEnabled) },
+                trailingContent = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        BetaBadge(label = "Beta")
+                        com.example.ui.components.GlassSwitch(
+                            checked = settings.mornyeStyleEnabled,
+                            onCheckedChange = { settingsRepository.setMornyeStyleEnabled(it) },
+                        )
+                    }
+                },
+            )
+            SettingsGroupDivider()
             SegmentedPreference(
-                title = "App Theme",
-                subtitle = "Follow system appearance or force light / dark mode",
+                title = "Theme",
+                subtitle = "Follow system appearance or lock light / dark mode",
                 options = listOf(
                     ThemeMode.SYSTEM to "System",
                     ThemeMode.LIGHT to "Light",
@@ -107,25 +158,78 @@ fun ExpandedAppearanceSettingsScreen(
             SettingsGroupDivider()
             SwitchPreference(
                 title = "AMOLED Pure Black",
-                subtitle = "Use true #000000 backgrounds in dark theme",
+                subtitle = "Use true #000000 backgrounds in dark mode",
                 icon = Icons.Outlined.DarkMode,
                 checked = amoledTheme,
                 onCheckedChange = { themeViewModel.setAmoledTheme(it) },
                 testTag = "appearance_amoled_toggle",
             )
+        }
+
+        // 2. Mornye Accent Color Picker
+        Material3SettingsGroup(title = "Accent Color") {
+            MornyeAccentPickerRow(
+                selected = settings.mornyeAccent,
+                isDark = isDark,
+                onSelect = { accent ->
+                    settingsRepository.setMornyeAccent(accent)
+                    if (settings.matchIconToAccent && appIconSwitcher.supported) {
+                        settingsRepository.setAppIconVariant(accent.iconId)
+                        appIconSwitcher.choose(accent.iconId)
+                        appIconSwitcher.reconcile(leavingApp = false)
+                    }
+                },
+            )
             SettingsGroupDivider()
             PreferenceEntry(
-                title = "Color Palette",
-                subtitle = "Dynamic wallpaper colors & custom accent schemes",
+                title = "Wallpaper & Custom Palettes",
+                subtitle = "Dynamic Material You and curated color themes",
                 icon = Icons.Outlined.Palette,
-                trailingText = findPaletteInfo(colorPalette)?.name ?: "Dynamic",
+                trailingText = if (settings.mornyeStyleEnabled && settings.mornyeUseCustomAccent) {
+                    settings.mornyeAccent.label
+                } else {
+                    findPaletteInfo(colorPalette)?.name ?: "Dynamic"
+                },
                 testTag = "appearance_color_palette_row",
-                onClick = onOpenColorPalette,
+                onClick = {
+                    settingsRepository.setMornyeUseCustomAccent(false)
+                    onOpenColorPalette()
+                },
+            )
+        }
+
+        // 3. Mornye Glass Clarity & Rendering Controls
+        Material3SettingsGroup(title = "Liquid Glass") {
+            MornyeGlassClarityRow(
+                clarity = settings.mornyeGlassClarity,
+                fullLiquidGlass = settings.mornyeFullLiquidGlass,
+                showOutlines = settings.mornyeGlassOutlines,
+                reduceBlur = reduceBlur,
+                onClarityChange = { settingsRepository.setMornyeGlassClarity(it) },
+            )
+            SettingsGroupDivider()
+            SwitchPreference(
+                title = "Full Liquid Glass",
+                subtitle = "Enable live optical lens refraction on floating bars and circles",
+                icon = Icons.Default.AutoAwesome,
+                checked = settings.mornyeFullLiquidGlass,
+                enabled = !reduceBlur,
+                onCheckedChange = { settingsRepository.setMornyeFullLiquidGlass(it) },
+                testTag = "appearance_full_liquid_glass_toggle",
+            )
+            SettingsGroupDivider()
+            SwitchPreference(
+                title = "Glass Outlines",
+                subtitle = "Draw dual-stroke specular edge rims around glass surfaces",
+                icon = Icons.Outlined.Tune,
+                checked = settings.mornyeGlassOutlines,
+                onCheckedChange = { settingsRepository.setMornyeGlassOutlines(it) },
+                testTag = "appearance_glass_outlines_toggle",
             )
             SettingsGroupDivider()
             PreferenceEntry(
                 title = "Liquid Glass Studio",
-                subtitle = "Customize blur radius, refraction lens, vibrancy, and puck glow",
+                subtitle = "Fine-tune shader blur radius, refraction depth, and puck glow",
                 icon = Icons.Default.AutoAwesome,
                 trailingText = if (reduceBlur) "Reduced" else settings.glassStyle.name.lowercase().replaceFirstChar { it.uppercase() },
                 testTag = "appearance_liquid_glass_row",
@@ -133,7 +237,15 @@ fun ExpandedAppearanceSettingsScreen(
             )
         }
 
-        // 2. Curated Theme Presets
+        // 4. Switchable Custom App Icons (Mornye pattern using Geet's own emblem)
+        AppIconSettingSection(
+            selectedIconId = settings.appIconVariant,
+            matchAccent = settings.matchIconToAccent,
+            currentAccent = settings.mornyeAccent,
+            settingsRepository = settingsRepository,
+        )
+
+        // 5. Curated Theme Presets
         Material3SettingsGroup(title = "Theme Presets") {
             Column(modifier = Modifier.padding(vertical = 14.dp)) {
                 Text(
@@ -158,15 +270,45 @@ fun ExpandedAppearanceSettingsScreen(
                         PresetPreviewCard(
                             preset = preset,
                             isActive = isActive,
-                            onClick = { settingsRepository.applyAppearancePreset(preset, themePrefs) },
+                            onClick = {
+                                settingsRepository.setMornyeUseCustomAccent(false)
+                                settingsRepository.applyAppearancePreset(preset, themePrefs)
+                            },
                         )
                     }
                 }
             }
         }
 
-        // 3. Typography & Header Artwork
-        Material3SettingsGroup(title = "Typography & Branding") {
+        // 6. Motion & Animation Speed
+        Material3SettingsGroup(title = "Motion") {
+            MornyeAnimationSpeedRow(
+                speed = settings.animationSpeed,
+                enabled = !reduceAnimations,
+                onSpeedChange = { settingsRepository.setAnimationSpeed(it) },
+            )
+            SettingsGroupDivider()
+            SwitchPreference(
+                title = "Reduce Dynamic Blur",
+                subtitle = "Use crisp translucent surfaces instead of real-time backdrop blur",
+                icon = Icons.Outlined.BlurOff,
+                checked = reduceBlur,
+                onCheckedChange = { themePrefs.setReduceBlur(it) },
+                testTag = "appearance_reduce_blur_toggle",
+            )
+            SettingsGroupDivider()
+            SwitchPreference(
+                title = "Reduce Animations",
+                subtitle = "Replace spring transitions with quick 150ms crossfades",
+                icon = Icons.Outlined.Animation,
+                checked = reduceAnimations,
+                onCheckedChange = { themePrefs.setReduceAnimations(it) },
+                testTag = "appearance_reduce_animations_toggle",
+            )
+        }
+
+        // 7. Typography & Header Artwork
+        Material3SettingsGroup(title = "Typography & Cover") {
             SegmentedPreference(
                 title = "Font Style",
                 subtitle = settings.appFontFamily.subtitle,
@@ -175,7 +317,6 @@ fun ExpandedAppearanceSettingsScreen(
                 onSelect = { settingsRepository.setAppFontFamily(it) },
                 testTagPrefix = "appearance_font",
             )
-            // Live typography preview strip
             Surface(
                 shape = RoundedCornerShape(14.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -194,7 +335,7 @@ fun ExpandedAppearanceSettingsScreen(
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        text = "Applied across GEET's screens, library, and player.",
+                        text = "Applied across Geet's screens, library, and player.",
                         style = MaterialTheme.typography.bodySmall.copy(
                             fontFamily = resolveComposeFontFamily(settings.appFontFamily),
                         ),
@@ -206,7 +347,7 @@ fun ExpandedAppearanceSettingsScreen(
             PreferenceEntry(
                 title = "Custom Cover Photo",
                 subtitle = if (!coverPhotoPath.isNullOrBlank()) {
-                    "Personal 16:9 home header banner active"
+                    "Personal home header banner active"
                 } else {
                     "Pick a personal banner photo for the Home screen"
                 },
@@ -217,8 +358,8 @@ fun ExpandedAppearanceSettingsScreen(
             )
         }
 
-        // 4. Visual Motion, Colors & Layout
-        Material3SettingsGroup(title = "Visual Effects & Layout") {
+        // 8. Colors & Layout
+        Material3SettingsGroup(title = "Layout & Playback Visuals") {
             SwitchPreference(
                 title = "Dynamic Album Art Colors",
                 subtitle = "Tint the full player and mini player from the current track's artwork",
@@ -226,24 +367,6 @@ fun ExpandedAppearanceSettingsScreen(
                 checked = playerArtworkColors,
                 onCheckedChange = { themePrefs.setPlayerArtworkColors(it) },
                 testTag = "appearance_artwork_colors_toggle",
-            )
-            SettingsGroupDivider()
-            SwitchPreference(
-                title = "Reduce Dynamic Blur",
-                subtitle = "Use crisp translucent surfaces instead of real-time backdrop blur",
-                icon = Icons.Outlined.BlurOff,
-                checked = reduceBlur,
-                onCheckedChange = { themePrefs.setReduceBlur(it) },
-                testTag = "appearance_reduce_blur_toggle",
-            )
-            SettingsGroupDivider()
-            SwitchPreference(
-                title = "Reduce Animations",
-                subtitle = "Tone down decorative motion and spring transitions",
-                icon = Icons.Outlined.Animation,
-                checked = reduceAnimations,
-                onCheckedChange = { themePrefs.setReduceAnimations(it) },
-                testTag = "appearance_reduce_animations_toggle",
             )
             SettingsGroupDivider()
             SegmentedPreference(
@@ -257,7 +380,7 @@ fun ExpandedAppearanceSettingsScreen(
             SettingsGroupDivider()
             SegmentedPreference(
                 title = "Default Start Tab",
-                subtitle = "Which tab GEET opens first on launch",
+                subtitle = "Which tab Geet opens first on launch",
                 options = DefaultStartTab.entries.map { it to it.label },
                 selected = settings.defaultStartTab,
                 onSelect = { settingsRepository.setDefaultStartTab(it) },
@@ -272,6 +395,283 @@ fun ExpandedAppearanceSettingsScreen(
                 onSelect = { settingsRepository.setLyricsAlignment(it) },
                 testTagPrefix = "appearance_lyrics_align",
             )
+        }
+    }
+}
+
+/**
+ * Replicates Mornye's `_ThemePreviewCard` showing live grouped surface, large title,
+ * accent row, and miniature floating navigation bar.
+ */
+@Composable
+private fun MornyeThemePreviewCard(appName: String) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .padding(20.dp),
+    ) {
+        Text(
+            text = "Library",
+            style = AppTheme.type.largeTitle.copy(letterSpacing = (-0.7).sp),
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(modifier = Modifier.height(14.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = Icons.Outlined.MusicNote,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(22.dp),
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Text(
+                text = appName,
+                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+        Spacer(modifier = Modifier.height(18.dp))
+        MornyePreviewTabBar(
+            items = listOf(
+                SolarIcons.HomeBold to "Home",
+                SolarIcons.LibraryBold to "Library",
+                SolarIcons.PlaylistBold to "Playlists",
+            ),
+            selectedIndex = 1,
+        )
+    }
+}
+
+/**
+ * Replicates Mornye's `_MornyeAccentPicker` (7 calibrated circular swatches in one crisp row).
+ */
+@Composable
+private fun MornyeAccentPickerRow(
+    selected: MornyeAccent,
+    isDark: Boolean,
+    onSelect: (MornyeAccent) -> Unit,
+) {
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+    ) {
+        val count = MornyeAccent.entries.size
+        val size = ((maxWidth - 6.dp * (count - 1)) / count).coerceIn(32.dp, 46.dp)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            MornyeAccent.entries.forEach { accent ->
+                val color = accent.colorFor(isDark)
+                val isSelected = accent == selected
+                val fg = if (color.luminance() > 0.55f) Color.Black else Color.White
+                Box(
+                    modifier = Modifier
+                        .size(size)
+                        .testTag("mornye_accent_${accent.id}")
+                        .semantics { this.selected = isSelected }
+                        .bounceClick(pressedScale = 0.88f) { onSelect(accent) }
+                        .clip(CircleShape)
+                        .background(color)
+                        .border(
+                            width = if (isSelected) 2.dp else 0.5.dp,
+                            color = if (isSelected) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f) else Color.Black.copy(alpha = 0.16f),
+                            shape = CircleShape,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (isSelected) {
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = accent.label,
+                            tint = fg,
+                            modifier = Modifier.size(if (size < 36.dp) 14.dp else 20.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Replicates Mornye's `_MornyeGlassClaritySlider` with live gradient sample card & glass bar.
+ */
+@Composable
+private fun MornyeGlassClarityRow(
+    clarity: Float,
+    fullLiquidGlass: Boolean,
+    showOutlines: Boolean,
+    reduceBlur: Boolean,
+    onClarityChange: (Float) -> Unit,
+) {
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val pct = (clarity.coerceIn(0f, 1f) * 100f).roundToInt()
+    val sampleOpacity = if (isDark) (0.76f - clarity * 0.44f).coerceIn(0.28f, 0.84f) else (0.88f - clarity * 0.40f).coerceIn(0.42f, 0.92f)
+    val baseGlass = if (isDark) Color(0xFF1C1C20) else Color(0xFFFBFBFD)
+    val gradColors = listOf(
+        MaterialTheme.colorScheme.primary,
+        Color(0xFF277F94),
+        Color(0xFFC69756),
+    ).map { c -> if (isDark) c else androidx.compose.ui.graphics.lerp(Color.White, c, 0.4f) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Glass Clarity",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = "$pct%",
+                style = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = "tnum"),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = if (reduceBlur) "Dynamic blur is turned off in Motion settings." else "Balance tinted legibility with clear liquid transparency.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(modifier = Modifier.height(14.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(Brush.horizontalGradient(gradColors))
+                .padding(16.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(baseGlass.copy(alpha = if (reduceBlur) 0.88f else sampleOpacity))
+                    .mornyeGlassRim(isDark = isDark, cornerRadius = 22.dp, enabled = showOutlines)
+                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.MusicNote,
+                    contentDescription = null,
+                    tint = if (isDark) Color.White else Color.Black,
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Text(
+                    text = if (fullLiquidGlass) "Liquid Glass" else "Frosted Blur",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = if (isDark) Color.White else Color.Black,
+                    modifier = Modifier.weight(1f),
+                )
+                Icon(
+                    imageVector = Icons.Outlined.PlayArrow,
+                    contentDescription = null,
+                    tint = if (isDark) Color.White else Color.Black,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        MornyeSlider(
+            value = clarity,
+            onValueChange = onClarityChange,
+            valueRange = 0f..1f,
+            steps = 19,
+            enabled = !reduceBlur,
+            contentDescriptionLabel = "Glass clarity $pct percent",
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text("Tinted", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Clear", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (!reduceBlur && clarity >= 0.9f) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "High clarity renders more live backdrop detail behind glass surfaces.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/**
+ * Replicates Mornye's `_AnimationSpeedRow` (`0.5x` .. `2.0x` in 6 discrete steps).
+ */
+@Composable
+private fun MornyeAnimationSpeedRow(
+    speed: Float,
+    enabled: Boolean,
+    onSpeedChange: (Float) -> Unit,
+) {
+    val pct = (speed * 100f).roundToInt()
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Speed,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.size(22.dp),
+            )
+            Spacer(modifier = Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Animation Speed",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+                Text(
+                    text = "Global pace for springs, pills, and page transitions",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Text(
+                text = "$pct%",
+                style = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = "tnum"),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        MornyeSlider(
+            value = speed.coerceIn(MornyeMotion.MinAnimationSpeed, MornyeMotion.MaxAnimationSpeed),
+            onValueChange = onSpeedChange,
+            valueRange = MornyeMotion.MinAnimationSpeed..MornyeMotion.MaxAnimationSpeed,
+            steps = 5,
+            enabled = enabled,
+            contentDescriptionLabel = "Animation speed $pct percent",
+            modifier = Modifier.padding(start = 36.dp),
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 36.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text("Slower", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Faster", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -312,9 +712,9 @@ private fun PresetPreviewCard(
                         .clip(CircleShape)
                         .background(
                             Brush.linearGradient(
-                                listOf(accentColor, accentColor.copy(alpha = 0.45f))
-                            )
-                        )
+                                listOf(accentColor, accentColor.copy(alpha = 0.45f)),
+                            ),
+                        ),
                 )
                 if (isActive) {
                     Icon(

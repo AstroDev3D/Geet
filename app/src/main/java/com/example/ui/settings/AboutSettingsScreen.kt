@@ -109,6 +109,11 @@ fun ExpandedAboutSettingsScreen(
                         detail = "OpenUI Lang compact schema and Compose component-renderer pattern powering GEET's Home Bento snapshot.",
                     )
                     LicenseBlock(
+                        name = "Mornye UI, Motion & App Icon Architecture",
+                        license = "UI & Motion Inspiration (github.com/mornyeapp/Mornye)",
+                        detail = "Mornye (Beta) grouped surfaces, dual-stroke glass rims, velocity-carrying selection pills, morphing bottom bar, refractive pill-thumb sliders, animation pace scaling, and task-safe app icon alias switching adapted for Geet.",
+                    )
+                    LicenseBlock(
                         name = "60fps.design Motion Language Reference",
                         license = "Design Inspiration",
                         detail = "iOS spring physics, staggered reveal cadence, sound-wave indicators, and tactile press feedback inspired by curated iOS apps.",

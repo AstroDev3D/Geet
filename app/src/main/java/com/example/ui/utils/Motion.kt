@@ -20,6 +20,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import kotlin.math.PI
 import kotlin.math.roundToInt
 
 /**
@@ -29,20 +30,85 @@ import kotlin.math.roundToInt
 val LocalReduceMotion = staticCompositionLocalOf { false }
 
 /**
- * Unified 60fps iOS-inspired motion language for GEET.
+ * Global animation speed multiplier (Mornye `MotionPace`), adjustable in
+ * Settings → Appearance → Animation Speed (0.5x slower .. 2.0x faster).
+ */
+val LocalAnimationSpeed = staticCompositionLocalOf { 1.0f }
+
+/**
+ * Mornye spring language converted from SwiftUI / Flutter `SpringDescription.withDurationAndBounce`
+ * (`mass = 1f`, `omega = 2π / durationSec`, `stiffness = omega²`, `dampingRatio = 1 - bounce`).
+ * Every preset scales seamlessly with [LocalAnimationSpeed] (`speed²` on stiffness).
+ */
+object MornyeMotion {
+    const val MinAnimationSpeed = 0.5f
+    const val MaxAnimationSpeed = 2.0f
+
+    private fun durationBounceToStiffness(durationMs: Int, speed: Float): Float {
+        val safeSpeed = speed.coerceIn(MinAnimationSpeed, MaxAnimationSpeed)
+        val durationSec = (durationMs / 1000.0) / safeSpeed
+        val omega = (2.0 * PI) / durationSec
+        return (omega * omega).toFloat()
+    }
+
+    private fun dampingFromBounce(bounce: Float): Float =
+        (1f - bounce).coerceIn(0.05f, 1.5f)
+
+    fun <T> springMs(durationMs: Int, bounce: Float = 0f, speed: Float = 1f): SpringSpec<T> =
+        spring(
+            dampingRatio = dampingFromBounce(bounce),
+            stiffness = durationBounceToStiffness(durationMs, speed),
+        )
+
+    /** 250ms critically damped spring — fast controls, press lens lift, badge scale. */
+    fun <T> fastSpring(speed: Float = 1f): SpringSpec<T> = springMs(250, 0f, speed)
+
+    /** 350ms critically damped spring — general state transitions. */
+    fun <T> standardSpring(speed: Float = 1f): SpringSpec<T> = springMs(350, 0f, speed)
+
+    /** 500ms critically damped spring — broad spatial transitions. */
+    fun <T> slowSpring(speed: Float = 1f): SpringSpec<T> = springMs(500, 0f, speed)
+
+    /** 350ms, 15% bounce — snappy UI snaps. */
+    fun <T> snappySpring(speed: Float = 1f): SpringSpec<T> = springMs(350, 0.15f, speed)
+
+    /** 480ms, 15% bounce — navigation pill & segmented control carry spring. */
+    fun <T> carrySpring(speed: Float = 1f): SpringSpec<T> = springMs(480, 0.15f, speed)
+
+    /** 500ms, 22% bounce — settle/landing springs. */
+    fun <T> landingSpring(speed: Float = 1f): SpringSpec<T> = springMs(500, 0.22f, speed)
+
+    /** 300ms, 25% bounce — slider thumb & glass lens press swell. */
+    fun <T> glassPressSpring(speed: Float = 1f): SpringSpec<T> = springMs(300, 0.25f, speed)
+
+    /** 480ms, 22% bounce — bottom bar collapse/expand morph (~2% visual overshoot). */
+    fun <T> glassMorphSpring(speed: Float = 1f): SpringSpec<T> = springMs(480, 0.22f, speed)
+
+    /** 150ms critically damped spring — crossfades, discrete slider glides, tab changes. */
+    fun <T> effectsFastSpring(speed: Float = 1f): SpringSpec<T> = springMs(150, 0f, speed)
+
+    /** 250ms critically damped spring — opacity & color effects. */
+    fun <T> effectsSpring(speed: Float = 1f): SpringSpec<T> = springMs(250, 0f, speed)
+
+    /** Duration helper scaled by [speed] for tween fallbacks. */
+    fun scaledDurationMs(baseMs: Int, speed: Float): Int =
+        (baseMs / speed.coerceIn(MinAnimationSpeed, MaxAnimationSpeed)).roundToInt().coerceAtLeast(16)
+}
+
+/**
+ * Unified 60fps/120fps iOS + Mornye motion language for GEET.
  *
- * Informed by Apple Music / iOS 26 interaction patterns cataloged on https://60fps.design/apps
- * (critically damped springs, playful micro-bounces, staggered card reveals, and tightly coupled
- * parallax navigation curves) while keeping all animations strictly GPU-composited.
+ * Preserves all existing Pear Music transition helpers while routing core springs through
+ * [MornyeMotion] physics and respecting both [LocalReduceMotion] and [LocalAnimationSpeed].
  */
 object Motion {
     /** Rapid 150ms crossfade duration used when Reduce Motion is active. */
     const val ReducedMotionFadeMs: Int = 150
 
-    /** Exact damping ratio & stiffness driving Pear Music's navigation bar page transitions. */
-    const val PearPageDamping: Float = 0.94f
-    const val PearPageStiffness: Float = 340f
-    const val PearPageScale: Float = 0.93f
+    /** Exact damping ratio & stiffness driving Pear Music / Mornye navigation page transitions. */
+    const val PearPageDamping: Float = 0.85f
+    const val PearPageStiffness: Float = 260f
+    const val PearPageScale: Float = 0.92f
     const val PearPageAlpha: Float = 0.6f
 
     /** Emulates iOS / Apple Music fluid deceleration curve for push & appear transitions. */
@@ -69,43 +135,65 @@ object Motion {
     /** Standard duration for staggered list/bento reveals. */
     const val RevealDurationMs: Int = 380
 
-    /** Exact spring matching the floating navigation bar HorizontalPager transitions. */
-    fun <T> pearTabSpring(): SpringSpec<T> = spring(
-        dampingRatio = PearPageDamping,
-        stiffness = PearPageStiffness,
-    )
+    /** Exact spring matching the floating navigation bar HorizontalPager transitions (Mornye carry). */
+    fun <T> pearTabSpring(speed: Float = 1f): SpringSpec<T> = MornyeMotion.carrySpring(speed)
 
-    /** Enter transition matching the navigation bar pager (slide + 0.93f scale + 0.6f alpha). */
-    fun pearPageEnter(forward: Boolean, reduceMotion: Boolean): EnterTransition =
+    /** Enter transition synced with the Mornye navigation bar & page push physics. */
+    fun pearPageEnter(
+        forward: Boolean,
+        reduceMotion: Boolean,
+        speed: Float = 1f,
+    ): EnterTransition =
         if (reduceMotion) {
             fadeIn(tween(ReducedMotionFadeMs))
         } else {
-            slideInHorizontally(pearTabSpring()) { width -> if (forward) width else -width } +
-                scaleIn(animationSpec = pearTabSpring(), initialScale = PearPageScale) +
-                fadeIn(animationSpec = pearTabSpring(), initialAlpha = PearPageAlpha)
+            val specInt = MornyeMotion.standardSpring<IntOffset>(speed)
+            val specFloat = MornyeMotion.standardSpring<Float>(speed)
+            slideInHorizontally(specInt) { width -> if (forward) (width * 0.28f).roundToInt() else -(width * 0.16f).roundToInt() } +
+                scaleIn(animationSpec = specFloat, initialScale = PearPageScale) +
+                fadeIn(animationSpec = MornyeMotion.effectsSpring(speed), initialAlpha = PearPageAlpha)
         }
 
-    /** Exit transition matching the navigation bar pager (slide + 0.93f scale + 0.6f alpha). */
-    fun pearPageExit(forward: Boolean, reduceMotion: Boolean): ExitTransition =
+    /** Exit transition synced with the Mornye navigation bar & page push physics. */
+    fun pearPageExit(
+        forward: Boolean,
+        reduceMotion: Boolean,
+        speed: Float = 1f,
+    ): ExitTransition =
         if (reduceMotion) {
             fadeOut(tween(ReducedMotionFadeMs))
         } else {
-            slideOutHorizontally(pearTabSpring()) { width -> if (forward) -width else width } +
-                scaleOut(animationSpec = pearTabSpring(), targetScale = PearPageScale) +
-                fadeOut(animationSpec = pearTabSpring(), targetAlpha = PearPageAlpha)
+            val specInt = MornyeMotion.standardSpring<IntOffset>(speed)
+            val specFloat = MornyeMotion.standardSpring<Float>(speed)
+            slideOutHorizontally(specInt) { width -> if (forward) -(width * 0.16f).roundToInt() else (width * 0.28f).roundToInt() } +
+                scaleOut(animationSpec = specFloat, targetScale = PearPageScale) +
+                fadeOut(animationSpec = MornyeMotion.effectsFastSpring(speed), targetAlpha = 0f)
         }
 
     /** Combined ContentTransform for AnimatedContent page transitions across the app. */
-    fun pearPageTransform(forward: Boolean, reduceMotion: Boolean): ContentTransform =
-        pearPageEnter(forward, reduceMotion) togetherWith pearPageExit(forward, reduceMotion)
+    fun pearPageTransform(
+        forward: Boolean,
+        reduceMotion: Boolean,
+        speed: Float = 1f,
+    ): ContentTransform =
+        pearPageEnter(forward, reduceMotion, speed) togetherWith pearPageExit(forward, reduceMotion, speed)
 
-    /** Subtle scale+fade transform for in-place panel switches (e.g., Now Playing Artwork/Lyrics/Queue). */
-    fun pearPanelTransform(reduceMotion: Boolean): ContentTransform =
+    /** Brief Mornye phone tab crossfade + subtle scale (150ms effectsFast) so glass settles cleanly. */
+    fun mornyeTabTransform(reduceMotion: Boolean, speed: Float = 1f): ContentTransform =
         if (reduceMotion) {
             fadeIn(tween(ReducedMotionFadeMs)) togetherWith fadeOut(tween(ReducedMotionFadeMs))
         } else {
-            (fadeIn(pearTabSpring()) + scaleIn(pearTabSpring(), initialScale = 0.95f)) togetherWith
-                (fadeOut(pearTabSpring()) + scaleOut(pearTabSpring(), targetScale = 0.95f))
+            (fadeIn(MornyeMotion.effectsFastSpring(speed)) + scaleIn(MornyeMotion.fastSpring(speed), initialScale = 0.96f)) togetherWith
+                fadeOut(MornyeMotion.effectsFastSpring(speed))
+        }
+
+    /** Subtle scale+fade transform for in-place panel switches (e.g., Now Playing Artwork/Lyrics/Queue). */
+    fun pearPanelTransform(reduceMotion: Boolean, speed: Float = 1f): ContentTransform =
+        if (reduceMotion) {
+            fadeIn(tween(ReducedMotionFadeMs)) togetherWith fadeOut(tween(ReducedMotionFadeMs))
+        } else {
+            (fadeIn(MornyeMotion.effectsSpring(speed)) + scaleIn(MornyeMotion.fastSpring(speed), initialScale = 0.95f)) togetherWith
+                (fadeOut(MornyeMotion.effectsFastSpring(speed)) + scaleOut(MornyeMotion.fastSpring(speed), targetScale = 0.95f))
         }
 
     /**
@@ -124,34 +212,19 @@ object Motion {
     )
 
     /** Quick tactile spring for buttons, icons, and press-scale feedback. */
-    fun <T> pressSpring(): SpringSpec<T> = spring(
-        dampingRatio = 0.70f,
-        stiffness = 460f,
-    )
+    fun <T> pressSpring(): SpringSpec<T> = MornyeMotion.fastSpring()
 
-    /** Playful micro-bounce spring for active tab icons, heart likes, and badges (60fps.design). */
-    fun <T> iosBouncySpring(): SpringSpec<T> = spring(
-        dampingRatio = 0.56f,
-        stiffness = 420f,
-    )
+    /** Playful micro-bounce spring for active tab icons, heart likes, and badges. */
+    fun <T> iosBouncySpring(): SpringSpec<T> = MornyeMotion.glassPressSpring()
 
-    /** Crisp iOS segmented-control thumb slide spring. */
-    fun <T> iosSegmentedSpring(): SpringSpec<T> = spring(
-        dampingRatio = 0.78f,
-        stiffness = 440f,
-    )
+    /** Crisp iOS / Mornye segmented-control thumb slide spring. */
+    fun <T> iosSegmentedSpring(): SpringSpec<T> = MornyeMotion.carrySpring()
 
     /** Smooth iOS sheet / modal settle spring with zero overshoot jitter. */
-    fun <T> iosSheetSpring(): SpringSpec<T> = spring(
-        dampingRatio = 0.86f,
-        stiffness = 320f,
-    )
+    fun <T> iosSheetSpring(): SpringSpec<T> = MornyeMotion.standardSpring()
 
     /** Floating navigation bar liquid-glass selection puck spring. */
-    fun <T> puckSpring(): SpringSpec<T> = spring(
-        dampingRatio = 0.76f,
-        stiffness = 380f,
-    )
+    fun <T> puckSpring(): SpringSpec<T> = MornyeMotion.carrySpring()
 
     /**
      * Primary player expand/collapse morph spring: crisp initial acceleration with a

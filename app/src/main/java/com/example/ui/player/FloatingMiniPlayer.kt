@@ -69,6 +69,7 @@ import com.example.ui.components.LocalGlassEffectConfig
 import com.example.ui.components.bounceClick
 import com.example.ui.components.glassContentColorFor
 import com.example.ui.components.miniPlayerGlass
+import com.example.ui.components.mornyeGlassRim
 import com.example.ui.components.normalizeGlassAccentTint
 import com.example.ui.rememberArtworkPalette
 import com.example.ui.theme.AppTheme
@@ -134,9 +135,9 @@ fun FloatingMiniPlayer(
 
     val geetSettings = LocalGeetSettings.current
     val effectiveCompact = compact || geetSettings.compactMiniPlayer
-    val pillHeight = if (effectiveCompact) 56.dp else 60.dp
-    val artSize = if (effectiveCompact) 40.dp else 44.dp
-    val artCorner = if (effectiveCompact) 20.dp else 10.dp
+    val pillHeight = if (effectiveCompact) 52.dp else 56.dp
+    val artSize = if (effectiveCompact) 38.dp else 42.dp
+    val artCorner = if (effectiveCompact) 19.dp else 10.dp
 
     val surfaceTint = remember(animatedTint, isDark, useDynamicColors) {
         normalizeGlassAccentTint(if (useDynamicColors) animatedTint else null, isDark)
@@ -168,15 +169,14 @@ fun FloatingMiniPlayer(
 
     Box(
         modifier = modifier
-            .fillMaxWidth()
-            .height(pillHeight)
-            .registerMiniPillBounds(cornerRadius = 30.dp)
+            .fillMaxSize()
+            .registerMiniPillBounds(cornerRadius = 28.dp)
             .graphicsLayer {
                 alpha = pillAlpha
                 shadowElevation = (24f * pillAlpha).dp.toPx()
                 shape = CircleShape
-                ambientShadowColor = Color.Black.copy(alpha = 0.30f * pillAlpha)
-                spotShadowColor = Color.Black.copy(alpha = 0.35f * pillAlpha)
+                ambientShadowColor = Color.Black.copy(alpha = 0.28f * pillAlpha)
+                spotShadowColor = Color.Black.copy(alpha = 0.34f * pillAlpha)
             }
             .clip(CircleShape)
             .pointerInput(track.id, reduceMotion) {
@@ -272,6 +272,11 @@ fun FloatingMiniPlayer(
                 isDark = isDark,
                 isReducedTransparency = reduceBlur,
                 frozen = backdropFrozen,
+            )
+            .mornyeGlassRim(
+                isDark = isDark,
+                cornerRadius = 28.dp,
+                enabled = geetSettings.mornyeGlassOutlines,
             )
             .semantics {
                 contentDescription = "Now playing ${track.title} by ${track.artist}. Tap or swipe up to open full player."

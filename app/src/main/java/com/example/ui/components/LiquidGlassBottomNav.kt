@@ -39,15 +39,14 @@ fun LiquidGlassBottomNav(
             pagerState.animateScrollToPage(selectedIdx)
         }
     }
-    PearGlassTabBar(
+    MornyeGlassTabBar(
         items = items,
         pagerState = pagerState,
-        compact = false,
         isReducedTransparency = isReducedTransparency,
+        showOutlines = true,
         backdropFrozen = backdropFrozen,
         onSelect = { idx -> items.getOrNull(idx)?.let { onNavigate(it.route) } },
         onPreview = {},
-        onExpand = {},
-        modifier = modifier.let { it },
+        modifier = modifier,
     )
 }

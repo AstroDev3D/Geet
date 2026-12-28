@@ -1096,60 +1096,27 @@ private fun PearPillSlider(
     onValueChangeFinished: (Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var dragging by remember { mutableStateOf(false) }
-    var dragValue by remember { mutableFloatStateOf(value) }
+    var latestValue by remember { mutableFloatStateOf(value) }
     val change by rememberUpdatedState(onValueChange)
     val finish by rememberUpdatedState(onValueChangeFinished)
-    val shown = if (dragging) dragValue else value
-    val trackHeight by animateDpAsState(if (dragging) 12.dp else 7.dp, label = "pearTrack")
     val tint = LocalPearTint.current
 
-    Box(
-        modifier
-            .fillMaxWidth()
-            .height(28.dp)
-            .pointerInput(Unit) {
-                detectHorizontalDragGestures(
-                    onDragStart = { o ->
-                        dragging = true
-                        dragValue = (o.x / size.width).coerceIn(0f, 1f)
-                        change(dragValue)
-                    },
-                    onDragEnd = {
-                        dragging = false
-                        finish(dragValue)
-                    },
-                    onDragCancel = { dragging = false },
-                ) { pointer, amount ->
-                    pointer.consume()
-                    dragValue = (dragValue + amount / size.width).coerceIn(0f, 1f)
-                    change(dragValue)
-                }
-            }
-            .pointerInput(Unit) {
-                detectTapGestures { o ->
-                    val v = (o.x / size.width).coerceIn(0f, 1f)
-                    change(v)
-                    finish(v)
-                }
-            },
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(trackHeight)
-                .clip(CircleShape)
-                .background(tint.copy(alpha = 0.24f)),
-        ) {
-            Box(
-                Modifier
-                    .fillMaxHeight()
-                    .fillMaxWidth(shown.coerceIn(0f, 1f))
-                    .background(if (dragging) Color.White else tint.copy(alpha = 0.92f)),
-            )
-        }
+    LaunchedEffect(value) {
+        latestValue = value
     }
+
+    com.example.ui.components.MornyeSlider(
+        value = value.coerceIn(0f, 1f),
+        onValueChange = { next ->
+            latestValue = next
+            change(next)
+        },
+        onValueChangeFinished = { finish(latestValue) },
+        modifier = modifier.height(44.dp),
+        activeColor = tint.copy(alpha = 0.96f),
+        inactiveColor = tint.copy(alpha = 0.24f),
+        showRestingThumb = true,
+    )
 }
 
 @Composable

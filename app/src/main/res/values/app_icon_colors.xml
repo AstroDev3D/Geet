@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 7 fallback: variant aliases are never enabled below API 26. -->
+    <item name="app_icon_red" type="mipmap">@mipmap/ic_launcher</item>
+    <item name="app_icon_orange" type="mipmap">@mipmap/ic_launcher</item>
+    <item name="app_icon_green" type="mipmap">@mipmap/ic_launcher</item>
+    <item name="app_icon_teal" type="mipmap">@mipmap/ic_launcher</item>
+    <item name="app_icon_blue" type="mipmap">@mipmap/ic_launcher</item>
+    <item name="app_icon_purple" type="mipmap">@mipmap/ic_launcher</item>
+    <item name="app_icon_pink" type="mipmap">@mipmap/ic_launcher</item>
+    <item name="app_icon_ink" type="mipmap">@mipmap/ic_launcher</item>
+    <item name="app_icon_white" type="mipmap">@mipmap/ic_launcher</item>
+</resources>

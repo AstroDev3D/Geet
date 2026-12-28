@@ -69,7 +69,7 @@ jobs:
           VERSION_NAME=$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/')
           VERSION_CODE=$(grep -m1 'versionCode' app/build.gradle.kts | sed -E 's/[^0-9]*([0-9]+).*/\1/')
           SHORT_SHA=$(git rev-parse --short HEAD)
-          APK_NAME="Geet-v${VERSION_NAME}-b${VERSION_CODE}-debug.apk"
+          APK_NAME="Geet-v${VERSION_NAME}.apk"
           cp app/build/outputs/apk/debug/app-debug.apk "${APK_NAME}"
           echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
           echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
@@ -79,7 +79,7 @@ jobs:
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Geet-debug-apk
+          name: Geet-apk
           path: ${{ steps.ver.outputs.apk_name }}
           if-no-files-found: error
           retention-days: 30
@@ -89,19 +89,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: v${{ steps.ver.outputs.version_name }}
           APK_NAME: ${{ steps.ver.outputs.apk_name }}
-          VERSION_CODE: ${{ steps.ver.outputs.version_code }}
           SHORT_SHA: ${{ steps.ver.outputs.short_sha }}
         run: |
-          NOTES="Direct debug APK built from GitHub \`main\` (${SHORT_SHA}), Version ${TAG#v} (Build ${VERSION_CODE}).
+          NOTES="Direct APK built from GitHub \`main\` (${SHORT_SHA}), Version ${TAG#v}.
 
+          - Mornye (Beta) UI replication: grouped surfaces, dual-stroke glass rims, accent picker, glass clarity & animation speed controls.
+          - Velocity-carrying sliding navigation pill, morphing inline mini-player, and refractive pill-thumb horizontal sliders.
+          - 10 switchable custom Geet app icons (task-safe activity-alias switching).
           - Verified free of legacy \`Quick Access\` / \`Geet Studio Audio\` / \`Playlists\` / \`Offline\` Home buttons.
           - Top-right Home header contains \`[Liked] [Recent] [Settings]\`.
-          - Includes Pear Music Liquid Glass Now Playing context menu & submenus.
+          - Includes Pear Music Liquid Glass three-dot context menus & submenus across all screens.
 
-          **Note:** If installing over an APK from Google AI Studio or an earlier debug build with a different signature, back up your playlists/settings first and uninstall the previous copy before installing this APK."
+          **Note:** If installing over an APK from Google AI Studio or an earlier build with a different signature, back up your playlists/settings first and uninstall the previous copy before installing this APK."
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$APK_NAME" --clobber
-            gh release edit "$TAG" --title "Geet ${TAG} (Build ${VERSION_CODE})" --notes "$NOTES" --latest
+            gh release edit "$TAG" --title "Geet ${TAG}" --notes "$NOTES" --latest
           else
-            gh release create "$TAG" "$APK_NAME" --title "Geet ${TAG} (Build ${VERSION_CODE})" --notes "$NOTES" --latest
+            gh release create "$TAG" "$APK_NAME" --title "Geet ${TAG}" --notes "$NOTES" --latest
           fi

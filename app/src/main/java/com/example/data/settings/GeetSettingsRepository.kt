@@ -238,6 +238,44 @@ class GeetSettingsRepository private constructor(
         }
     }
 
+    // --- Mornye (Beta) App Customisation ---
+    fun setMornyeStyleEnabled(enabled: Boolean) = update {
+        it[SettingsPreferenceKeys.MornyeStyleEnabledKey] = enabled
+    }
+
+    fun setMornyeAccent(accent: MornyeAccent) = update {
+        it[SettingsPreferenceKeys.MornyeAccentKey] = accent.name
+        it[SettingsPreferenceKeys.MornyeUseCustomAccentKey] = true
+    }
+
+    fun setMornyeUseCustomAccent(enabled: Boolean) = update {
+        it[SettingsPreferenceKeys.MornyeUseCustomAccentKey] = enabled
+    }
+
+    fun setMornyeGlassClarity(clarity: Float) = update {
+        it[SettingsPreferenceKeys.MornyeGlassClarityKey] = clarity.coerceIn(0f, 1f)
+    }
+
+    fun setMornyeGlassOutlines(enabled: Boolean) = update {
+        it[SettingsPreferenceKeys.MornyeGlassOutlinesKey] = enabled
+    }
+
+    fun setMornyeFullLiquidGlass(enabled: Boolean) = update {
+        it[SettingsPreferenceKeys.MornyeFullLiquidGlassKey] = enabled
+    }
+
+    fun setAnimationSpeed(speed: Float) = update {
+        it[SettingsPreferenceKeys.AnimationSpeedKey] = speed.coerceIn(0.5f, 2.0f)
+    }
+
+    fun setAppIconVariant(variantId: String) = update {
+        it[SettingsPreferenceKeys.AppIconVariantKey] = variantId
+    }
+
+    fun setMatchIconToAccent(enabled: Boolean) = update {
+        it[SettingsPreferenceKeys.MatchIconToAccentKey] = enabled
+    }
+
     // --- Appearance & Personalisation ---
     fun setAppFontFamily(family: AppFontFamily) = update {
         it[SettingsPreferenceKeys.AppFontFamilyKey] = family.name
@@ -363,6 +401,16 @@ class GeetSettingsRepository private constructor(
                 glassNavBarEnabled = prefs[SettingsPreferenceKeys.LiquidGlassNavBarEnabledKey] ?: defaults.glassNavBarEnabled,
                 glassMiniPlayerEnabled = prefs[SettingsPreferenceKeys.LiquidGlassMiniPlayerEnabledKey] ?: defaults.glassMiniPlayerEnabled,
                 glassPlayerEnabled = prefs[SettingsPreferenceKeys.LiquidGlassPlayerEnabledKey] ?: defaults.glassPlayerEnabled,
+
+                mornyeStyleEnabled = prefs[SettingsPreferenceKeys.MornyeStyleEnabledKey] ?: defaults.mornyeStyleEnabled,
+                mornyeAccent = parseEnum(prefs[SettingsPreferenceKeys.MornyeAccentKey], defaults.mornyeAccent),
+                mornyeGlassClarity = (prefs[SettingsPreferenceKeys.MornyeGlassClarityKey] ?: defaults.mornyeGlassClarity).coerceIn(0f, 1f),
+                mornyeGlassOutlines = prefs[SettingsPreferenceKeys.MornyeGlassOutlinesKey] ?: defaults.mornyeGlassOutlines,
+                mornyeFullLiquidGlass = prefs[SettingsPreferenceKeys.MornyeFullLiquidGlassKey] ?: defaults.mornyeFullLiquidGlass,
+                mornyeUseCustomAccent = prefs[SettingsPreferenceKeys.MornyeUseCustomAccentKey] ?: defaults.mornyeUseCustomAccent,
+                animationSpeed = (prefs[SettingsPreferenceKeys.AnimationSpeedKey] ?: defaults.animationSpeed).coerceIn(0.5f, 2.0f),
+                appIconVariant = prefs[SettingsPreferenceKeys.AppIconVariantKey] ?: defaults.appIconVariant,
+                matchIconToAccent = prefs[SettingsPreferenceKeys.MatchIconToAccentKey] ?: defaults.matchIconToAccent,
 
                 appFontFamily = parseEnum(prefs[SettingsPreferenceKeys.AppFontFamilyKey], defaults.appFontFamily),
                 displayDensity = parseEnum(prefs[SettingsPreferenceKeys.DisplayDensityKey], defaults.displayDensity),

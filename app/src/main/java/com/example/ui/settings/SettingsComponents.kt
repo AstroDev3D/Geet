@@ -70,15 +70,15 @@ import com.example.data.settings.LocalGeetSettings
 import com.example.data.settings.argbIntToColor
 import com.example.data.settings.colorToArgbLong
 
-private val BitChordGroupShape = RoundedCornerShape(14.dp)
+private val MornyeGroupShape = RoundedCornerShape(16.dp)
 private val BitChordRowInset = 16.dp
 private val BitChordIconSize = 22.dp
 private val BitChordIconGap = 14.dp
 private val BitChordTextInset = BitChordRowInset + BitChordIconSize + BitChordIconGap
 
 /**
- * Inset grouped card adapted directly from BitChord's `SettingsGroup`:
- * uppercase secondary header above, 14dp rounded container, optional footer below.
+ * Inset grouped card adapted from Mornye's `SettingsGroup`:
+ * secondary uppercase header above, crisp `surfaceContainer` rounded card, optional footer below.
  */
 @Composable
 fun Material3SettingsGroup(
@@ -92,18 +92,18 @@ fun Material3SettingsGroup(
             Text(
                 text = title.uppercase(),
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontWeight = FontWeight.Medium,
+                    fontWeight = FontWeight.SemiBold,
                     letterSpacing = 0.6.sp,
                 ),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 6.dp, bottom = 8.dp, top = 6.dp),
+                modifier = Modifier.padding(start = 14.dp, bottom = 7.dp, top = 4.dp),
             )
         }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(BitChordGroupShape)
-                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)),
+                .clip(MornyeGroupShape)
+                .background(MaterialTheme.colorScheme.surfaceContainer),
             content = content,
         )
         if (!footer.isNullOrBlank()) {
@@ -111,7 +111,7 @@ fun Material3SettingsGroup(
                 text = footer,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 8.dp),
+                modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 7.dp),
             )
         }
     }
@@ -122,7 +122,7 @@ fun SettingsGroupDivider() {
     HorizontalDivider(
         modifier = Modifier.padding(start = BitChordTextInset),
         thickness = 0.5.dp,
-        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
     )
 }
 
@@ -258,9 +258,9 @@ fun SwitchPreference(
 }
 
 /**
- * BitChord-style SliderRow: bare icon, inline label + value, minimal track without tick dots.
+ * Mornye / iOS 27 horizontal slider row: bare icon, inline label + tabular value,
+ * white pill thumb that swells into a clear refractive glass lens while dragged.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SliderPreference(
     title: String,
@@ -274,17 +274,12 @@ fun SliderPreference(
     icon: ImageVector? = null,
     testTag: String? = null,
 ) {
-    val colors = SliderDefaults.colors(
-        thumbColor = MaterialTheme.colorScheme.primary,
-        activeTrackColor = MaterialTheme.colorScheme.primary,
-        inactiveTrackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
-    )
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .let { if (testTag != null) it.testTag(testTag) else it }
             .alpha(if (enabled) 1f else 0.45f)
-            .padding(start = BitChordRowInset, end = BitChordRowInset, top = 12.dp, bottom = 4.dp),
+            .padding(start = BitChordRowInset, end = BitChordRowInset, top = 12.dp, bottom = 6.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -320,21 +315,13 @@ fun SliderPreference(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Slider(
+        com.example.ui.components.MornyeSlider(
             value = value.coerceIn(valueRange.start, valueRange.endInclusive),
             onValueChange = onValueChange,
             valueRange = valueRange,
             steps = steps,
             enabled = enabled,
-            colors = colors,
-            track = { state ->
-                SliderDefaults.Track(
-                    sliderState = state,
-                    colors = colors,
-                    drawStopIndicator = null,
-                    drawTick = { _, _ -> },
-                )
-            },
+            contentDescriptionLabel = "$title $valueLabel",
             modifier = Modifier
                 .fillMaxWidth()
                 .then(if (icon != null) Modifier.padding(start = BitChordIconSize + BitChordIconGap) else Modifier),
@@ -343,7 +330,7 @@ fun SliderPreference(
 }
 
 /**
- * Multi-choice segmented selector powered by BitChord's exact sliding [com.example.ui.components.BitChordSegmentedControl].
+ * Multi-choice segmented selector powered by Mornye's velocity-carrying [com.example.ui.components.MornyeSegmentedControl].
  */
 @Composable
 fun <T> SegmentedPreference(
@@ -355,7 +342,7 @@ fun <T> SegmentedPreference(
     enabled: Boolean = true,
     testTagPrefix: String? = null,
 ) {
-    val selectedIdx = options.indexOfFirst { it.first == selected }
+    val selectedIdx = options.indexOfFirst { it.first == selected }.coerceAtLeast(0)
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -376,11 +363,11 @@ fun <T> SegmentedPreference(
             )
         }
         Spacer(modifier = Modifier.height(10.dp))
-        com.example.ui.components.BitChordSegmentedControl(
-            options = options.map { it.second },
+        com.example.ui.components.MornyeSegmentedControl(
+            labels = options.map { it.second },
             selectedIndex = selectedIdx,
             enabled = enabled,
-            onSelect = { idx ->
+            onSelected = { idx ->
                 options.getOrNull(idx)?.let { onSelect(it.first) }
             },
         )

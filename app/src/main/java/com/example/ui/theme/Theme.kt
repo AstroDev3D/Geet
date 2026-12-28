@@ -89,11 +89,45 @@ fun OfflineMusicTheme(
     colorPalette: String,
     amoledDark: Boolean,
     fontFamily: AppFontFamily = AppFontFamily.SYSTEM,
+    mornyeStyleEnabled: Boolean = true,
+    mornyeAccentOverride: Color? = null,
     content: @Composable () -> Unit
 ) {
     val useDynamic = colorPalette == ThemePreferences.DEFAULT_COLOR_PALETTE
 
     val baseColorScheme = when {
+        mornyeStyleEnabled && darkTheme -> DarkColorScheme.copy(
+            primary = mornyeAccentOverride ?: GeetIosRoseDark,
+            background = Color(0xFF000000),
+            surface = Color(0xFF000000),
+            surfaceContainerLowest = Color(0xFF000000),
+            surfaceContainerLow = Color(0xFF141416),
+            surfaceContainer = Color(0xFF1C1C1E),
+            surfaceContainerHigh = Color(0xFF2C2C2E),
+            surfaceContainerHighest = Color(0xFF3A3A3C),
+            surfaceVariant = Color(0xFF1C1C1E),
+            outline = Color(0xFF48484A),
+            outlineVariant = Color(0xFF38383A),
+            onSurfaceVariant = Color(0xFF98989F),
+            onPrimary = if (mornyeAccentOverride != null &&
+                (mornyeAccentOverride.red * 0.299f + mornyeAccentOverride.green * 0.587f + mornyeAccentOverride.blue * 0.114f) > 0.6f
+            ) Color.Black else Color.White,
+        )
+        mornyeStyleEnabled && !darkTheme -> LightColorScheme.copy(
+            primary = mornyeAccentOverride ?: GeetIosRose,
+            background = Color(0xFFFFFFFF),
+            surface = Color(0xFFFFFFFF),
+            surfaceContainerLowest = Color(0xFFFFFFFF),
+            surfaceContainerLow = Color(0xFFF2F2F7),
+            surfaceContainer = Color(0xFFF2F2F7),
+            surfaceContainerHigh = Color(0xFFEBEBF0),
+            surfaceContainerHighest = Color(0xFFE5E5EA),
+            surfaceVariant = Color(0xFFF2F2F7),
+            outline = Color(0xFFB5B5BA),
+            outlineVariant = Color(0xFFC6C6C8),
+            onSurfaceVariant = Color(0xFF6C6C70),
+            onPrimary = Color.White,
+        )
         useDynamic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             val context = LocalContext.current
             if (darkTheme) {
@@ -106,7 +140,9 @@ fun OfflineMusicTheme(
         else -> expressiveLightColorScheme()
     }
 
-    val palettedScheme = if (useDynamic) {
+    val palettedScheme = if (mornyeStyleEnabled && mornyeAccentOverride != null) {
+        baseColorScheme
+    } else if (useDynamic) {
         baseColorScheme
     } else {
         findPaletteInfo(colorPalette)?.let {
@@ -149,6 +185,12 @@ fun OfflineMusicTheme(
     }
     val resolvedTypography = typographyForFontFamily(resolvedFontFamily)
 
+    val resolvedAccent = when {
+        mornyeStyleEnabled && mornyeAccentOverride != null -> mornyeAccentOverride
+        useDynamic -> AppleRed
+        else -> colorScheme.primary
+    }
+
     val pearColors = (if (darkTheme) PearDarkColors else PearLightColors).copy(
         background = colorScheme.background,
         elevated = if (darkTheme) {
@@ -156,7 +198,8 @@ fun OfflineMusicTheme(
         } else {
             Color(0xFFF2F2F7)
         },
-        accent = if (useDynamic) AppleRed else colorScheme.primary,
+        accent = resolvedAccent,
+        separator = if (darkTheme) Color(0xFF38383A) else Color(0xFFC6C6C8),
     )
 
     androidx.compose.runtime.CompositionLocalProvider(
