@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -33,6 +34,10 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import com.example.ui.player.LocalPearMenuController
+import com.example.ui.player.PearMenuAction
+import com.example.ui.player.PearMenuSpec
+import com.example.ui.player.pearMenuButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -307,51 +312,101 @@ fun PlaylistsScreen(
                                     color = c.secondaryLabel,
                                 )
                             }
+                            val menuController = LocalPearMenuController.current
                             Box {
-                                IconButton(onClick = { menuOpen = true }) {
-                                    Icon(
-                                        Icons.Rounded.MoreHoriz,
-                                        contentDescription = "Playlist options",
-                                        tint = c.secondaryLabel,
-                                        modifier = Modifier.size(22.dp),
-                                    )
-                                }
-                                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                                    DropdownMenuItem(
-                                        text = { Text("Play") },
-                                        leadingIcon = { Icon(Icons.Rounded.PlayArrow, null) },
-                                        onClick = {
-                                            menuOpen = false
-                                            trackViewModel.playPlaylist(playlist.id.toLong())
-                                        },
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Shuffle") },
-                                        leadingIcon = { Icon(Icons.Rounded.Shuffle, null) },
-                                        onClick = {
-                                            menuOpen = false
-                                            scope.launch {
-                                                val list = trackViewModel.getTracksForPlaylist(playlist.id).first()
-                                                if (list.isNotEmpty()) trackViewModel.playQueue(list.shuffled(), 0)
-                                            }
-                                        },
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Edit Name & Cover") },
-                                        leadingIcon = { Icon(Icons.Rounded.Edit, null) },
-                                        onClick = {
-                                            menuOpen = false
-                                            editCandidate = playlist
-                                        },
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Delete", color = Color(0xFFFF453A)) },
-                                        leadingIcon = { Icon(Icons.Rounded.Delete, null, tint = Color(0xFFFF453A)) },
-                                        onClick = {
-                                            menuOpen = false
-                                            deleteCandidate = playlist
-                                        },
-                                    )
+                                if (menuController != null) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(40.dp)
+                                            .pearMenuButton(controller = menuController) {
+                                                PearMenuSpec(
+                                                    title = playlist.name,
+                                                    subtitle = "${plTracks.size} ${if (plTracks.size == 1) "song" else "songs"}",
+                                                    artworkUrl = covers.firstOrNull() ?: trackCovers.firstOrNull(),
+                                                    groups = listOf(
+                                                        listOf(
+                                                            PearMenuAction("Play", Icons.Rounded.PlayArrow) {
+                                                                trackViewModel.playPlaylist(playlist.id.toLong())
+                                                            },
+                                                            PearMenuAction("Shuffle", Icons.Rounded.Shuffle) {
+                                                                scope.launch {
+                                                                    val list = trackViewModel.getTracksForPlaylist(playlist.id).first()
+                                                                    if (list.isNotEmpty()) trackViewModel.playQueue(list.shuffled(), 0)
+                                                                }
+                                                            },
+                                                        ),
+                                                        listOf(
+                                                            PearMenuAction("Edit Name & Cover", Icons.Rounded.Edit) {
+                                                                editCandidate = playlist
+                                                            },
+                                                        ),
+                                                        listOf(
+                                                            PearMenuAction(
+                                                                label = "Delete",
+                                                                icon = Icons.Rounded.RemoveCircleOutline,
+                                                                destructive = true,
+                                                            ) {
+                                                                deleteCandidate = playlist
+                                                            },
+                                                        ),
+                                                    ),
+                                                )
+                                            },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.MoreHoriz,
+                                            contentDescription = "Playlist options",
+                                            tint = c.secondaryLabel,
+                                            modifier = Modifier.size(22.dp),
+                                        )
+                                    }
+                                } else {
+                                    IconButton(onClick = { menuOpen = true }) {
+                                        Icon(
+                                            Icons.Rounded.MoreHoriz,
+                                            contentDescription = "Playlist options",
+                                            tint = c.secondaryLabel,
+                                            modifier = Modifier.size(22.dp),
+                                        )
+                                    }
+                                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                        DropdownMenuItem(
+                                            text = { Text("Play") },
+                                            leadingIcon = { Icon(Icons.Rounded.PlayArrow, null) },
+                                            onClick = {
+                                                menuOpen = false
+                                                trackViewModel.playPlaylist(playlist.id.toLong())
+                                            },
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Shuffle") },
+                                            leadingIcon = { Icon(Icons.Rounded.Shuffle, null) },
+                                            onClick = {
+                                                menuOpen = false
+                                                scope.launch {
+                                                    val list = trackViewModel.getTracksForPlaylist(playlist.id).first()
+                                                    if (list.isNotEmpty()) trackViewModel.playQueue(list.shuffled(), 0)
+                                                }
+                                            },
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Edit Name & Cover") },
+                                            leadingIcon = { Icon(Icons.Rounded.Edit, null) },
+                                            onClick = {
+                                                menuOpen = false
+                                                editCandidate = playlist
+                                            },
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Delete", color = Color(0xFFFF453A)) },
+                                            leadingIcon = { Icon(Icons.Rounded.Delete, null, tint = Color(0xFFFF453A)) },
+                                            onClick = {
+                                                menuOpen = false
+                                                deleteCandidate = playlist
+                                            },
+                                        )
+                                    }
                                 }
                             }
                             Icon(Icons.Rounded.ChevronRight, null, tint = c.tertiaryLabel, modifier = Modifier.size(22.dp))

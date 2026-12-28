@@ -63,17 +63,18 @@ fun LikedScreen(
         filteredTracks.sortedByMode(sortMode)
     }
 
-    var showTrackMenu by remember { mutableStateOf<Track?>(null) }
+    var showTrackMenu by remember { mutableStateOf<Pair<Track, androidx.compose.ui.geometry.Offset?>?>(null) }
     var showTrackDetails by remember { mutableStateOf<Track?>(null) }
     var showAddToPlaylistTrack by remember { mutableStateOf<Track?>(null) }
 
-    showTrackMenu?.let { track ->
+    showTrackMenu?.let { (track, anchor) ->
         SongActionMenu(
             track = track,
             trackViewModel = trackViewModel,
             onDismiss = { showTrackMenu = null },
             onDetails = { showTrackDetails = it },
             onAddToPlaylist = { showAddToPlaylistTrack = it },
+            anchor = anchor,
         )
     }
     showTrackDetails?.let { track ->
@@ -177,7 +178,8 @@ fun LikedScreen(
                         isCurrentTrack = currentTrack?.id == track.id,
                         onClick = { trackViewModel.playQueue(sortedTracks, i) },
                         onLikeToggle = { trackViewModel.toggleFavorite(track) },
-                        onShowOptions = { showTrackMenu = track },
+                        onShowOptions = { showTrackMenu = track to null },
+                        onShowOptionsAt = { offset -> showTrackMenu = track to offset },
                         showDivider = i != sortedTracks.lastIndex,
                     )
                 }

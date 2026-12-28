@@ -387,9 +387,10 @@ fun PlayerV2(
                             .clickable { onCollapse() },
                     )
 
+                    val reduceMotion = com.example.ui.utils.LocalReduceMotion.current
                     AnimatedContent(
                         targetState = mode,
-                        transitionSpec = { fadeIn(tween(240)) togetherWith fadeOut(tween(160)) },
+                        transitionSpec = { com.example.ui.utils.Motion.pearPanelTransform(reduceMotion) },
                         modifier = Modifier.weight(1f),
                         label = "pearPlayerPanel",
                     ) { panel ->

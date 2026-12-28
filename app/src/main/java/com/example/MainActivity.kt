@@ -82,10 +82,16 @@ import com.example.ui.components.isGlassAllowed
 import com.example.ui.components.rememberFloatingTabBarScrollConnection
 import com.example.ui.launch.GeetLaunchOverlay
 import com.example.ui.player.BottomSheetPlayer
+import com.example.ui.glass.glassSource
+import com.example.ui.glass.rememberGlassBackdrop
 import com.example.ui.player.FloatingMiniPlayer
 import com.example.ui.player.InstallPlayerMorphLayers
+import com.example.ui.player.LocalPearMenuController
+import com.example.ui.player.PlayerContextMenuLayer
 import com.example.ui.player.rememberPlayerLayoutRegistry
+import com.example.ui.player.rememberPlayerMenuController
 import com.example.ui.player.rememberPlayerSheetState
+import com.example.ui.theme.AppTheme
 import com.example.ui.theme.OfflineMusicTheme
 import com.example.ui.theme.ThemeMode
 import com.example.ui.theme.ThemePreferences
@@ -95,8 +101,7 @@ import com.example.ui.utils.Motion
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
-private val PearPushEasing = CubicBezierEasing(0.2f, 0.9f, 0.1f, 1f)
-private val PearTabSpring = spring<Float>(dampingRatio = 0.94f, stiffness = 340f)
+private val PearTabSpring = Motion.pearTabSpring<Float>()
 
 private const val ROUTE_TABS = "tabs"
 
@@ -167,6 +172,9 @@ class MainActivity : ComponentActivity() {
                 )
                 val backdropFreeze = rememberBackdropFreeze(settleWindowMs = 0L)
                 val floatingNavScrollConnection = rememberFloatingTabBarScrollConnection()
+                val rootMenuController = rememberPlayerMenuController()
+                val rootMenuBackdrop = rememberGlassBackdrop()
+                val appDark = AppTheme.colors.isDark
                 var librarySearchRequestId by remember { mutableIntStateOf(0) }
                 var libraryResetRequestId by remember { mutableIntStateOf(0) }
                 var libraryGroupNavRequest by remember { mutableStateOf<com.example.ui.LibraryGroupNavRequest?>(null) }
@@ -183,6 +191,7 @@ class MainActivity : ComponentActivity() {
                     LocalGlassEffectConfig provides glassConfig,
                     LocalAppBackdrop provides if (captureBackdropEnabled) appBackdrop else null,
                     LocalReduceMotion provides reduceMotion,
+                    LocalPearMenuController provides rootMenuController,
                 ) {
                     Box(Modifier.fillMaxSize()) {
                         Surface(
@@ -338,59 +347,40 @@ class MainActivity : ComponentActivity() {
                                 trackTitle = currentTrack?.title,
                             ) {
                                 Box(Modifier.fillMaxSize()) {
-                                    // 1. Content + live continuous backdrop capture
-                                    val backdropModifier = if (captureBackdropEnabled) {
+                                    Box(
                                         Modifier
                                             .fillMaxSize()
-                                            .graphicsLayer()
-                                            .layerBackdrop(backdrop = appBackdrop, frozen = backdropFrozenProvider)
-                                            .graphicsLayer()
-                                    } else {
-                                        Modifier.fillMaxSize()
-                                    }
-
-                                    Box(
-                                        backdropModifier
-                                            .nestedScroll(backdropFreeze.connection)
-                                            .nestedScroll(floatingNavScrollConnection),
+                                            .glassSource(
+                                                backdrop = rootMenuBackdrop,
+                                                background = baseBg,
+                                                enabled = { rootMenuController.isOverlayVisible },
+                                            ),
                                     ) {
-                                        NavHost(
-                                            navController = navController,
-                                            startDestination = ROUTE_TABS,
-                                            enterTransition = {
-                                                if (reduceMotion) fadeIn(tween(Motion.ReducedMotionFadeMs))
-                                                else slideInHorizontally(tween(360, easing = PearPushEasing)) { it } +
-                                                    androidx.compose.animation.scaleIn(
-                                                        animationSpec = tween(360, easing = PearPushEasing),
-                                                        initialScale = 0.94f,
-                                                    )
-                                            },
-                                            exitTransition = {
-                                                if (reduceMotion) fadeOut(tween(Motion.ReducedMotionFadeMs))
-                                                else slideOutHorizontally(tween(360, easing = PearPushEasing)) { -it / 4 } +
-                                                    androidx.compose.animation.scaleOut(
-                                                        animationSpec = tween(360, easing = PearPushEasing),
-                                                        targetScale = 0.94f,
-                                                    )
-                                            },
-                                            popEnterTransition = {
-                                                if (reduceMotion) fadeIn(tween(Motion.ReducedMotionFadeMs))
-                                                else slideInHorizontally(tween(360, easing = PearPushEasing)) { -it / 4 } +
-                                                    androidx.compose.animation.scaleIn(
-                                                        animationSpec = tween(360, easing = PearPushEasing),
-                                                        initialScale = 0.94f,
-                                                    )
-                                            },
-                                            popExitTransition = {
-                                                if (reduceMotion) fadeOut(tween(Motion.ReducedMotionFadeMs))
-                                                else slideOutHorizontally(tween(360, easing = PearPushEasing)) { it } +
-                                                    androidx.compose.animation.scaleOut(
-                                                        animationSpec = tween(360, easing = PearPushEasing),
-                                                        targetScale = 0.94f,
-                                                    )
-                                            },
-                                            modifier = Modifier.fillMaxSize(),
+                                        // 1. Content + live continuous backdrop capture
+                                        val backdropModifier = if (captureBackdropEnabled) {
+                                            Modifier
+                                                .fillMaxSize()
+                                                .graphicsLayer()
+                                                .layerBackdrop(backdrop = appBackdrop, frozen = backdropFrozenProvider)
+                                                .graphicsLayer()
+                                        } else {
+                                            Modifier.fillMaxSize()
+                                        }
+
+                                        Box(
+                                            backdropModifier
+                                                .nestedScroll(backdropFreeze.connection)
+                                                .nestedScroll(floatingNavScrollConnection),
                                         ) {
+                                            NavHost(
+                                                navController = navController,
+                                                startDestination = ROUTE_TABS,
+                                                enterTransition = { Motion.pearPageEnter(forward = true, reduceMotion = reduceMotion) },
+                                                exitTransition = { Motion.pearPageExit(forward = true, reduceMotion = reduceMotion) },
+                                                popEnterTransition = { Motion.pearPageEnter(forward = false, reduceMotion = reduceMotion) },
+                                                popExitTransition = { Motion.pearPageExit(forward = false, reduceMotion = reduceMotion) },
+                                                modifier = Modifier.fillMaxSize(),
+                                            ) {
                                             // Primary tabs inside Pear Music HorizontalPager (card shrink + rounded corners in flight!)
                                             composable(ROUTE_TABS) {
                                                 HorizontalPager(
@@ -571,12 +561,21 @@ class MainActivity : ComponentActivity() {
                                             .padding(horizontal = 18.dp)
                                             .padding(bottom = sysBottom + bottomMargin),
                                     )
+                                    }
+
+                                    // 3b. App-wide Pear Music Liquid Glass three-dot context menu overlay
+                                    PlayerContextMenuLayer(
+                                        controller = rootMenuController,
+                                        backdrop = rootMenuBackdrop,
+                                        dark = appDark,
+                                        modifier = Modifier.zIndex(2f),
+                                    )
 
                                     // 4. Full Now Playing Sheet (elevates above bars as soon as morph starts)
                                     Box(
                                         Modifier
                                             .fillMaxSize()
-                                            .zIndex(if (playerSheetState.isPlayerAboveBars) 1f else 0f),
+                                            .zIndex(if (playerSheetState.isPlayerAboveBars) 3f else 0f),
                                     ) {
                                         BottomSheetPlayer(
                                             sheetState = playerSheetState,

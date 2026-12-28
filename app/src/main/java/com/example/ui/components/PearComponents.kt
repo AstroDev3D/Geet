@@ -82,6 +82,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -854,6 +855,7 @@ fun PearQuickPicksShelf(
     onHeaderClick: (() -> Unit)? = null,
     onPlay: (List<Track>, Int) -> Unit,
     onMore: (Track) -> Unit,
+    onMoreAt: ((Track, androidx.compose.ui.geometry.Offset) -> Unit)? = null,
 ) {
     if (tracks.isEmpty()) return
     val c = AppTheme.colors
@@ -872,6 +874,7 @@ fun PearQuickPicksShelf(
             ) {
                 itemsIndexed(tracks, key = { _, t -> "qp-${t.id}" }) { i, track ->
                     val isCurrent = track.id == currentTrackId
+                    var moreCoords by remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
                     Row(
                         Modifier
                             .width(itemWidth)
@@ -908,7 +911,23 @@ fun PearQuickPicksShelf(
                             Modifier
                                 .size(40.dp)
                                 .clip(CircleShape)
-                                .clickable { onMore(track) },
+                                .onGloballyPositioned { moreCoords = it }
+                                .clickable {
+                                    val coords = moreCoords
+                                    if (onMoreAt != null && coords != null && coords.isAttached) {
+                                        onMoreAt(
+                                            track,
+                                            coords.localToRoot(
+                                                androidx.compose.ui.geometry.Offset(
+                                                    coords.size.width * 0.5f,
+                                                    coords.size.height * 0.5f,
+                                                ),
+                                            ),
+                                        )
+                                    } else {
+                                        onMore(track)
+                                    }
+                                },
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(

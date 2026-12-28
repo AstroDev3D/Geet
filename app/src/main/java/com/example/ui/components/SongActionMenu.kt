@@ -1,5 +1,7 @@
 package com.example.ui.components
 
+import android.content.Intent
+import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,6 +14,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -20,6 +24,15 @@ import androidx.compose.material.icons.filled.LibraryAdd
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.LibraryAdd
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.RemoveCircleOutline
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -27,15 +40,21 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.Track
 import com.example.ui.TrackViewModel
+import com.example.ui.player.LocalPearMenuController
+import com.example.ui.player.PearMenuAction
+import com.example.ui.player.PearMenuSpec
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -51,8 +70,139 @@ fun SongActionMenu(
     onDeleteTrack: ((Track) -> Unit)? = null,
     deleteActionLabel: String = "Delete Track",
     isLocked: Boolean? = null,
-    onToggleLock: (() -> Unit)? = null
+    onToggleLock: (() -> Unit)? = null,
+    anchor: Offset? = null,
 ) {
+    val menuController = LocalPearMenuController.current
+    val context = LocalContext.current
+
+    if (menuController != null) {
+        LaunchedEffect(
+            track.id,
+            track.isFavorite,
+            track.isPinned,
+            anchor,
+            showSpeedDial,
+            showLibrary,
+            isLocked,
+            deleteActionLabel,
+        ) {
+            val quick = listOf(
+                PearMenuAction("Play Next", Icons.AutoMirrored.Rounded.QueueMusic) {
+                    trackViewModel.enqueueNext(track)
+                    Toast.makeText(context, "Playing next", Toast.LENGTH_SHORT).show()
+                },
+                PearMenuAction("Play Last", Icons.AutoMirrored.Rounded.PlaylistAdd) {
+                    trackViewModel.enqueue(track)
+                    Toast.makeText(context, "Added to end of queue", Toast.LENGTH_SHORT).show()
+                },
+                PearMenuAction(
+                    label = if (track.isFavorite) "Unfavorite" else "Favorite",
+                    icon = if (track.isFavorite) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                ) {
+                    trackViewModel.toggleFavorite(track)
+                },
+                PearMenuAction("Share", Icons.Rounded.Share) {
+                    val shareText = buildString {
+                        append(track.title)
+                        if (track.artist.isNotBlank()) append(" — ").append(track.artist)
+                        if (track.album.isNotBlank() && !track.album.equals("Unknown Album", ignoreCase = true)) {
+                            append(" (").append(track.album).append(")")
+                        }
+                    }
+                    val intent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_SUBJECT, track.title)
+                        putExtra(Intent.EXTRA_TEXT, shareText)
+                    }
+                    runCatching {
+                        context.startActivity(Intent.createChooser(intent, "Share Song"))
+                    }
+                },
+            )
+
+            val libraryGroup = buildList {
+                add(
+                    PearMenuAction("Add to Playlist", Icons.AutoMirrored.Rounded.PlaylistAdd) {
+                        onAddToPlaylist(track)
+                    },
+                )
+                if (showSpeedDial) {
+                    add(
+                        PearMenuAction(
+                            label = if (track.isPinned) "Unpin from Speed Dial" else "Pin to Speed Dial",
+                            icon = Icons.Rounded.PushPin,
+                        ) {
+                            trackViewModel.toggleSpeedDial(track)
+                        },
+                    )
+                }
+                if (showLibrary) {
+                    add(
+                        PearMenuAction("Add to Library", Icons.Rounded.LibraryAdd) {
+                            trackViewModel.addToLibrary(track)
+                        },
+                    )
+                }
+                if (onToggleLock != null && isLocked != null) {
+                    add(
+                        PearMenuAction(
+                            label = if (isLocked) "Unlock queue position" else "Lock queue position",
+                            icon = if (isLocked) Icons.Rounded.LockOpen else Icons.Rounded.Lock,
+                        ) {
+                            onToggleLock()
+                        },
+                    )
+                }
+                if (onRemoveFromQueue != null) {
+                    add(
+                        PearMenuAction(
+                            label = "Remove from Queue",
+                            icon = Icons.Rounded.RemoveCircleOutline,
+                            destructive = true,
+                            enabled = isLocked != true,
+                        ) {
+                            onRemoveFromQueue()
+                        },
+                    )
+                }
+            }
+
+            val infoGroup = listOf(
+                PearMenuAction("Track Details", Icons.Rounded.Info) {
+                    onDetails(track)
+                },
+            )
+
+            val destructiveGroup = if (onDeleteTrack != null) {
+                listOf(
+                    PearMenuAction(
+                        label = deleteActionLabel,
+                        icon = Icons.Rounded.RemoveCircleOutline,
+                        destructive = true,
+                    ) {
+                        onDeleteTrack(track)
+                    },
+                )
+            } else {
+                emptyList()
+            }
+
+            menuController.showMenu(
+                spec = PearMenuSpec(
+                    title = track.title,
+                    subtitle = track.artist,
+                    artworkUrl = track.coverUrl.takeIf { it.isNotBlank() },
+                    quick = quick,
+                    groups = listOf(libraryGroup, infoGroup, destructiveGroup).filter { it.isNotEmpty() },
+                ),
+                at = anchor,
+                onDismiss = onDismiss,
+            )
+        }
+        return
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),

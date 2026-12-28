@@ -108,17 +108,18 @@ fun HomeScreen(
     val coverBannerHeight by (themeViewModel?.coverBannerHeight?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(com.example.ui.theme.CoverBannerHeight.BALANCED) })
 
     var filter by rememberSaveable { mutableStateOf(HomeFilter.ALL) }
-    var menuTrack by remember { mutableStateOf<Track?>(null) }
+    var menuTrack by remember { mutableStateOf<Pair<Track, androidx.compose.ui.geometry.Offset?>?>(null) }
     var detailsTrack by remember { mutableStateOf<Track?>(null) }
     var addPlaylistTrack by remember { mutableStateOf<Track?>(null) }
 
-    menuTrack?.let { t ->
+    menuTrack?.let { (t, anchor) ->
         SongActionMenu(
             track = t,
             trackViewModel = trackViewModel,
             onDismiss = { menuTrack = null },
             onDetails = { detailsTrack = it },
             onAddToPlaylist = { addPlaylistTrack = it },
+            anchor = anchor,
         )
     }
     detailsTrack?.let { t ->
@@ -372,7 +373,8 @@ fun HomeScreen(
                             currentTrackId = currentTrack?.id,
                             onHeaderClick = onNavigateToDownloaded,
                             onPlay = playFromList,
-                            onMore = { menuTrack = it },
+                            onMore = { menuTrack = it to null },
+                            onMoreAt = { t, offset -> menuTrack = t to offset },
                         )
                     }
                 }
@@ -390,7 +392,7 @@ fun HomeScreen(
                         isPlaying = isPlaying,
                         onHeaderClick = onNavigateToRecent,
                         onPlay = playFromList,
-                        onLongClick = { menuTrack = it },
+                        onLongClick = { menuTrack = it to null },
                     )
                 }
             }
@@ -407,7 +409,7 @@ fun HomeScreen(
                         isPlaying = isPlaying,
                         onHeaderClick = onNavigateToLiked,
                         onPlay = playFromList,
-                        onLongClick = { menuTrack = it },
+                        onLongClick = { menuTrack = it to null },
                     )
                 }
             }

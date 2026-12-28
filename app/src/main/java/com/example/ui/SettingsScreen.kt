@@ -330,15 +330,18 @@ fun SettingsScreen(
 
     val backStack = remember { mutableStateListOf(SettingsRoute.HOME) }
     val currentRoute = backStack.lastOrNull() ?: SettingsRoute.HOME
+    var isPopping by remember { mutableStateOf(false) }
 
     fun navigateTo(route: SettingsRoute) {
         if (backStack.lastOrNull() != route) {
+            isPopping = false
             backStack.add(route)
         }
     }
 
     fun popRoute() {
         if (backStack.size > 1) {
+            isPopping = true
             backStack.removeAt(backStack.lastIndex)
         } else {
             onNavigateBack()
@@ -353,16 +356,7 @@ fun SettingsScreen(
     AnimatedContent(
         targetState = currentRoute,
         transitionSpec = {
-            if (reduceMotion) {
-                fadeIn(androidx.compose.animation.core.tween(Motion.ReducedMotionFadeMs)) togetherWith
-                    fadeOut(androidx.compose.animation.core.tween(Motion.ReducedMotionFadeMs))
-            } else if (targetState == SettingsRoute.HOME) {
-                (fadeIn(Motion.appear()) + slideInHorizontally(Motion.push()) { -it / 4 }) togetherWith
-                    (fadeOut(Motion.appear()) + slideOutHorizontally(Motion.push()) { it / 3 })
-            } else {
-                (fadeIn(Motion.appear()) + slideInHorizontally(Motion.push()) { it / 3 }) togetherWith
-                    (fadeOut(Motion.appear()) + slideOutHorizontally(Motion.push()) { -it / 4 })
-            }
+            Motion.pearPageTransform(forward = !isPopping, reduceMotion = reduceMotion)
         },
         label = "geetSettingsNavigation",
     ) { route ->

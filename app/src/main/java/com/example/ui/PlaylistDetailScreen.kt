@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -45,6 +46,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import com.example.ui.player.LocalPearMenuController
+import com.example.ui.player.PearMenuAction
+import com.example.ui.player.PearMenuSpec
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -159,11 +166,11 @@ fun PlaylistDetailScreen(
         },
     )
 
-    var showTrackMenu by remember { mutableStateOf<Track?>(null) }
+    var showTrackMenu by remember { mutableStateOf<Pair<Track, Offset?>?>(null) }
     var showTrackDetails by remember { mutableStateOf<Track?>(null) }
     var showAddToPlaylistTrack by remember { mutableStateOf<Track?>(null) }
 
-    showTrackMenu?.let { track ->
+    showTrackMenu?.let { (track, anchor) ->
         SongActionMenu(
             track = track,
             trackViewModel = trackViewModel,
@@ -174,6 +181,7 @@ fun PlaylistDetailScreen(
                 trackViewModel.removeTrackFromPlaylist(playlistId.toInt(), track.id)
             },
             deleteActionLabel = "Remove from Playlist",
+            anchor = anchor,
         )
     }
     showTrackDetails?.let { track ->
@@ -459,7 +467,8 @@ fun PlaylistDetailScreen(
                                         isCurrentTrack = currentTrack?.id == track.id,
                                         onClick = { trackViewModel.playQueue(localTracks, index) },
                                         onLikeToggle = { trackViewModel.toggleFavorite(track) },
-                                        onShowOptions = { showTrackMenu = track },
+                                        onShowOptions = { showTrackMenu = track to null },
+                                        onShowOptionsAt = { offset -> showTrackMenu = track to offset },
                                         showLikeButton = false,
                                         showDivider = index != localTracks.lastIndex,
                                     )
@@ -511,12 +520,64 @@ fun PlaylistDetailScreen(
                 iconSize = 30.dp,
             )
             Spacer(Modifier.weight(1f))
+            val menuController = LocalPearMenuController.current
+            var moreCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
             Box {
                 PearGlassIconButton(
                     backdrop = backdrop,
                     icon = Icons.Rounded.MoreHoriz,
                     description = "Playlist actions",
-                    onClick = { showMoreMenu = true },
+                    onClick = {
+                        if (menuController != null) {
+                            val cCoords = moreCoords
+                            val anchor = if (cCoords != null && cCoords.isAttached) {
+                                cCoords.localToRoot(Offset(cCoords.size.width * 0.5f, cCoords.size.height * 0.5f))
+                            } else {
+                                null
+                            }
+                            val playbackGroup = if (localTracks.isNotEmpty()) {
+                                listOf(
+                                    PearMenuAction("Play All", Icons.Rounded.PlayArrow) {
+                                        trackViewModel.playQueue(localTracks, 0)
+                                    },
+                                    PearMenuAction("Shuffle Play", Icons.Rounded.Shuffle) {
+                                        trackViewModel.playQueue(localTracks.shuffled(), 0)
+                                    },
+                                )
+                            } else {
+                                emptyList()
+                            }
+                            val manageGroup = listOf(
+                                PearMenuAction("Add Songs", Icons.Rounded.Add) {
+                                    showAddSongsSheet = true
+                                },
+                                PearMenuAction("Edit Name & Cover", Icons.Rounded.Edit) {
+                                    showEditDialog = true
+                                },
+                            )
+                            val deleteGroup = listOf(
+                                PearMenuAction(
+                                    label = "Delete Playlist",
+                                    icon = Icons.Rounded.RemoveCircleOutline,
+                                    destructive = true,
+                                ) {
+                                    showDeleteDialog = true
+                                },
+                            )
+                            menuController.showMenu(
+                                spec = PearMenuSpec(
+                                    title = playlist.name,
+                                    subtitle = "${localTracks.size} ${if (localTracks.size == 1) "song" else "songs"}",
+                                    artworkUrl = covers.firstOrNull() ?: trackCovers.firstOrNull(),
+                                    groups = listOf(playbackGroup, manageGroup, deleteGroup).filter { it.isNotEmpty() },
+                                ),
+                                at = anchor,
+                            )
+                        } else {
+                            showMoreMenu = true
+                        }
+                    },
+                    modifier = Modifier.onGloballyPositioned { moreCoords = it },
                     iconSize = 24.dp,
                 )
                 DropdownMenu(expanded = showMoreMenu, onDismissRequest = { showMoreMenu = false }) {

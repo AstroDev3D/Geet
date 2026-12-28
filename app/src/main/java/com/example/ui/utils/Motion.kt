@@ -1,5 +1,8 @@
 package com.example.ui.utils
 
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.Spring
@@ -7,6 +10,13 @@ import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.TweenSpec
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -28,6 +38,12 @@ val LocalReduceMotion = staticCompositionLocalOf { false }
 object Motion {
     /** Rapid 150ms crossfade duration used when Reduce Motion is active. */
     const val ReducedMotionFadeMs: Int = 150
+
+    /** Exact damping ratio & stiffness driving Pear Music's navigation bar page transitions. */
+    const val PearPageDamping: Float = 0.94f
+    const val PearPageStiffness: Float = 340f
+    const val PearPageScale: Float = 0.93f
+    const val PearPageAlpha: Float = 0.6f
 
     /** Emulates iOS / Apple Music fluid deceleration curve for push & appear transitions. */
     val FluidEasing = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
@@ -52,6 +68,45 @@ object Motion {
 
     /** Standard duration for staggered list/bento reveals. */
     const val RevealDurationMs: Int = 380
+
+    /** Exact spring matching the floating navigation bar HorizontalPager transitions. */
+    fun <T> pearTabSpring(): SpringSpec<T> = spring(
+        dampingRatio = PearPageDamping,
+        stiffness = PearPageStiffness,
+    )
+
+    /** Enter transition matching the navigation bar pager (slide + 0.93f scale + 0.6f alpha). */
+    fun pearPageEnter(forward: Boolean, reduceMotion: Boolean): EnterTransition =
+        if (reduceMotion) {
+            fadeIn(tween(ReducedMotionFadeMs))
+        } else {
+            slideInHorizontally(pearTabSpring()) { width -> if (forward) width else -width } +
+                scaleIn(animationSpec = pearTabSpring(), initialScale = PearPageScale) +
+                fadeIn(animationSpec = pearTabSpring(), initialAlpha = PearPageAlpha)
+        }
+
+    /** Exit transition matching the navigation bar pager (slide + 0.93f scale + 0.6f alpha). */
+    fun pearPageExit(forward: Boolean, reduceMotion: Boolean): ExitTransition =
+        if (reduceMotion) {
+            fadeOut(tween(ReducedMotionFadeMs))
+        } else {
+            slideOutHorizontally(pearTabSpring()) { width -> if (forward) -width else width } +
+                scaleOut(animationSpec = pearTabSpring(), targetScale = PearPageScale) +
+                fadeOut(animationSpec = pearTabSpring(), targetAlpha = PearPageAlpha)
+        }
+
+    /** Combined ContentTransform for AnimatedContent page transitions across the app. */
+    fun pearPageTransform(forward: Boolean, reduceMotion: Boolean): ContentTransform =
+        pearPageEnter(forward, reduceMotion) togetherWith pearPageExit(forward, reduceMotion)
+
+    /** Subtle scale+fade transform for in-place panel switches (e.g., Now Playing Artwork/Lyrics/Queue). */
+    fun pearPanelTransform(reduceMotion: Boolean): ContentTransform =
+        if (reduceMotion) {
+            fadeIn(tween(ReducedMotionFadeMs)) togetherWith fadeOut(tween(ReducedMotionFadeMs))
+        } else {
+            (fadeIn(pearTabSpring()) + scaleIn(pearTabSpring(), initialScale = 0.95f)) togetherWith
+                (fadeOut(pearTabSpring()) + scaleOut(pearTabSpring(), targetScale = 0.95f))
+        }
 
     /**
      * Parallax push transition spec shared between incoming and outgoing screens so

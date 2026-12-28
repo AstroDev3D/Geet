@@ -100,12 +100,20 @@ fun rememberGlassBackdrop(): GlassBackdrop {
 }
 
 /** Marks the content that Pear glass elements refract or blur. */
-fun Modifier.glassSource(backdrop: GlassBackdrop, background: Color): Modifier = this
+fun Modifier.glassSource(
+    backdrop: GlassBackdrop,
+    background: Color,
+    enabled: () -> Boolean = { true },
+): Modifier = this
     .onGloballyPositioned { backdrop.origin = it.positionInRoot() }
     .drawWithContent {
         backdrop.background = background
-        backdrop.layer.record { this@drawWithContent.drawContent() }
-        drawLayer(backdrop.layer)
+        if (enabled()) {
+            backdrop.layer.record { this@drawWithContent.drawContent() }
+            drawLayer(backdrop.layer)
+        } else {
+            drawContent()
+        }
     }
 
 @Stable

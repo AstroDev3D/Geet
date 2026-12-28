@@ -43,6 +43,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -81,6 +82,9 @@ import com.example.ui.utils.LocalReduceMotion
 import com.example.ui.utils.Motion
 import kotlin.math.abs
 
+/** App-wide Liquid Glass three-dot context menu controller provided at the root of MainActivity. */
+val LocalPearMenuController = staticCompositionLocalOf<PlayerMenuController?> { null }
+
 /**
  * Single action inside Pear Music's floating Liquid Glass context menu.
  */
@@ -89,6 +93,7 @@ data class PearMenuAction(
     val icon: ImageVector,
     val destructive: Boolean = false,
     val checked: Boolean = false,
+    val enabled: Boolean = true,
     val onClick: () -> Unit,
 )
 
@@ -105,14 +110,16 @@ data class PearMenuSpec(
 )
 
 /**
- * Ported directly from Pear Music's `OverlayController` for the Now Playing context menu:
+ * Ported directly from Pear Music's `OverlayController` for floating Liquid Glass context menus:
  * supports tap-to-open, hold-and-slide joystick steering across rows and quick buttons,
- * smooth submenu replacement, and automatic back-gesture dismissal.
+ * smooth submenu replacement, optional dismissal callbacks, and automatic back-gesture dismissal.
  */
 @Stable
 class PlayerMenuController {
-    internal var menu by mutableStateOf<Pair<PearMenuSpec, Offset>?>(null)
+    internal var menu by mutableStateOf<Pair<PearMenuSpec, Offset?>?>(null)
     internal var selected by mutableStateOf<PearMenuAction?>(null)
+    internal var isOverlayVisible by mutableStateOf(false)
+    private var dismissCallback: (() -> Unit)? = null
     private val targets = HashMap<PearMenuAction, Rect>()
     private var lastFinger: Offset? = null
     private var accX = 0f
@@ -123,14 +130,19 @@ class PlayerMenuController {
 
     val isActive: Boolean get() = menu != null
 
-    fun showMenu(spec: PearMenuSpec, at: Offset) {
+    fun showMenu(spec: PearMenuSpec, at: Offset? = null, onDismiss: (() -> Unit)? = null) {
         menu = spec to at
+        isOverlayVisible = true
+        dismissCallback = onDismiss
         resetSteer()
     }
 
-    fun dismissMenu() {
+    fun dismissMenu(invokeCallback: Boolean = true) {
+        val cb = dismissCallback
+        dismissCallback = null
         menu = null
         resetSteer()
+        if (invokeCallback) cb?.invoke()
     }
 
     internal fun register(action: PearMenuAction, bounds: Rect) {
@@ -207,7 +219,7 @@ class PlayerMenuController {
     internal fun releaseDrag() {
         val action = selected
         resetSteer()
-        if (action != null) {
+        if (action != null && action.enabled) {
             dismissMenu()
             action.onClick()
         }
@@ -359,16 +371,18 @@ fun PlayerContextMenuLayer(
     controller: PlayerMenuController,
     backdrop: GlassBackdrop,
     fallbackArtworkUrl: String? = null,
+    dark: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val state = controller.menu
     val reduceMotion = LocalReduceMotion.current
-    var shown by remember { mutableStateOf<Pair<PearMenuSpec, Offset>?>(null) }
+    var shown by remember { mutableStateOf<Pair<PearMenuSpec, Offset?>?>(null) }
     val progress = remember { Animatable(0f) }
     if (state != null) shown = state
 
     LaunchedEffect(state, reduceMotion) {
         if (state != null) {
+            controller.isOverlayVisible = true
             if (reduceMotion) {
                 progress.snapTo(0f)
                 progress.animateTo(1f, tween(Motion.ReducedMotionFadeMs))
@@ -379,6 +393,7 @@ fun PlayerContextMenuLayer(
         } else if (shown != null) {
             progress.animateTo(0f, tween(if (reduceMotion) Motion.ReducedMotionFadeMs else 170))
             shown = null
+            controller.isOverlayVisible = false
         }
     }
 
@@ -390,7 +405,7 @@ fun PlayerContextMenuLayer(
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     Box(modifier.fillMaxSize()) {
-        // Dreamy blurred scrim over live Now Playing screen
+        // Dreamy blurred scrim over live screen behind menu
         Box(
             Modifier
                 .fillMaxSize()
@@ -420,7 +435,12 @@ fun PlayerContextMenuLayer(
                 Modifier
                     .fillMaxSize()
                     .background(
-                        Color.Black.copy(alpha = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 0.22f else 0.48f),
+                        when {
+                            dark && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> Color.Black.copy(alpha = 0.22f)
+                            dark -> Color.Black.copy(alpha = 0.48f)
+                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> Color.Black.copy(alpha = 0.14f)
+                            else -> Color.White.copy(alpha = 0.55f)
+                        },
                     ),
             )
         }
@@ -433,9 +453,12 @@ fun PlayerContextMenuLayer(
                     spec = spec,
                     controller = controller,
                     backdrop = backdrop,
+                    dark = dark,
                     onAction = { action ->
-                        controller.dismissMenu()
-                        action.onClick()
+                        if (action.enabled) {
+                            controller.dismissMenu()
+                            action.onClick()
+                        }
                     },
                 )
             },
@@ -448,19 +471,32 @@ fun PlayerContextMenuLayer(
             val panel = measurables.first().measure(
                 constraints.copy(minWidth = 0, maxWidth = maxW, minHeight = 0, maxHeight = maxH),
             )
-            // Anchor cleanly toward the right edge beneath/above the ••• button like the screenshots
-            val x = (anchor.x.toInt() + with(density) { 20.dp.roundToPx() } - panel.width)
-                .coerceIn(margin, (constraints.maxWidth - panel.width - margin).coerceAtLeast(margin))
-            val gap = with(density) { 14.dp.roundToPx() }
-            val below = anchor.y.toInt() + gap
-            val fitsBelow = below + panel.height <= constraints.maxHeight - bottomSafe
-            val y = if (fitsBelow) {
-                below
+            val x: Int
+            val y: Int
+            val pivotX: Float
+            val pivotY: Float
+            if (anchor == null) {
+                x = (constraints.maxWidth - panel.width - margin).coerceAtLeast(margin)
+                y = ((constraints.maxHeight - panel.height) / 2)
+                    .coerceIn(topSafe, (constraints.maxHeight - panel.height - bottomSafe).coerceAtLeast(topSafe))
+                pivotX = 0.85f
+                pivotY = 0.5f
             } else {
-                (anchor.y.toInt() - panel.height - gap).coerceIn(topSafe, (constraints.maxHeight - panel.height - bottomSafe).coerceAtLeast(topSafe))
+                // Anchor cleanly toward the right edge beneath/above the ••• button like the screenshots
+                x = (anchor.x.toInt() + with(density) { 20.dp.roundToPx() } - panel.width)
+                    .coerceIn(margin, (constraints.maxWidth - panel.width - margin).coerceAtLeast(margin))
+                val gap = with(density) { 14.dp.roundToPx() }
+                val below = anchor.y.toInt() + gap
+                val fitsBelow = below + panel.height <= constraints.maxHeight - bottomSafe
+                y = if (fitsBelow) {
+                    below
+                } else {
+                    (anchor.y.toInt() - panel.height - gap)
+                        .coerceIn(topSafe, (constraints.maxHeight - panel.height - bottomSafe).coerceAtLeast(topSafe))
+                }
+                pivotX = ((anchor.x - x) / panel.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                pivotY = if (fitsBelow) 0f else 1f
             }
-            val pivotX = ((anchor.x - x) / panel.width.coerceAtLeast(1)).coerceIn(0f, 1f)
-            val pivotY = if (fitsBelow) 0f else 1f
             layout(constraints.maxWidth, constraints.maxHeight) {
                 panel.placeWithLayer(x, y) {
                     val p = progress.value
@@ -480,6 +516,7 @@ private fun PearMenuPanel(
     spec: PearMenuSpec,
     controller: PlayerMenuController,
     backdrop: GlassBackdrop,
+    dark: Boolean,
     onAction: (PearMenuAction) -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
@@ -488,6 +525,9 @@ private fun PearMenuPanel(
     var panelBounds by remember { mutableStateOf(Rect.Zero) }
     val hovered = controller.selected
     val density = LocalDensity.current
+    val primaryInk = if (dark) Color.White else Color(0xFF1C1C1E)
+    val secondaryInk = primaryInk.copy(alpha = if (dark) 0.68f else 0.60f)
+    val dividerColor = if (dark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.10f)
 
     LaunchedEffect(density) {
         controller.stepY = with(density) { 30.dp.toPx() }
@@ -512,10 +552,10 @@ private fun PearMenuPanel(
             .shadow(
                 elevation = 36.dp,
                 shape = shape,
-                ambientColor = Color.Black.copy(alpha = 0.38f),
-                spotColor = Color.Black.copy(alpha = 0.50f),
+                ambientColor = Color.Black.copy(alpha = if (dark) 0.38f else 0.16f),
+                spotColor = Color.Black.copy(alpha = if (dark) 0.50f else 0.22f),
             )
-            .pearLiquidGlass(backdrop, menuGlass(dark = true), corner = 26.dp)
+            .pearLiquidGlass(backdrop, menuGlass(dark = dark), corner = 26.dp)
             .clip(shape)
             .onGloballyPositioned { panelBounds = it.boundsInRoot() }
             .verticalScroll(scroll),
@@ -537,7 +577,7 @@ private fun PearMenuPanel(
                     Text(
                         text = spec.title,
                         style = AppTheme.type.subhead.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
-                        color = Color.White,
+                        color = primaryInk,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -545,14 +585,14 @@ private fun PearMenuPanel(
                         Text(
                             text = it,
                             style = AppTheme.type.footnote.copy(fontSize = 13.sp),
-                            color = Color.White.copy(alpha = 0.68f),
+                            color = secondaryInk,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
             }
-            PearMenuHairline()
+            PearMenuHairline(dark = dark)
         }
 
         if (spec.quick.isNotEmpty()) {
@@ -562,6 +602,7 @@ private fun PearMenuPanel(
                         action = action,
                         hovered = hovered === action,
                         controller = controller,
+                        dark = dark,
                         modifier = Modifier.weight(1f),
                     ) { onAction(action) }
                     if (i != spec.quick.lastIndex) {
@@ -569,12 +610,12 @@ private fun PearMenuPanel(
                             Modifier
                                 .width(0.5.dp)
                                 .fillMaxHeight()
-                                .background(Color.White.copy(alpha = 0.14f)),
+                                .background(dividerColor),
                         )
                     }
                 }
             }
-            if (spec.groups.isNotEmpty()) PearGroupGap()
+            if (spec.groups.isNotEmpty()) PearGroupGap(dark = dark)
         }
 
         spec.groups.forEachIndexed { gi, group ->
@@ -583,10 +624,11 @@ private fun PearMenuPanel(
                     action = action,
                     hovered = hovered === action,
                     controller = controller,
+                    dark = dark,
                 ) { onAction(action) }
-                if (i != group.lastIndex) PearMenuHairline(inset = 18.dp)
+                if (i != group.lastIndex) PearMenuHairline(inset = 18.dp, dark = dark)
             }
-            if (gi != spec.groups.lastIndex) PearGroupGap()
+            if (gi != spec.groups.lastIndex) PearGroupGap(dark = dark)
         }
     }
 }
@@ -596,27 +638,27 @@ private fun Modifier.pearMenuTarget(
     action: PearMenuAction,
 ): Modifier = composed {
     DisposableEffect(action) { onDispose { controller.unregister(action) } }
-    onGloballyPositioned { controller.register(action, it.boundsInRoot()) }
+    onGloballyPositioned { if (action.enabled) controller.register(action, it.boundsInRoot()) }
 }
 
 @Composable
-private fun PearMenuHairline(inset: androidx.compose.ui.unit.Dp = 0.dp) {
+private fun PearMenuHairline(inset: androidx.compose.ui.unit.Dp = 0.dp, dark: Boolean = true) {
     Box(
         Modifier
             .padding(start = inset)
             .fillMaxWidth()
             .height(0.5.dp)
-            .background(Color.White.copy(alpha = 0.12f)),
+            .background(if (dark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.10f)),
     )
 }
 
 @Composable
-private fun PearGroupGap() {
+private fun PearGroupGap(dark: Boolean = true) {
     Box(
         Modifier
             .fillMaxWidth()
             .height(8.dp)
-            .background(Color.Black.copy(alpha = 0.24f)),
+            .background(if (dark) Color.Black.copy(alpha = 0.24f) else Color.Black.copy(alpha = 0.06f)),
     )
 }
 
@@ -625,11 +667,18 @@ private fun PearMenuRow(
     action: PearMenuAction,
     hovered: Boolean,
     controller: PlayerMenuController,
+    dark: Boolean,
     onClick: () -> Unit,
 ) {
-    val tint = if (action.destructive) Color(0xFFFF453A) else Color.White
+    val primaryInk = if (dark) Color.White else Color(0xFF1C1C1E)
+    val tint = when {
+        !action.enabled -> primaryInk.copy(alpha = 0.35f)
+        action.destructive -> if (dark) Color(0xFFFF453A) else Color(0xFFFF3B30)
+        else -> primaryInk
+    }
+    val hlColor = if (dark) Color.White else Color.Black
     val hover by animateFloatAsState(
-        targetValue = if (hovered) 1f else 0f,
+        targetValue = if (hovered && action.enabled) 1f else 0f,
         animationSpec = tween(if (hovered) 50 else 160),
         label = "pearMenuHover",
     )
@@ -638,8 +687,8 @@ private fun PearMenuRow(
             .fillMaxWidth()
             .height(48.dp)
             .pearMenuTarget(controller, action)
-            .background(Color.White.copy(alpha = 0.13f * hover))
-            .pearMenuItemPress(onClick = onClick)
+            .background(hlColor.copy(alpha = (if (dark) 0.13f else 0.07f) * hover))
+            .then(if (action.enabled) Modifier.pearMenuItemPress(onClick = onClick) else Modifier)
             .padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -676,12 +725,19 @@ private fun PearQuickButton(
     action: PearMenuAction,
     hovered: Boolean,
     controller: PlayerMenuController,
+    dark: Boolean,
     modifier: Modifier,
     onClick: () -> Unit,
 ) {
-    val tint = if (action.destructive) Color(0xFFFF453A) else Color.White
+    val primaryInk = if (dark) Color.White else Color(0xFF1C1C1E)
+    val tint = when {
+        !action.enabled -> primaryInk.copy(alpha = 0.35f)
+        action.destructive -> if (dark) Color(0xFFFF453A) else Color(0xFFFF3B30)
+        else -> primaryInk
+    }
+    val hlColor = if (dark) Color.White else Color.Black
     val hover by animateFloatAsState(
-        targetValue = if (hovered) 1f else 0f,
+        targetValue = if (hovered && action.enabled) 1f else 0f,
         animationSpec = tween(if (hovered) 50 else 160),
         label = "pearQuickHover",
     )
@@ -689,8 +745,8 @@ private fun PearQuickButton(
         modifier
             .fillMaxHeight()
             .pearMenuTarget(controller, action)
-            .background(Color.White.copy(alpha = 0.13f * hover))
-            .pearMenuItemPress(onClick = onClick)
+            .background(hlColor.copy(alpha = (if (dark) 0.13f else 0.07f) * hover))
+            .then(if (action.enabled) Modifier.pearMenuItemPress(onClick = onClick) else Modifier)
             .padding(horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,

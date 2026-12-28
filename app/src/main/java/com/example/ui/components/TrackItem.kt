@@ -28,14 +28,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.example.data.Track
 import com.example.ui.TrackCover
 import com.example.ui.utils.Motion
@@ -52,6 +57,7 @@ fun TrackItem(
     isCurrentTrack: Boolean = isPlaying,
     showLikeButton: Boolean = true,
     showDivider: Boolean = true,
+    onShowOptionsAt: ((Offset) -> Unit)? = null,
 ) {
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val activeHighlight = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.14f else 0.09f)
@@ -68,6 +74,15 @@ fun TrackItem(
 
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
+    var moreCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val triggerOptions: () -> Unit = {
+        val c = moreCoords
+        if (onShowOptionsAt != null && c != null && c.isAttached) {
+            onShowOptionsAt(c.localToRoot(Offset(c.size.width * 0.5f, c.size.height * 0.5f)))
+        } else {
+            onShowOptions()
+        }
+    }
     val heartTint by animateColorAsState(
         targetValue = if (track.isFavorite) Color(0xFFFF375F) else secondaryTextColor.copy(alpha = 0.72f),
         animationSpec = Motion.appear(),
@@ -92,7 +107,7 @@ fun TrackItem(
                     interactionSource = interactionSource,
                     indication = null,
                     onClick = onClick,
-                    onLongClick = onShowOptions,
+                    onLongClick = triggerOptions,
                 )
                 .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -204,8 +219,10 @@ fun TrackItem(
             }
 
             IconButton(
-                onClick = onShowOptions,
-                modifier = Modifier.size(40.dp),
+                onClick = triggerOptions,
+                modifier = Modifier
+                    .size(40.dp)
+                    .onGloballyPositioned { moreCoords = it },
             ) {
                 Icon(
                     painter = painterResource(SolarIcons.MoreDots),

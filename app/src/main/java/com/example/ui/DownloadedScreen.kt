@@ -135,7 +135,7 @@ fun DownloadedScreen(
     var showAddToPlaylistTrack by remember { mutableStateOf<Track?>(null) }
     var showTrackDetails by remember { mutableStateOf<Track?>(null) }
     var showDeleteDialog by remember { mutableStateOf<Track?>(null) }
-    var showTrackMenu by remember { mutableStateOf<Track?>(null) }
+    var showTrackMenu by remember { mutableStateOf<Pair<Track, androidx.compose.ui.geometry.Offset?>?>(null) }
     var localSearchQuery by remember { mutableStateOf("") }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     val coroutineScope = androidx.compose.runtime.rememberCoroutineScope()
@@ -237,7 +237,7 @@ fun DownloadedScreen(
         selectedGroupName?.let { name -> groupedSummaries.find { it.name == name } }
     }
 
-    showTrackMenu?.let { track ->
+    showTrackMenu?.let { (track, anchor) ->
         SongActionMenu(
             track = track,
             trackViewModel = trackViewModel,
@@ -245,6 +245,7 @@ fun DownloadedScreen(
             onDetails = { showTrackDetails = it },
             onAddToPlaylist = { showAddToPlaylistTrack = it },
             onDeleteTrack = { showDeleteDialog = it },
+            anchor = anchor,
         )
     }
     showTrackDetails?.let { track ->
@@ -289,59 +290,112 @@ fun DownloadedScreen(
         )
     val fastScrollItemCount = if (selectedTab == LibraryTab.ALL_TRACKS) sortedTracks.size else groupedSummaries.size
 
+    val reduceMotion = com.example.ui.utils.LocalReduceMotion.current
+
     Box(Modifier.fillMaxSize()) {
+        androidx.compose.animation.AnimatedContent(
+            targetState = activeGroup,
+            contentKey = { it?.name },
+            transitionSpec = {
+                com.example.ui.utils.Motion.pearPageTransform(
+                    forward = targetState != null,
+                    reduceMotion = reduceMotion,
+                )
+            },
+            label = "libraryGroupPageTransition",
+        ) { targetGroup ->
+            if (targetGroup != null) {
+                val detailListState = androidx.compose.foundation.lazy.rememberLazyListState()
+                PearScreenScaffold(
+                    title = targetGroup.name,
+                    modifier = Modifier.testTag("downloaded_group_screen"),
+                    bottomPadding = bottomInset.calculateBottomPadding(),
+                    state = detailListState,
+                    onBack = { selectedGroupName = null },
+                    backdropUrl = targetGroup.coverUrl ?: tracks.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl,
+                    backdropGlow = true,
+                ) {
+                    item(key = "group-subtitle-${targetGroup.name}") {
+                        Text(
+                            text = formatLibraryStats(targetGroup.tracks),
+                            style = AppTheme.type.subhead.copy(fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum"),
+                            color = c.secondaryLabel,
+                            modifier = Modifier.padding(horizontal = PearGutter).padding(bottom = 12.dp),
+                        )
+                    }
+                    item(key = "group-actions-${targetGroup.name}") {
+                        PearPlayShuffleButtons(
+                            onPlay = { trackViewModel.playQueue(targetGroup.tracks, 0) },
+                            onShuffle = { trackViewModel.playQueue(targetGroup.tracks.shuffled(), 0) },
+                        )
+                        Spacer(Modifier.height(10.dp))
+                    }
+                    itemsIndexed(targetGroup.tracks, key = { _, t -> "grp-${targetGroup.name}-${t.id}" }) { i, track ->
+                        Box(Modifier.animateItem()) {
+                            TrackItem(
+                                track = track,
+                                isPlaying = currentTrack?.id == track.id && isPlaying,
+                                isCurrentTrack = currentTrack?.id == track.id,
+                                onClick = { trackViewModel.playQueue(targetGroup.tracks, i) },
+                                onLikeToggle = { trackViewModel.toggleFavorite(track) },
+                                onShowOptions = { showTrackMenu = track to null },
+                                onShowOptionsAt = { offset -> showTrackMenu = track to offset },
+                                showDivider = i != targetGroup.tracks.lastIndex,
+                            )
+                        }
+                    }
+                }
+            } else {
     PearScreenScaffold(
-        title = activeGroup?.name ?: "Library",
+        title = "Library",
         modifier = Modifier.testTag("downloaded_screen"),
         bottomPadding = bottomInset.calculateBottomPadding(),
         state = listState,
-        onBack = if (activeGroup != null) ({ selectedGroupName = null }) else null,
-        backdropUrl = activeGroup?.coverUrl ?: tracks.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl,
+        onBack = null,
+        backdropUrl = tracks.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl,
         backdropGlow = true,
         trailing = {
-            if (activeGroup == null) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(
-                        Modifier
-                            .size(38.dp)
-                            .bounceClick(pressedScale = 0.88f) { launcher.launch(arrayOf("audio/*")) }
-                            .clip(CircleShape)
-                            .background(if (c.isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f))
-                            .border(0.6.dp, Color.White.copy(alpha = if (c.isDark) 0.22f else 0.55f), CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(Icons.Rounded.Add, contentDescription = "Import audio", tint = c.label, modifier = Modifier.size(21.dp))
-                    }
-                    Box(
-                        Modifier
-                            .size(38.dp)
-                            .bounceClick(pressedScale = 0.88f) { showSearchField = !showSearchField }
-                            .clip(CircleShape)
-                            .background(
-                                if (showSearchField) c.accent
-                                else if (c.isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f)
-                            )
-                            .border(0.6.dp, Color.White.copy(alpha = if (c.isDark) 0.22f else 0.55f), CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            Icons.Rounded.Search,
-                            contentDescription = "Search library",
-                            tint = if (showSearchField) Color.White else c.label,
-                            modifier = Modifier.size(19.dp),
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(
+                    Modifier
+                        .size(38.dp)
+                        .bounceClick(pressedScale = 0.88f) { launcher.launch(arrayOf("audio/*")) }
+                        .clip(CircleShape)
+                        .background(if (c.isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f))
+                        .border(0.6.dp, Color.White.copy(alpha = if (c.isDark) 0.22f else 0.55f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = "Import audio", tint = c.label, modifier = Modifier.size(21.dp))
+                }
+                Box(
+                    Modifier
+                        .size(38.dp)
+                        .bounceClick(pressedScale = 0.88f) { showSearchField = !showSearchField }
+                        .clip(CircleShape)
+                        .background(
+                            if (showSearchField) c.accent
+                            else if (c.isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f)
                         )
-                    }
-                    Box(
-                        Modifier
-                            .size(38.dp)
-                            .bounceClick(pressedScale = 0.88f, onClick = onNavigateToSettings)
-                            .clip(CircleShape)
-                            .background(if (c.isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f))
-                            .border(0.6.dp, Color.White.copy(alpha = if (c.isDark) 0.22f else 0.55f), CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = c.label, modifier = Modifier.size(19.dp))
-                    }
+                        .border(0.6.dp, Color.White.copy(alpha = if (c.isDark) 0.22f else 0.55f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Rounded.Search,
+                        contentDescription = "Search library",
+                        tint = if (showSearchField) Color.White else c.label,
+                        modifier = Modifier.size(19.dp),
+                    )
+                }
+                Box(
+                    Modifier
+                        .size(38.dp)
+                        .bounceClick(pressedScale = 0.88f, onClick = onNavigateToSettings)
+                        .clip(CircleShape)
+                        .background(if (c.isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f))
+                        .border(0.6.dp, Color.White.copy(alpha = if (c.isDark) 0.22f else 0.55f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = c.label, modifier = Modifier.size(19.dp))
                 }
             }
         },
@@ -371,38 +425,6 @@ fun DownloadedScreen(
                     )
                 }
             }
-        }
-
-        if (activeGroup != null) {
-            item(key = "group-subtitle-${activeGroup.name}") {
-                Text(
-                    text = formatLibraryStats(activeGroup.tracks),
-                    style = AppTheme.type.subhead.copy(fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum"),
-                    color = c.secondaryLabel,
-                    modifier = Modifier.padding(horizontal = PearGutter).padding(bottom = 12.dp),
-                )
-            }
-            item(key = "group-actions-${activeGroup.name}") {
-                PearPlayShuffleButtons(
-                    onPlay = { trackViewModel.playQueue(activeGroup.tracks, 0) },
-                    onShuffle = { trackViewModel.playQueue(activeGroup.tracks.shuffled(), 0) },
-                )
-                Spacer(Modifier.height(10.dp))
-            }
-            itemsIndexed(activeGroup.tracks, key = { _, t -> "grp-${activeGroup.name}-${t.id}" }) { i, track ->
-                Box(Modifier.animateItem()) {
-                    TrackItem(
-                        track = track,
-                        isPlaying = currentTrack?.id == track.id && isPlaying,
-                        isCurrentTrack = currentTrack?.id == track.id,
-                        onClick = { trackViewModel.playQueue(activeGroup.tracks, i) },
-                        onLikeToggle = { trackViewModel.toggleFavorite(track) },
-                        onShowOptions = { showTrackMenu = track },
-                        showDivider = i != activeGroup.tracks.lastIndex,
-                    )
-                }
-            }
-            return@PearScreenScaffold
         }
 
         // Library stats subtitle matching BitChord / user screenshot
@@ -638,7 +660,8 @@ fun DownloadedScreen(
                             isCurrentTrack = currentTrack?.id == track.id,
                             onClick = { trackViewModel.playQueue(sortedTracks, i) },
                             onLikeToggle = { trackViewModel.toggleFavorite(track) },
-                            onShowOptions = { showTrackMenu = track },
+                            onShowOptions = { showTrackMenu = track to null },
+                            onShowOptionsAt = { offset -> showTrackMenu = track to offset },
                             showDivider = i != sortedTracks.lastIndex,
                         )
                     }
@@ -664,6 +687,8 @@ fun DownloadedScreen(
             }
         }
     }
+            }
+        }
 
     if (showFastScroller && fastScrollItemCount > 0) {
         val headerItemCount = listState.layoutInfo.totalItemsCount - fastScrollItemCount
