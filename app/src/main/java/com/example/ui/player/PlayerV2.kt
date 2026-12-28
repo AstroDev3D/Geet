@@ -758,13 +758,14 @@ private fun PearTitleRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Spacer(Modifier.width(12.dp))
-        PearPlayerCircleButton(
-            icon = if (track.isFavorite) Icons.Rounded.Star else Icons.Rounded.StarOutline,
-            description = "Favorite",
+        Spacer(Modifier.width(8.dp))
+        MornyePlayerFavoriteButton(
+            isFavorite = track.isFavorite,
             onClick = onFavorite,
+            color = Color.White,
+            iconSize = 24.dp,
         )
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(2.dp))
         PearPlayerMoreMenuButton(
             track = track,
             trackViewModel = trackViewModel,
@@ -984,11 +985,10 @@ private fun PearPlayerMoreMenuButton(
                     quick = quick,
                     groups = listOf(libraryGroup, goGroup, toolsGroup).filter { it.isNotEmpty() },
                 )
-            }
-            .glassChip(tint = Color.White.copy(alpha = 0.18f), rim = 0.6f),
+            },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(Icons.Rounded.MoreHoriz, "More options", tint = Color.White, modifier = Modifier.size(22.dp))
+        Icon(Icons.Rounded.MoreHoriz, "More options", tint = Color.White, modifier = Modifier.size(26.dp))
     }
 }
 
@@ -1010,10 +1010,11 @@ private fun PearCompactHeader(
         }
         Spacer(Modifier.width(12.dp))
         extra()
-        PearPlayerCircleButton(
-            icon = if (track.isFavorite) Icons.Rounded.Star else Icons.Rounded.StarOutline,
-            description = "Favorite",
+        MornyePlayerFavoriteButton(
+            isFavorite = track.isFavorite,
             onClick = onFavorite,
+            color = Color.White,
+            iconSize = 26.dp,
         )
     }
 }
@@ -1058,7 +1059,13 @@ private fun PearScrubber(
     Spacer(Modifier.height(4.dp))
     val timeStyle = AppTheme.type.footnote.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum")
     Box(Modifier.fillMaxWidth()) {
-        Text(formatPearMs(shown), style = timeStyle, color = PearDim, modifier = Modifier.align(Alignment.CenterStart))
+        MornyePlaybackTime(
+            timeMs = shown,
+            style = timeStyle,
+            color = PearDim,
+            remaining = false,
+            modifier = Modifier.align(Alignment.CenterStart),
+        )
         AnimatedVisibility(
             visible = badge != null,
             modifier = Modifier.align(Alignment.Center),
@@ -1080,12 +1087,17 @@ private fun PearScrubber(
                 )
             }
         }
-        Text(
-            if (durationMs > 0) "-" + formatPearMs(durationMs - shown) else "--:--",
-            style = timeStyle,
-            color = PearDim,
-            modifier = Modifier.align(Alignment.CenterEnd),
-        )
+        if (durationMs > 0) {
+            MornyePlaybackTime(
+                timeMs = (durationMs - shown).coerceAtLeast(0L),
+                style = timeStyle,
+                color = PearDim,
+                remaining = true,
+                modifier = Modifier.align(Alignment.CenterEnd),
+            )
+        } else {
+            Text("--:--", style = timeStyle, color = PearDim, modifier = Modifier.align(Alignment.CenterEnd))
+        }
     }
 }
 
@@ -1096,26 +1108,14 @@ private fun PearPillSlider(
     onValueChangeFinished: (Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var latestValue by remember { mutableFloatStateOf(value) }
-    val change by rememberUpdatedState(onValueChange)
-    val finish by rememberUpdatedState(onValueChangeFinished)
     val tint = LocalPearTint.current
-
-    LaunchedEffect(value) {
-        latestValue = value
-    }
-
-    com.example.ui.components.MornyeSlider(
+    MornyePlayerSlider(
         value = value.coerceIn(0f, 1f),
-        onValueChange = { next ->
-            latestValue = next
-            change(next)
-        },
-        onValueChangeFinished = { finish(latestValue) },
-        modifier = modifier.height(44.dp),
+        onValueChange = onValueChange,
+        onValueChangeFinished = onValueChangeFinished,
+        modifier = modifier,
         activeColor = tint.copy(alpha = 0.96f),
         inactiveColor = tint.copy(alpha = 0.24f),
-        showRestingThumb = true,
     )
 }
 
@@ -1127,53 +1127,36 @@ private fun PearTransport(
     onNext: () -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth(),
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        PearTransportButton(Icons.Rounded.FastRewind, "Previous", 54.dp, onPrevious)
-        PearTransportButton(
-            if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-            if (isPlaying) "Pause" else "Play",
-            74.dp,
-            onToggle,
+        MornyePlaybackButton(
+            icon = Icons.Rounded.FastRewind,
+            contentDescription = "Previous",
+            color = Color.White,
+            iconSize = 42.dp,
+            touchSize = 68.dp,
+            skipDirection = -1,
+            onClick = onPrevious,
         )
-        PearTransportButton(Icons.Rounded.FastForward, "Next", 54.dp, onNext)
-    }
-}
-
-@Composable
-private fun PearTransportButton(
-    icon: ImageVector,
-    description: String,
-    size: Dp,
-    onClick: () -> Unit,
-) {
-    var pressed by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (pressed) 0.82f else 1f, label = "pearTp")
-    val bg by animateColorAsState(if (pressed) Color.White.copy(alpha = 0.12f) else Color.Transparent, label = "pearTpBg")
-    Box(
-        Modifier
-            .size(size + 26.dp)
-            .clip(CircleShape)
-            .background(bg)
-            .pointerInput(Unit) {
-                detectTapGestures(
-                    onPress = {
-                        pressed = true
-                        tryAwaitRelease()
-                        pressed = false
-                    },
-                    onTap = { onClick() },
-                )
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            icon,
-            description,
-            tint = Color.White,
-            modifier = Modifier.size(size).graphicsLayer { scaleX = scale; scaleY = scale },
+        MornyePlaybackButton(
+            icon = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+            contentDescription = if (isPlaying) "Pause" else "Play",
+            color = Color.White,
+            iconSize = 56.dp,
+            touchSize = 80.dp,
+            skipDirection = 0,
+            onClick = onToggle,
+        )
+        MornyePlaybackButton(
+            icon = Icons.Rounded.FastForward,
+            contentDescription = "Next",
+            color = Color.White,
+            iconSize = 42.dp,
+            touchSize = 68.dp,
+            skipDirection = 1,
+            onClick = onNext,
         )
     }
 }
@@ -1184,16 +1167,16 @@ private fun PearVolumeRow(
     onVolumeChange: (Float) -> Unit,
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.AutoMirrored.Rounded.VolumeDown, null, tint = PearDim, modifier = Modifier.size(24.dp))
-        Spacer(Modifier.width(8.dp))
+        Icon(Icons.AutoMirrored.Rounded.VolumeDown, null, tint = PearDim, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(10.dp))
         PearPillSlider(
             value = volume,
             onValueChange = onVolumeChange,
             onValueChangeFinished = {},
             modifier = Modifier.weight(1f),
         )
-        Spacer(Modifier.width(8.dp))
-        Icon(Icons.AutoMirrored.Rounded.VolumeUp, null, tint = PearDim, modifier = Modifier.size(24.dp))
+        Spacer(Modifier.width(10.dp))
+        Icon(Icons.AutoMirrored.Rounded.VolumeUp, null, tint = PearDim, modifier = Modifier.size(22.dp))
     }
 }
 

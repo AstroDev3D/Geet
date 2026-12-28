@@ -51,6 +51,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.lerp
@@ -84,7 +85,7 @@ import kotlin.math.roundToInt
 
 private val MornyeBarHeight = 64.dp
 private val MornyeCompactSize = 52.dp
-private val MornyeMiniHeight = 56.dp
+private val MornyeMiniHeight = 58.dp
 private val MornyeChromeGap = 8.dp
 private const val MornyeFoldedThreshold = 0.995f
 private const val MornyeLandingDistance = 0.18f
@@ -134,13 +135,15 @@ fun rememberFloatingTabBarScrollConnection(): FloatingTabBarScrollConnection =
     remember { FloatingTabBarScrollConnection() }
 
 /**
- * MornyeBottomBar replica integrated with Geet's [FloatingMiniPlayer], [PagerState],
- * Liquid Glass pipeline, and `MornyeMotion.glassMorphSpring`:
- * - Single surviving mini-player instance morphs smoothly from full-width stacked
- *   to compact inline (`60dp * amount` inset on both edges) between two 52dp circles.
- * - Leading active-tab circle & trailing Search circle travel from their exact full-bar
- *   icon centers into the corners with elastic velocity squash/stretch on settle.
- * - Early tab foreground fade `(1 - t / 0.45)` prevents label squishing mid-collapse.
+ * Unified Mornye smoked-glass floating bottom chrome matching the reference screenshot:
+ * - At rest: TWO stacked full-width smoked-glass stadium pills with a tight 8dp gap:
+ *   - Top pill: `FloatingMiniPlayer` (58dp)
+ *   - Bottom pill: unified capsule (64dp) housing ALL destinations INCLUDING `Search`
+ *     (`Home | Library | Playlists | Search`) — no detached search island at rest!
+ * - Active selection pill: dark smoked well (`Black 0.44f`) on dark / crisp white on light,
+ *   accent icon & label, pure white inactive icons & labels.
+ * - On downward scroll (`isMinimized`): folds smoothly on `MornyeMotion.glassMorphSpring`
+ *   into a 52dp leading active-tab circle + inline 52dp mini-player + 52dp trailing Search circle.
  */
 @Composable
 fun PearBottomChrome(
@@ -164,6 +167,20 @@ fun PearBottomChrome(
     val animSpeed = LocalAnimationSpeed.current
     val geetSettings = LocalGeetSettings.current
     val effectiveMinimized = showNavigationBar && showPlayerAccessory && isMinimized && !reduceMotion
+
+    val barItems = remember(items, onSearchClick != null) {
+        if (onSearchClick != null) {
+            items + NavItemData(
+                label = "Search",
+                route = "search",
+                selectedIconRes = SolarIcons.Search,
+                unselectedIconRes = SolarIcons.Search,
+            )
+        } else {
+            items
+        }
+    }
+    val searchSlotIndex = if (onSearchClick != null) barItems.lastIndex else -1
 
     val collapseAnim = remember { Animatable(if (effectiveMinimized) 1f else 0f) }
     LaunchedEffect(effectiveMinimized, reduceMotion, animSpeed) {
@@ -191,7 +208,7 @@ fun PearBottomChrome(
     val sideScaleX = if (amount >= 1f) (capsuleGrown * (1f + stretch)).coerceAtLeast(0.85f) else 1f
     val sideScaleY = if (amount >= 1f) (capsuleGrown * (1f - stretch * 0.6f)).coerceAtLeast(0.85f) else 1f
 
-    // Tab foreground leaves early so text never squishes inside the narrowing capsule
+    // Tab foreground leaves early so labels never squish as the unified capsule narrows
     val fullTabAlpha = (1f - amount / 0.45f).coerceIn(0f, 1f)
     val compactIconAlpha = Motion.smoothStep(Motion.subProgress(amount, 0.36f, 0.85f))
     val isMiniCompact = amount > 0.5f
@@ -199,44 +216,62 @@ fun PearBottomChrome(
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val totalWidth = maxWidth
         val searchEnabled = onSearchClick != null
-        val trailingSize = if (searchEnabled) MornyeBarHeight else 0.dp
-        val trailingGap = if (searchEnabled) MornyeChromeGap else 0.dp
         val totalHeight = (if (showNavigationBar) MornyeBarHeight else 0.dp) +
             (if (showPlayerAccessory) MornyeMiniHeight + (if (showNavigationBar) MornyeChromeGap else 0.dp) else 0.dp)
 
-        // Expanded capsule -> 52dp leading active-tab circle
+        // Expanded unified capsule spans full width -> folds to 52dp leading circle
         val rowHeight = MornyeBarHeight + (MornyeCompactSize - MornyeBarHeight) * amount
-        val expandedTabWidth = (totalWidth - trailingSize - trailingGap).coerceAtLeast(120.dp)
-        val tabWidth = expandedTabWidth + (MornyeCompactSize - expandedTabWidth) * amount
+        val tabWidth = totalWidth + (MornyeCompactSize - totalWidth) * amount
 
         // Single surviving mini-player morphs smoothly inline using Mornye's 60dp side insets
-        val sideInset = if (searchEnabled) 60.dp * amount else 60.dp * amount
+        val sideInset = 60.dp * amount
         val trailingInset = if (searchEnabled) 60.dp * amount else 0.dp
         val miniW = (totalWidth - sideInset - trailingInset).coerceAtLeast(120.dp)
         val miniH = MornyeMiniHeight + (MornyeCompactSize - MornyeMiniHeight) * amount
         val miniY = ((totalHeight - MornyeCompactSize).coerceAtLeast(0.dp)) * amount
 
-        val tabCount = items.size.coerceAtLeast(1)
-        val activeTabIdx = (highlightTabIndex ?: pagerState.currentPage).coerceIn(0, tabCount - 1)
+        val barCount = barItems.size.coerceAtLeast(1)
+        val activeTabIdx = (highlightTabIndex ?: pagerState.currentPage)
+            .coerceIn(0, (items.size - 1).coerceAtLeast(0))
         val activeItem = items.getOrNull(activeTabIdx) ?: items.firstOrNull()
         val tabInnerInset = 6.dp
-        val fullIconCenterX = tabInnerInset + (expandedTabWidth - tabInnerInset * 2) / tabCount * (activeTabIdx + 0.5f)
+        val fullIconCenterX = tabInnerInset + (totalWidth - tabInnerInset * 2) / barCount * (activeTabIdx + 0.5f)
         val leadingCircleX = ((fullIconCenterX - MornyeCompactSize * 0.5f) * (1f - amount)).coerceAtLeast(0.dp)
+        val fullSearchCenterX = if (searchSlotIndex >= 0) {
+            tabInnerInset + (totalWidth - tabInnerInset * 2) / barCount * (searchSlotIndex + 0.5f)
+        } else {
+            totalWidth - MornyeCompactSize * 0.5f
+        }
+        val searchCircleEndOffset = (((totalWidth - fullSearchCenterX) - MornyeCompactSize * 0.5f) * (1f - amount)).coerceAtLeast(0.dp)
+
+        val handleSelect: (Int) -> Unit = { idx ->
+            if (idx == searchSlotIndex && onSearchClick != null) {
+                onSearchClick()
+            } else {
+                onSelect(idx.coerceIn(0, (items.size - 1).coerceAtLeast(0)))
+            }
+        }
+        val handlePreview: (Int) -> Unit = { idx ->
+            if (idx != searchSlotIndex) {
+                onPreview(idx.coerceIn(0, (items.size - 1).coerceAtLeast(0)))
+            }
+        }
 
         Box(Modifier.fillMaxWidth().height(totalHeight.coerceAtLeast(0.dp))) {
-            // Folding / Resting Tab Bar Capsule (drops behind mini-player as it shrinks into leading circle)
+            // 1. Unified full-width Mornye smoked-glass tab bar capsule (Home | Library | Playlists | Search)
             if (showNavigationBar && amount < 1f) {
                 MornyeGlassTabBar(
-                    items = items,
+                    items = barItems,
                     pagerState = pagerState,
                     isReducedTransparency = isReducedTransparency,
                     showOutlines = geetSettings.mornyeGlassOutlines,
                     backdropFrozen = backdropFrozen,
-                    onSelect = onSelect,
-                    onPreview = onPreview,
+                    onSelect = handleSelect,
+                    onPreview = handlePreview,
                     fullTabAlpha = fullTabAlpha,
                     isOnSubRoute = isOnSubRoute,
                     highlightTabIndex = highlightTabIndex,
+                    nonPagerSlotIndex = searchSlotIndex,
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .width(tabWidth)
@@ -244,7 +279,7 @@ fun PearBottomChrome(
                 )
             }
 
-            // Leading 52dp active-tab circle (takes over seamlessly once tab capsule folds to a circle)
+            // 2. Leading 52dp active-tab circle (appears seamlessly when scrolling down)
             if (showNavigationBar && amount > 0.01f) {
                 val c = AppTheme.colors
                 val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
@@ -261,14 +296,15 @@ fun PearBottomChrome(
                             shadowElevation = 20.dp.toPx() * compactIconAlpha
                             shape = CircleShape
                             ambientShadowColor = Color.Black.copy(alpha = 0.28f)
-                            spotShadowColor = Color.Black.copy(alpha = 0.34f)
+                            spotShadowColor = Color.Black.copy(alpha = 0.36f)
                         }
                         .bounceClick(pressedScale = 0.86f, onClick = onExpandBar)
                         .liquidGlass(
                             config = effectiveConfig,
                             shape = CircleShape,
                             applyEdgeEffects = geetSettings.mornyeFullLiquidGlass,
-                            highlightAlpha = if (isDark) 0.44f else 0.78f,
+                            blurRadiusDp = effectiveConfig.blurRadius,
+                            highlightAlpha = if (isDark) 0.36f else 0.78f,
                             backdropScale = 0.5f,
                             frozen = backdropFrozen,
                         )
@@ -291,7 +327,7 @@ fun PearBottomChrome(
                 }
             }
 
-            // Single surviving Mini-Player instance (never duplicated, preserves artwork & swipe state)
+            // 3. Single surviving Mini-Player capsule (identical width above tab bar, morphs inline on scroll)
             AnimatedVisibility(
                 visible = showPlayerAccessory,
                 enter = fadeIn() + scaleIn(initialScale = 0.92f),
@@ -304,18 +340,21 @@ fun PearBottomChrome(
                 playerAccessory(isMiniCompact)
             }
 
-            // Trailing Search circle (morphs smoothly between 64dp expanded & 52dp compact)
-            if (showNavigationBar && searchEnabled) {
+            // 4. Trailing 52dp Search circle (slides out from the Search slot on downward scroll)
+            if (showNavigationBar && searchEnabled && amount > 0.01f) {
                 DetachedSearchCircle(
                     onClick = onSearchClick!!,
                     isReducedTransparency = isReducedTransparency,
                     showOutlines = geetSettings.mornyeGlassOutlines,
                     fullLiquidGlass = geetSettings.mornyeFullLiquidGlass,
                     backdropFrozen = backdropFrozen,
-                    sizeDp = rowHeight.value.roundToInt(),
+                    sizeDp = MornyeCompactSize.value.roundToInt(),
+                    alpha = compactIconAlpha,
                     scaleX = if (amount >= 1f) sideScaleX else 1f,
                     scaleY = if (amount >= 1f) sideScaleY else 1f,
-                    modifier = Modifier.align(Alignment.BottomEnd),
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .offset(x = -searchCircleEndOffset),
                 )
             }
         }
@@ -335,6 +374,7 @@ internal fun MornyeGlassTabBar(
     fullTabAlpha: Float = 1f,
     isOnSubRoute: Boolean = false,
     highlightTabIndex: Int? = null,
+    nonPagerSlotIndex: Int = -1,
 ) {
     val geetSettings = LocalGeetSettings.current
     val glassConfig = LocalGlassEffectConfig.current
@@ -345,19 +385,19 @@ internal fun MornyeGlassTabBar(
     Box(
         modifier
             .graphicsLayer {
-                // Mornye capsule press scale: 1 + 0.025*p X, 1 + 0.06*p Y
-                scaleX = 1f + 0.025f * lift
-                scaleY = 1f + 0.06f * lift
+                scaleX = 1f + 0.020f * lift
+                scaleY = 1f + 0.048f * lift
                 shadowElevation = 24.dp.toPx()
                 shape = CircleShape
-                ambientShadowColor = Color.Black.copy(alpha = 0.28f)
-                spotShadowColor = Color.Black.copy(alpha = 0.34f)
+                ambientShadowColor = Color.Black.copy(alpha = 0.30f)
+                spotShadowColor = Color.Black.copy(alpha = 0.38f)
             }
             .liquidGlass(
                 config = effectiveConfig,
                 shape = CircleShape,
                 applyEdgeEffects = geetSettings.mornyeFullLiquidGlass,
-                highlightAlpha = if (isDark) (0.38f + 0.20f * lift) else 0.78f,
+                blurRadiusDp = effectiveConfig.blurRadius,
+                highlightAlpha = if (isDark) (0.34f + 0.22f * lift) else 0.78f,
                 backdropScale = 0.5f,
                 frozen = backdropFrozen,
             )
@@ -375,6 +415,7 @@ internal fun MornyeGlassTabBar(
                     pagerState = pagerState,
                     isOnSubRoute = isOnSubRoute,
                     highlightTabIndex = highlightTabIndex,
+                    nonPagerSlotIndex = nonPagerSlotIndex,
                     onSelect = onSelect,
                     onPreview = onPreview,
                     onLift = { lift = it },
@@ -395,12 +436,12 @@ fun MornyePreviewTabBar(
 ) {
     val c = AppTheme.colors
     val isDark = c.isDark
-    val capsuleBg = if (isDark) Color(0xFF1E1E22).copy(alpha = 0.90f) else Color(0xFFFBFBFD).copy(alpha = 0.94f)
+    val capsuleBg = if (isDark) Color(0xFF141418).copy(alpha = 0.86f) else Color(0xFFFBFBFD).copy(alpha = 0.94f)
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(60.dp)
-            .shadow(10.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.20f), spotColor = Color.Black.copy(alpha = 0.24f))
+            .shadow(10.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.22f), spotColor = Color.Black.copy(alpha = 0.28f))
             .clip(CircleShape)
             .background(capsuleBg)
             .mornyeGlassRim(isDark = isDark, cornerRadius = 30.dp, enabled = true)
@@ -416,7 +457,7 @@ fun MornyePreviewTabBar(
                         .clip(CircleShape)
                         .background(
                             if (active) {
-                                if (isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f)
+                                if (isDark) Color.Black.copy(alpha = 0.44f) else Color.White.copy(alpha = 0.88f)
                             } else {
                                 Color.Transparent
                             },
@@ -427,14 +468,14 @@ fun MornyePreviewTabBar(
                         Icon(
                             painter = painterResource(iconRes),
                             contentDescription = label,
-                            tint = if (active) c.accent else c.label,
+                            tint = if (active) c.accent else if (isDark) Color.White else c.label,
                             modifier = Modifier.size(22.dp),
                         )
                         Spacer(Modifier.height(2.dp))
                         Text(
                             text = label,
                             style = AppTheme.type.caption2.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
-                            color = if (active) c.accent else c.label,
+                            color = if (active) c.accent else if (isDark) Color.White else c.label,
                             maxLines = 1,
                         )
                     }
@@ -445,11 +486,10 @@ fun MornyePreviewTabBar(
 }
 
 /**
- * MornyeSelectionPill-powered TabRow:
+ * MornyeSelectionPill-powered TabRow matching `photo-20261228-232511-4e8fok.jpg`:
+ * - Dark smoked well (`Black 0.44f`) behind the active tab icon & accent label.
  * - Velocity-carrying spring (`carrySpring`) glides between slots with release velocity handoff.
- * - Lens lifts & swells (`+28% W / +34% H`) during press, drag, AND travel until within 0.18 slots.
- * - Commits tab selection on release (no mid-drag route thrashing).
- * - On sub-routes (Liked/Recent/PlaylistDetail), taps immediately pop back to the target tab.
+ * - Lens swells (`+22% W / +26% H` + subtle rim catchlight) while pressed/dragged/carrying.
  */
 @Composable
 private fun MornyeTabRow(
@@ -457,6 +497,7 @@ private fun MornyeTabRow(
     pagerState: PagerState,
     isOnSubRoute: Boolean,
     highlightTabIndex: Int?,
+    nonPagerSlotIndex: Int,
     onSelect: (Int) -> Unit,
     onPreview: (Int) -> Unit,
     onLift: (Float) -> Unit,
@@ -468,18 +509,18 @@ private fun MornyeTabRow(
     val animSpeed = LocalAnimationSpeed.current
     val scope = rememberCoroutineScope()
     val select by rememberUpdatedState(onSelect)
-    val preview by rememberUpdatedState(onPreview)
     val onSubRouteState by rememberUpdatedState(isOnSubRoute)
 
     BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 5.dp)) {
         val count = items.size.coerceAtLeast(1)
+        val pagerMax = (if (nonPagerSlotIndex >= 0) count - 2 else count - 1).coerceAtLeast(0)
         val itemWidth = maxWidth / count
         val itemPx = with(density) { itemWidth.toPx() }.coerceAtLeast(1f)
         val widthPx = itemPx * count
 
-        val targetSlot = (highlightTabIndex?.toFloat()
-            ?: (pagerState.currentPage + pagerState.currentPageOffsetFraction))
-            .coerceIn(0f, (count - 1).toFloat())
+        val rawPagePos = highlightTabIndex?.toFloat()
+            ?: (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+        val targetSlot = rawPagePos.coerceIn(0f, pagerMax.toFloat())
 
         val slideAnim = remember { Animatable(targetSlot) }
         var dragging by remember { mutableStateOf(false) }
@@ -524,7 +565,7 @@ private fun MornyeTabRow(
         Box(
             Modifier
                 .fillMaxSize()
-                .pointerInput(count, itemPx) {
+                .pointerInput(count, itemPx, nonPagerSlotIndex) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         val tapped = indexAt(down.position.x)
@@ -579,6 +620,7 @@ private fun MornyeTabRow(
 
                         val vxSlotsPerSec = (tracker.calculateVelocity().x / itemPx).coerceIn(-8f, 8f)
                         val target = hovered.coerceIn(0, count - 1)
+                        val settleSlot = if (target == nonPagerSlotIndex) targetSlot else target.toFloat()
                         dragging = false
                         pressed = false
                         hovered = -1
@@ -587,11 +629,11 @@ private fun MornyeTabRow(
                             scope.launch {
                                 landed = false
                                 slideAnim.animateTo(
-                                    targetValue = target.toFloat(),
+                                    targetValue = settleSlot,
                                     initialVelocity = vxSlotsPerSec,
                                     animationSpec = MornyeMotion.carrySpring(animSpeed),
                                 ) {
-                                    if (abs(value - target.toFloat()) <= MornyeLandingDistance) landed = true
+                                    if (abs(value - settleSlot) <= MornyeLandingDistance) landed = true
                                 }
                                 landed = true
                             }
@@ -599,47 +641,55 @@ private fun MornyeTabRow(
                     }
                 },
         ) {
-            // Sliding pill / lifted refractive glass lens (+28% W / +34% H on lift)
+            // Active dark smoked well (`Black 0.44f` matching Mornye screenshot & mornye_chrome.dart:841)
+            val restPillColor = if (c.isDark) {
+                Color.Black.copy(alpha = 0.44f - 0.14f * lift)
+            } else {
+                Color.White.copy(alpha = 0.88f - 0.18f * lift)
+            }
             Box(
                 Modifier
                     .offset { IntOffset((centerPx - itemPx * 0.5f).roundToInt(), 0) }
                     .width(itemWidth)
                     .fillMaxHeight()
                     .graphicsLayer {
-                        scaleX = 1f + 0.28f * lift
-                        scaleY = 1f + 0.34f * lift
+                        scaleX = 1f + 0.20f * lift
+                        scaleY = 1f + 0.26f * lift
                     }
                     .shadow(
-                        (12f * lift).dp,
-                        CircleShape,
+                        elevation = (10f * lift).dp,
+                        shape = CircleShape,
                         ambientColor = Color.Black.copy(alpha = 0.28f),
-                        spotColor = Color.Black.copy(alpha = 0.32f),
+                        spotColor = Color.Black.copy(alpha = 0.34f),
                     )
                     .clip(CircleShape)
-                    .background(
-                        if (c.isDark) Color.White.copy(alpha = 0.14f + 0.10f * lift)
-                        else Color.Black.copy(alpha = 0.08f - 0.04f * lift),
-                    )
+                    .background(restPillColor)
                     .border(
-                        width = (0.6f + 0.5f * lift).dp,
-                        color = Color.White.copy(alpha = if (c.isDark) 0.12f + 0.55f * lift else 0.72f * lift),
+                        width = (0.5f + 0.5f * lift).dp,
+                        color = if (c.isDark) {
+                            Color.White.copy(alpha = 0.06f + 0.48f * lift)
+                        } else {
+                            Color.Black.copy(alpha = 0.06f).let { if (lift > 0.1f) Color.White.copy(alpha = 0.7f * lift) else it }
+                        },
                         shape = CircleShape,
                     ),
             )
 
-            // Foreground icons & labels smoothly recoloring under the moving pill
+            // Foreground icons & labels (crisp white unselected / accent selected)
+            val unselectedColor = if (c.isDark) Color.White else Color.Black.copy(alpha = 0.88f)
             Row(Modifier.fillMaxSize()) {
                 items.forEachIndexed { i, item ->
                     val itemCenter = (i + 0.5f) * itemPx
                     val closeness = (1f - abs(centerPx - itemCenter) / itemPx).coerceIn(0f, 1f)
-                    val tint = lerp(c.label, c.accent, closeness)
-                    val magnify = 1f + 0.18f * lift * closeness
+                    val tint = lerp(unselectedColor, c.accent, closeness)
+                    val magnify = 1f + 0.14f * lift * closeness
+                    val tag = if (i == nonPagerSlotIndex) "bottom_nav_search_island" else "bottom_nav_${item.route}"
 
                     Column(
                         Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .testTag("bottom_nav_${item.route}")
+                            .testTag(tag)
                             .graphicsLayer {
                                 scaleX = magnify
                                 scaleY = magnify
@@ -653,7 +703,7 @@ private fun MornyeTabRow(
                                 painter = painterResource(iconRes),
                                 contentDescription = item.label,
                                 tint = tint,
-                                modifier = Modifier.size(25.dp),
+                                modifier = Modifier.size(24.dp),
                             )
                         }
                         Spacer(Modifier.height(2.dp))
@@ -682,7 +732,8 @@ private fun DetachedSearchCircle(
     showOutlines: Boolean,
     fullLiquidGlass: Boolean,
     backdropFrozen: () -> Boolean,
-    sizeDp: Int = 64,
+    sizeDp: Int = 52,
+    alpha: Float = 1f,
     scaleX: Float = 1f,
     scaleY: Float = 1f,
     modifier: Modifier = Modifier,
@@ -695,19 +746,21 @@ private fun DetachedSearchCircle(
         modifier = modifier
             .size(sizeDp.dp)
             .graphicsLayer {
+                this.alpha = alpha
                 this.scaleX = scaleX
                 this.scaleY = scaleY
-                shadowElevation = 24.dp.toPx()
+                shadowElevation = 20.dp.toPx() * alpha
                 shape = CircleShape
                 ambientShadowColor = Color.Black.copy(alpha = 0.28f)
-                spotShadowColor = Color.Black.copy(alpha = 0.34f)
+                spotShadowColor = Color.Black.copy(alpha = 0.36f)
             }
             .bounceClick(pressedScale = 0.86f, onClick = onClick)
             .liquidGlass(
                 config = effectiveConfig,
                 shape = CircleShape,
                 applyEdgeEffects = fullLiquidGlass,
-                highlightAlpha = if (isDark) 0.44f else 0.78f,
+                blurRadiusDp = effectiveConfig.blurRadius,
+                highlightAlpha = if (isDark) 0.36f else 0.78f,
                 backdropScale = 0.5f,
                 frozen = backdropFrozen,
             )
@@ -716,15 +769,14 @@ private fun DetachedSearchCircle(
                 cornerRadius = (sizeDp * 0.5f).dp,
                 enabled = showOutlines,
             )
-            .testTag("bottom_nav_search_island")
             .semantics { contentDescription = "Search library" },
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             painter = painterResource(SolarIcons.Search),
             contentDescription = "Search",
-            tint = AppTheme.colors.label,
-            modifier = Modifier.size(25.dp),
+            tint = if (isDark) Color.White else AppTheme.colors.label,
+            modifier = Modifier.size(24.dp),
         )
     }
 }
@@ -745,18 +797,29 @@ private fun rememberNavGlassConfig(
             !fullGlass -> GlassStyle.BLUR
             else -> glassConfig.style
         }
-        // Mornye glass clarity: 0 = tinted (opaque), 1 = crystal clear refractive glass
-        val baseDarkOpacity = (0.76f - clarity * 0.44f).coerceIn(0.28f, 0.84f)
-        val baseLightOpacity = (0.88f - clarity * 0.40f).coerceIn(0.42f, 0.92f)
+        // Mornye smoked dark glass matching mornye_chrome.dart:363-379 + screenshot
+        val rawTint = if (glassConfig.surfaceTintColor.isSpecified) {
+            glassConfig.surfaceTintColor
+        } else if (isDark) {
+            Color(0xFF1C1C22)
+        } else {
+            Color(0xFFFBFBFD)
+        }
+        val smokedTint = if (isDark) {
+            rawTint.copy(alpha = 0.68f).compositeOver(Color.Black.copy(alpha = 0.38f)).copy(alpha = 1f)
+        } else {
+            rawTint
+        }
+        val baseDarkOpacity = (0.76f - clarity * 0.38f).coerceIn(0.38f, 0.80f)
+        val baseLightOpacity = (0.86f - clarity * 0.34f).coerceIn(0.46f, 0.90f)
+        val blurDp = (14f - clarity * 7f).coerceIn(5f, 14f)
         glassConfig.copy(
             style = resolvedStyle,
-            surfaceTintColor = if (glassConfig.surfaceTintColor.isSpecified) {
-                glassConfig.surfaceTintColor
-            } else if (isDark) {
-                Color(0xFF1C1C20)
-            } else {
-                Color(0xFFFBFBFD)
-            },
+            surfaceTintColor = smokedTint,
+            blurRadius = blurDp,
+            vibrancy = 1.35f,
+            lensHeight = 0.30f,
+            lensAmount = 0.42f,
             surfaceOpacity = if (!navGlassEnabled) {
                 0.94f
             } else if (isDark) {

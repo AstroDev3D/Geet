@@ -29,10 +29,38 @@ jobs:
             yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           fi
 
+      - name: Restore persistent signing keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.GEET_DEBUG_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::error::Missing GEET_DEBUG_KEYSTORE_B64 secret; refusing to build with a random ephemeral debug key."
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "${GITHUB_WORKSPACE}/debug.keystore"
+          test -s "${GITHUB_WORKSPACE}/debug.keystore"
+
       - name: Build Debug APK
+        env:
+          DEBUG_KEYSTORE_PATH: ${{ github.workspace }}/debug.keystore
+          DEBUG_STORE_PASSWORD: ${{ secrets.GEET_DEBUG_STORE_PASS }}
+          DEBUG_KEY_ALIAS: ${{ secrets.GEET_DEBUG_KEY_ALIAS }}
+          DEBUG_KEY_PASS: ${{ secrets.GEET_DEBUG_KEY_PASS }}
+          DEBUG_KEY_PASSWORD: ${{ secrets.GEET_DEBUG_KEY_PASS }}
         run: |
           chmod +x gradlew
           ./gradlew :app:assembleDebug --no-daemon --no-configuration-cache
+
+      - name: Verify persistent APK signing certificate
+        run: |
+          EXPECTED="ECF1AEBECC3F0B2CA65E0CAD68626E377F8FB2D35EBB45CC19B7E320A14B983A"
+          APKSIGNER=$(find "${ANDROID_HOME}/build-tools" -name apksigner | sort -V | tail -n 1)
+          CERT_LINE=$("$APKSIGNER" verify --print-certs app/build/outputs/apk/debug/app-debug.apk | grep -m1 'SHA-256 digest:' | tr '[:lower:]' '[:upper:]' | sed 's/.*DIGEST:[[:space:]]*//; s/://g')
+          echo "APK SHA-256 digest: ${CERT_LINE}"
+          if [ "$CERT_LINE" != "$EXPECTED" ]; then
+            echo "::error::APK signing cert mismatch! Expected ${EXPECTED}, got ${CERT_LINE}"
+            exit 1
+          fi
 
       - name: Verify APK excludes legacy Home buttons and includes current UI
         run: |
@@ -54,6 +82,11 @@ jobs:
               b"home_settings_button",
               b"EdgeBlurredCoverBanner",
               b"PlayerContextMenuLayer",
+              b"MornyeSlider",
+              b"MornyeGlassTabBar",
+              b"MornyePlaybackButton",
+              b"MornyePlaybackTime",
+              b"AppIconSwitcher",
           ]
           found_bad = [s.decode() for s in forbidden if s in blob]
           missing_good = [s.decode() for s in required if s not in blob]
@@ -67,14 +100,16 @@ jobs:
         id: ver
         run: |
           VERSION_NAME=$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/')
-          VERSION_CODE=$(grep -m1 'versionCode' app/build.gradle.kts | sed -E 's/[^0-9]*([0-9]+).*/\1/')
           SHORT_SHA=$(git rev-parse --short HEAD)
           APK_NAME="Geet-v${VERSION_NAME}.apk"
           cp app/build/outputs/apk/debug/app-debug.apk "${APK_NAME}"
           echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
-          echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
           echo "short_sha=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
           echo "apk_name=${APK_NAME}" >> "$GITHUB_OUTPUT"
+
+      - name: Remove temporary signing keystore
+        if: always()
+        run: rm -f "${GITHUB_WORKSPACE}/debug.keystore"
 
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
@@ -93,14 +128,12 @@ jobs:
         run: |
           NOTES="Direct APK built from GitHub \`main\` (${SHORT_SHA}), Version ${TAG#v}.
 
-          - Mornye (Beta) UI replication: grouped surfaces, dual-stroke glass rims, accent picker, glass clarity & animation speed controls.
-          - Velocity-carrying sliding navigation pill, morphing inline mini-player, and refractive pill-thumb horizontal sliders.
-          - 10 switchable custom Geet app icons (task-safe activity-alias switching).
-          - Verified free of legacy \`Quick Access\` / \`Geet Studio Audio\` / \`Playlists\` / \`Offline\` Home buttons.
-          - Top-right Home header contains \`[Liked] [Recent] [Settings]\`.
-          - Includes Pear Music Liquid Glass three-dot context menus & submenus across all screens.
+          - **Fixed in-place updates:** Every GitHub Release APK is now signed with one permanent keystore certificate (\`EC:F1:AE:BE:...:98:3A\`) so future releases update smoothly without uninstalling.
+          - **Unified Mornye smoked-glass navigation bar** matching the reference screenshot: \`Home | Library | Playlists | Search\` inside one smoked-glass capsule with dark pill indicator and crisp dual-stroke specular rims.
+          - **Mornye Now Playing controls** (rolling digit clocks, thumb-free expanding track, animated double-triangle skip glyphs, circular press disc, star favorite button) while keeping Geet's exact album art.
+          - Includes all 10 switchable custom Geet app icons and Pear Music Liquid Glass three-dot context menus.
 
-          **Note:** If installing over an APK from Google AI Studio or an earlier build with a different signature, back up your playlists/settings first and uninstall the previous copy before installing this APK."
+          **One-time note:** Earlier GitHub APKs (\`<= v2.0.0\`) used random per-run runner keys. Uninstall that old build once before installing \`${APK_NAME}\` (back up playlists/settings first if needed). Every update after \`${TAG}\` will install right over it with zero data loss."
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$APK_NAME" --clobber
             gh release edit "$TAG" --title "Geet ${TAG}" --notes "$NOTES" --latest

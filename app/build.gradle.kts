@@ -17,8 +17,8 @@ android {
     applicationId = "com.aistudio.luxtune.kxmpzq"
     minSdk = 24
     targetSdk = 36
-    versionCode = 28
-    versionName = "2.0.0"
+    versionCode = 29
+    versionName = "2.1.0"
 
     val gitSha = runCatching {
       providers.exec {
@@ -32,7 +32,8 @@ android {
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
-  val repoDebugKeystore = file("${rootDir}/debug.keystore")
+  val debugKeystorePath = System.getenv("DEBUG_KEYSTORE_PATH") ?: "${rootDir}/debug.keystore"
+  val repoDebugKeystore = file(debugKeystorePath)
 
   signingConfigs {
     create("release") {
@@ -45,9 +46,9 @@ android {
     if (repoDebugKeystore.exists()) {
       create("debugConfig") {
         storeFile = repoDebugKeystore
-        storePassword = "android"
-        keyAlias = "androiddebugkey"
-        keyPassword = "android"
+        storePassword = System.getenv("DEBUG_STORE_PASSWORD") ?: "android"
+        keyAlias = System.getenv("DEBUG_KEY_ALIAS") ?: "androiddebugkey"
+        keyPassword = System.getenv("DEBUG_KEY_PASSWORD") ?: "android"
       }
     }
   }

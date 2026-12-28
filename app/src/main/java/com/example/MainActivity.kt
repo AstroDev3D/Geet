@@ -536,16 +536,16 @@ class MainActivity : ComponentActivity() {
                                             Modifier
                                                 .align(Alignment.BottomCenter)
                                                 .fillMaxWidth()
-                                                .height(sysBottom + 110.dp)
+                                                .height(sysBottom + 88.dp)
                                                 .background(
                                                     Brush.verticalGradient(
-                                                        listOf(Color.Transparent, baseBg.copy(alpha = 0.35f), baseBg.copy(alpha = 0.60f))
+                                                        listOf(Color.Transparent, baseBg.copy(alpha = 0.14f), baseBg.copy(alpha = 0.30f))
                                                     )
                                                 ),
                                         )
                                     }
 
-                                    // 3. Exact Pear Music floating bottom chrome + spring morphing inline mini-player
+                                    // 3. Unified Mornye smoked-glass floating capsules + scroll-morphing inline mini-player
                                     PearBottomChrome(
                                         items = navItems,
                                         pagerState = pagerState,
@@ -577,7 +577,7 @@ class MainActivity : ComponentActivity() {
                                         },
                                         modifier = Modifier
                                             .align(Alignment.BottomCenter)
-                                            .padding(horizontal = 18.dp)
+                                            .padding(horizontal = 14.dp)
                                             .padding(bottom = sysBottom + bottomMargin),
                                     )
                                     }
