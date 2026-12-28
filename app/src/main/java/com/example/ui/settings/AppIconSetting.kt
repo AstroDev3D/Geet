@@ -82,6 +82,9 @@ fun AppIconSettingSection(
     val supported = switcher.supported
     val animSpeed = LocalAnimationSpeed.current
     var pendingChange by remember { mutableStateOf(switcher.pending()) }
+    androidx.compose.runtime.LaunchedEffect(selectedIconId, supported) {
+        pendingChange = switcher.pending()
+    }
 
     fun chooseIcon(id: String) {
         val normalized = AppIcons.normalize(id)

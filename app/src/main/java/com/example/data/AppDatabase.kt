@@ -37,7 +37,7 @@ abstract class AppDatabase : RoomDatabase() {
                             configurePragmas(db)
                         }
                     })
-                    .fallbackToDestructiveMigrationOnDowngrade()
+                    .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
                     .build()
                 INSTANCE = instance
                 instance

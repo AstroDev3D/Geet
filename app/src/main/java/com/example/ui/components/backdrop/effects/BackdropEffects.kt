@@ -77,8 +77,7 @@ fun BackdropEffectScope.lens(
     if (refractionHeight <= 0.1f && refractionAmount <= 0.1f) return
     if (size.width <= 1f || size.height <= 1f) return
 
-    val cornerShape = shape as? CornerBasedShape
-        ?: throw UnsupportedOperationException("lens() requires a CornerBasedShape, got ${shape::class.simpleName}")
+    val cornerShape = shape as? CornerBasedShape ?: return
 
     val shader = try {
         runtimeShaderCache.obtainRuntimeShader(

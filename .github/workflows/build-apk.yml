@@ -1,4 +1,4 @@
-name: Build Debug APK
+name: Build Release APK
 
 on:
   push:
@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 jobs:
-  build-debug-apk:
+  build-release-apk:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -34,31 +34,57 @@ jobs:
           KEYSTORE_B64: ${{ secrets.GEET_DEBUG_KEYSTORE_B64 }}
         run: |
           if [ -z "$KEYSTORE_B64" ]; then
-            echo "::error::Missing GEET_DEBUG_KEYSTORE_B64 secret; refusing to build with a random ephemeral debug key."
+            echo "::error::Missing GEET_DEBUG_KEYSTORE_B64 secret; refusing to build unsigned or with a random ephemeral key."
             exit 1
           fi
-          printf '%s' "$KEYSTORE_B64" | base64 --decode > "${GITHUB_WORKSPACE}/debug.keystore"
-          test -s "${GITHUB_WORKSPACE}/debug.keystore"
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "${GITHUB_WORKSPACE}/geet-signing.p12"
+          test -s "${GITHUB_WORKSPACE}/geet-signing.p12"
 
-      - name: Build Debug APK
+      - name: Build Release APK
         env:
-          DEBUG_KEYSTORE_PATH: ${{ github.workspace }}/debug.keystore
-          DEBUG_STORE_PASSWORD: ${{ secrets.GEET_DEBUG_STORE_PASS }}
-          DEBUG_KEY_ALIAS: ${{ secrets.GEET_DEBUG_KEY_ALIAS }}
-          DEBUG_KEY_PASS: ${{ secrets.GEET_DEBUG_KEY_PASS }}
-          DEBUG_KEY_PASSWORD: ${{ secrets.GEET_DEBUG_KEY_PASS }}
+          KEYSTORE_PATH: ${{ github.workspace }}/geet-signing.p12
+          STORE_PASSWORD: ${{ secrets.GEET_DEBUG_STORE_PASS }}
+          KEY_ALIAS: ${{ secrets.GEET_DEBUG_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.GEET_DEBUG_KEY_PASS }}
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleDebug --no-daemon --no-configuration-cache
+          ./gradlew :app:assembleRelease --no-daemon --no-configuration-cache
 
-      - name: Verify persistent APK signing certificate
+      - name: Verify APK signature schemes, alignment, and manifest hygiene
         run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
           EXPECTED="ECF1AEBECC3F0B2CA65E0CAD68626E377F8FB2D35EBB45CC19B7E320A14B983A"
-          APKSIGNER=$(find "${ANDROID_HOME}/build-tools" -name apksigner | sort -V | tail -n 1)
-          CERT_LINE=$("$APKSIGNER" verify --print-certs app/build/outputs/apk/debug/app-debug.apk | grep -m1 'SHA-256 digest:' | tr '[:lower:]' '[:upper:]' | sed 's/.*DIGEST:[[:space:]]*//; s/://g')
+          BT_DIR=$(find "${ANDROID_HOME}/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)
+          APKSIGNER="${BT_DIR}/apksigner"
+          ZIPALIGN="${BT_DIR}/zipalign"
+          AAPT2="${BT_DIR}/aapt2"
+
+          VERIFY_OUT=$("$APKSIGNER" verify --verbose --min-sdk-version 21 --print-certs "$APK")
+          echo "$VERIFY_OUT"
+          echo "$VERIFY_OUT" | grep -q "Verified using v1 scheme (JAR signing): true"
+          echo "$VERIFY_OUT" | grep -q "Verified using v2 scheme (APK Signature Scheme v2): true"
+          echo "$VERIFY_OUT" | grep -q "Verified using v3 scheme (APK Signature Scheme v3): true"
+
+          CERT_LINE=$(echo "$VERIFY_OUT" | grep -m1 'SHA-256 digest:' | tr '[:lower:]' '[:upper:]' | sed 's/.*DIGEST:[[:space:]]*//; s/://g')
           echo "APK SHA-256 digest: ${CERT_LINE}"
           if [ "$CERT_LINE" != "$EXPECTED" ]; then
             echo "::error::APK signing cert mismatch! Expected ${EXPECTED}, got ${CERT_LINE}"
+            exit 1
+          fi
+
+          "$ZIPALIGN" -c -P 16 4 "$APK"
+
+          BADGING=$("$AAPT2" dump badging "$APK")
+          if echo "$BADGING" | grep -qE "application-debuggable|testOnly"; then
+            echo "::error::Release APK must not be debuggable or testOnly!"
+            exit 1
+          fi
+
+          MANIFEST_XML=$("$AAPT2" dump xmltree "$APK" --file AndroidManifest.xml)
+          if echo "$MANIFEST_XML" | grep -qE "PreviewActivity|FirebaseInitProvider|PlayCoreDialogWrapperActivity|androidx\.activity\.ComponentActivity"; then
+            echo "::error::Release manifest contains unexpected debug/unused components!"
             exit 1
           fi
 
@@ -66,8 +92,11 @@ jobs:
         run: |
           python3 - <<'PY'
           import sys, zipfile
-          apk = "app/build/outputs/apk/debug/app-debug.apk"
+          apk = "app/build/outputs/apk/release/app-release.apk"
           with zipfile.ZipFile(apk) as z:
+              if z.testzip() is not None:
+                  print("ZIP CORRUPTION DETECTED!")
+                  sys.exit(1)
               blob = b"".join(z.read(n) for n in z.namelist())
           forbidden = [
               b"Geet Studio Audio",
@@ -102,16 +131,16 @@ jobs:
           VERSION_NAME=$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/')
           SHORT_SHA=$(git rev-parse --short HEAD)
           APK_NAME="Geet-v${VERSION_NAME}.apk"
-          cp app/build/outputs/apk/debug/app-debug.apk "${APK_NAME}"
+          cp app/build/outputs/apk/release/app-release.apk "${APK_NAME}"
           echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
           echo "short_sha=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
           echo "apk_name=${APK_NAME}" >> "$GITHUB_OUTPUT"
 
       - name: Remove temporary signing keystore
         if: always()
-        run: rm -f "${GITHUB_WORKSPACE}/debug.keystore"
+        run: rm -f "${GITHUB_WORKSPACE}/geet-signing.p12"
 
-      - name: Upload Debug APK artifact
+      - name: Upload Release APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: Geet-apk
@@ -126,14 +155,15 @@ jobs:
           APK_NAME: ${{ steps.ver.outputs.apk_name }}
           SHORT_SHA: ${{ steps.ver.outputs.short_sha }}
         run: |
-          NOTES="Direct APK built from GitHub \`main\` (${SHORT_SHA}), Version ${TAG#v}.
+          NOTES="Direct non-debuggable Release APK built from GitHub \`main\` (${SHORT_SHA}), Version ${TAG#v}.
 
-          - **Fixed in-place updates:** Every GitHub Release APK is now signed with one permanent keystore certificate (\`EC:F1:AE:BE:...:98:3A\`) so future releases update smoothly without uninstalling.
-          - **Unified Mornye smoked-glass navigation bar** matching the reference screenshot: \`Home | Library | Playlists | Search\` inside one smoked-glass capsule with dark pill indicator and crisp dual-stroke specular rims.
-          - **Mornye Now Playing controls** (rolling digit clocks, thumb-free expanding track, animated double-triangle skip glyphs, circular press disc, star favorite button) while keeping Geet's exact album art.
-          - Includes all 10 switchable custom Geet app icons and Pear Music Liquid Glass three-dot context menus.
+          - **Clean production APK:** Built via \`assembleRelease\` (not debuggable) with **v1 + v2 + v3** APK signatures, 16KB page alignment, and the **same permanent certificate** (\`EC:F1:AE:BE:...:98:3A\`) as \`v2.1.0\` so updates install cleanly in place.
+          - **Removed unused SDK bloat:** Stripped unused Google Services / Firebase AI / AppCheck reCAPTCHA / Retrofit / OkHttp dependencies and removed debug-only exported test activities (\`PreviewActivity\`, \`ComponentActivity\`, \`FirebaseInitProvider\`, \`PlayCoreDialogWrapperActivity\`) from the manifest.
+          - **Bug fixes & stability:** Guarded \`lens()\` shape casts, fixed dark-smoked mini-player text contrast on bright covers, fixed rolling clock slot anchoring (\`9:59 → 10:00\`), eliminated per-frame \`Path\` allocations, added TalkBack button semantics, removed duplicate imports & deprecated API warnings, and aligned bottom chrome insets.
 
-          **One-time note:** Earlier GitHub APKs (\`<= v2.0.0\`) used random per-run runner keys. Uninstall that old build once before installing \`${APK_NAME}\` (back up playlists/settings first if needed). Every update after \`${TAG}\` will install right over it with zero data loss."
+          **If Android shows \"App scan recommended\" / \"Something went wrong. App not installed.\":**
+          1. On **Google Play Protect**, tap **Scan app** (or **More details → Install anyway / Install without scanning**). Play Protect prompts once for any newly signed sideloaded APK.
+          2. If you still have an older copy of Geet (\`<= v2.0.0\`, signed with a random per-run key) installed—including in a **Work Profile**, **Private Space**, or uninstalled with **\"Keep app data\"**—completely remove that old copy once before installing \`${APK_NAME}\`. Every release from \`v2.1.0\` onward shares the same certificate and updates in place with zero data loss."
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$APK_NAME" --clobber
             gh release edit "$TAG" --title "Geet ${TAG}" --notes "$NOTES" --latest

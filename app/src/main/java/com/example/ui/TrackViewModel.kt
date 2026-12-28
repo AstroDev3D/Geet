@@ -101,6 +101,7 @@ enum class SortOrder {
     TITLE_ASC, TITLE_DESC, ARTIST_ASC, ARTIST_DESC, DATE_ADDED_ASC, DATE_ADDED_DESC
 }
 
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class TrackViewModel(
     application: android.app.Application,
     private val repository: com.example.data.TrackRepository
@@ -247,7 +248,6 @@ class TrackViewModel(
             initialValue = emptyList()
         )
 
-    @kotlinx.coroutines.ExperimentalCoroutinesApi
     private val _sortOrder = MutableStateFlow(SortOrder.DATE_ADDED_DESC)
     val sortOrder: StateFlow<SortOrder> = _sortOrder.asStateFlow()
 

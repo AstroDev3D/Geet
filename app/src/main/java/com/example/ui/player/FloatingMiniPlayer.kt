@@ -44,6 +44,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -135,12 +136,18 @@ fun FloatingMiniPlayer(
 
     val geetSettings = LocalGeetSettings.current
     val effectiveCompact = compact || geetSettings.compactMiniPlayer
-    val pillHeight = if (effectiveCompact) 52.dp else 56.dp
+    val pillHeight = if (effectiveCompact) 52.dp else 58.dp
+    val pillCorner = pillHeight * 0.5f
     val artSize = if (effectiveCompact) 38.dp else 42.dp
     val artCorner = if (effectiveCompact) 19.dp else 10.dp
 
-    val surfaceTint = remember(animatedTint, isDark, useDynamicColors) {
-        normalizeGlassAccentTint(if (useDynamicColors) animatedTint else null, isDark)
+    val surfaceTint = remember(animatedTint, isDark, useDynamicColors, geetSettings.mornyeStyleEnabled) {
+        val raw = normalizeGlassAccentTint(if (useDynamicColors) animatedTint else null, isDark)
+        if (isDark && geetSettings.mornyeStyleEnabled) {
+            raw.copy(alpha = 0.68f).compositeOver(Color.Black.copy(alpha = 0.38f)).copy(alpha = 1f)
+        } else {
+            raw
+        }
     }
     val primaryTextColor = remember(
         behindColor,
@@ -155,7 +162,7 @@ fun FloatingMiniPlayer(
             glassContentColorFor(
                 behind = behindColor,
                 tint = surfaceTint,
-                opacity = if (isDark) 0.56f else 0.62f,
+                opacity = if (isDark) 0.62f else 0.66f,
             )
         }
     }
@@ -170,7 +177,7 @@ fun FloatingMiniPlayer(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .registerMiniPillBounds(cornerRadius = 28.dp)
+            .registerMiniPillBounds(cornerRadius = pillCorner)
             .graphicsLayer {
                 alpha = pillAlpha
                 shadowElevation = (24f * pillAlpha).dp.toPx()
@@ -275,7 +282,7 @@ fun FloatingMiniPlayer(
             )
             .mornyeGlassRim(
                 isDark = isDark,
-                cornerRadius = 28.dp,
+                cornerRadius = pillCorner,
                 enabled = geetSettings.mornyeGlassOutlines,
             )
             .semantics {

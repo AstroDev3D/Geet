@@ -166,11 +166,17 @@ fun OfflineMusicTheme(
             }
             val activity = currentContext as? Activity ?: return@SideEffect
             val window = activity.window
-            window.statusBarColor = Color.Transparent.toArgb()
-            window.navigationBarColor = Color.Transparent.toArgb()
-
+            if (android.os.Build.VERSION.SDK_INT < 35) {
+                @Suppress("DEPRECATION")
+                window.statusBarColor = Color.Transparent.toArgb()
+                @Suppress("DEPRECATION")
+                window.navigationBarColor = Color.Transparent.toArgb()
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                    @Suppress("DEPRECATION")
+                    window.isStatusBarContrastEnforced = false
+                }
+            }
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-                window.isStatusBarContrastEnforced = false
                 window.isNavigationBarContrastEnforced = false
             }
             WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !darkTheme

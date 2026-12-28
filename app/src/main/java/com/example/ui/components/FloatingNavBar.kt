@@ -620,12 +620,12 @@ private fun MornyeTabRow(
 
                         val vxSlotsPerSec = (tracker.calculateVelocity().x / itemPx).coerceIn(-8f, 8f)
                         val target = hovered.coerceIn(0, count - 1)
-                        val settleSlot = if (target == nonPagerSlotIndex) targetSlot else target.toFloat()
                         dragging = false
                         pressed = false
                         hovered = -1
                         select(target)
-                        if (!reduceMotion) {
+                        if (!reduceMotion && target != nonPagerSlotIndex) {
+                            val settleSlot = target.toFloat()
                             scope.launch {
                                 landed = false
                                 slideAnim.animateTo(

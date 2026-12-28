@@ -28,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,8 +49,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
@@ -123,7 +127,15 @@ fun MornyePlaybackButton(
             .size(touchSize)
             .clip(CircleShape)
             .background(color.copy(alpha = 0.14f * pressHighlight.value.coerceIn(0f, 1f)))
-            .semantics { this.contentDescription = contentDescription }
+            .semantics {
+                this.contentDescription = contentDescription
+                this.role = Role.Button
+                this.onClick(label = contentDescription) {
+                    triggerSkip()
+                    latestOnClick()
+                    true
+                }
+            }
             .pointerInput(skipDirection, reduceMotion, animSpeed) {
                 detectTapGestures(
                     onPress = {
@@ -195,6 +207,7 @@ private fun MornyeSkipGlyph(
     color: Color,
     modifier: Modifier = Modifier,
 ) {
+    val trianglePath = remember { Path() }
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
@@ -209,13 +222,12 @@ private fun MornyeSkipGlyph(
             val hw = triW * 0.5f * scale
             val hh = triH * 0.5f * scale
             val dir = if (forward) 1f else -1f
-            val path = Path().apply {
-                moveTo(cx - hw * dir, cy - hh)
-                lineTo(cx + hw * dir, cy)
-                lineTo(cx - hw * dir, cy + hh)
-                close()
-            }
-            drawPath(path = path, color = color)
+            trianglePath.reset()
+            trianglePath.moveTo(cx - hw * dir, cy - hh)
+            trianglePath.lineTo(cx + hw * dir, cy)
+            trianglePath.lineTo(cx - hw * dir, cy + hh)
+            trianglePath.close()
+            drawPath(path = trianglePath, color = color)
         }
 
         if (p <= 0.001f || p >= 0.999f) {
@@ -393,29 +405,31 @@ fun MornyePlaybackTime(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         label.forEachIndexed { idx, ch ->
-            // Key each slot from the right (seconds end) so widths stay anchored
+            // Key each slot from the right (seconds end) so widths stay anchored across 9:59 -> 10:00
             val slotKey = label.length - idx
-            if (ch == ':' || ch == '-') {
-                Text(text = ch.toString(), style = tabularStyle, color = color)
-            } else {
-                AnimatedContent(
-                    targetState = ch,
-                    transitionSpec = {
-                        val up = !remaining
-                        val enterOffset = if (up) 0.7f else -0.7f
-                        val exitOffset = -enterOffset
-                        (androidx.compose.animation.slideInVertically(
-                            animationSpec = tween(rollMs, easing = MornyeClockEasing),
-                            initialOffsetY = { (it * enterOffset).toInt() },
-                        ) + fadeIn(tween(rollMs))) togetherWith
-                            (androidx.compose.animation.slideOutVertically(
+            key(slotKey) {
+                if (ch == ':' || ch == '-') {
+                    Text(text = ch.toString(), style = tabularStyle, color = color)
+                } else {
+                    AnimatedContent(
+                        targetState = ch,
+                        transitionSpec = {
+                            val up = !remaining
+                            val enterOffset = if (up) 0.7f else -0.7f
+                            val exitOffset = -enterOffset
+                            (androidx.compose.animation.slideInVertically(
                                 animationSpec = tween(rollMs, easing = MornyeClockEasing),
-                                targetOffsetY = { (it * exitOffset).toInt() },
-                            ) + fadeOut(tween(rollMs)))
-                    },
-                    label = "mornyeClockDigit_$slotKey",
-                ) { digit ->
-                    Text(text = digit.toString(), style = tabularStyle, color = color)
+                                initialOffsetY = { (it * enterOffset).toInt() },
+                            ) + fadeIn(tween(rollMs))) togetherWith
+                                (androidx.compose.animation.slideOutVertically(
+                                    animationSpec = tween(rollMs, easing = MornyeClockEasing),
+                                    targetOffsetY = { (it * exitOffset).toInt() },
+                                ) + fadeOut(tween(rollMs)))
+                        },
+                        label = "mornyeClockDigit_$slotKey",
+                    ) { digit ->
+                        Text(text = digit.toString(), style = tabularStyle, color = color)
+                    }
                 }
             }
         }

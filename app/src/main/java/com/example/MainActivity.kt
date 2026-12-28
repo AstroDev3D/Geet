@@ -137,14 +137,32 @@ class MainActivity : ComponentActivity() {
             val reduceBlur by themePreferences.reduceBlur.collectAsStateWithLifecycle()
             val reduceAnimationsPref by themePreferences.reduceAnimations.collectAsStateWithLifecycle()
 
-            val systemReduceMotion = remember {
-                runCatching {
-                    Settings.Global.getFloat(
-                        applicationContext.contentResolver,
-                        Settings.Global.ANIMATOR_DURATION_SCALE,
-                        1f,
-                    ) == 0f
-                }.getOrDefault(false)
+            val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+            var systemReduceMotion by remember {
+                mutableStateOf(
+                    runCatching {
+                        Settings.Global.getFloat(
+                            applicationContext.contentResolver,
+                            Settings.Global.ANIMATOR_DURATION_SCALE,
+                            1f,
+                        ) == 0f
+                    }.getOrDefault(false),
+                )
+            }
+            androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+                val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                    if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                        systemReduceMotion = runCatching {
+                            Settings.Global.getFloat(
+                                applicationContext.contentResolver,
+                                Settings.Global.ANIMATOR_DURATION_SCALE,
+                                1f,
+                            ) == 0f
+                        }.getOrDefault(false)
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(observer)
+                onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
             }
             val reduceMotion = reduceAnimationsPref || systemReduceMotion
             val animSpeed = if (reduceMotion) 1f else geetSettings.animationSpeed
@@ -303,9 +321,9 @@ class MainActivity : ComponentActivity() {
                             val sysBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                             val bottomMargin = 6.dp
                             val bottomInsetHeight = when {
-                                showBottomBar && showMiniPlayer -> sysBottom + bottomMargin + 64.dp + 8.dp + 56.dp + 20.dp
+                                showBottomBar && showMiniPlayer -> sysBottom + bottomMargin + 64.dp + 8.dp + 58.dp + 20.dp
                                 showBottomBar -> sysBottom + bottomMargin + 64.dp + 20.dp
-                                showMiniPlayer -> sysBottom + bottomMargin + 56.dp + 20.dp
+                                showMiniPlayer -> sysBottom + bottomMargin + 58.dp + 20.dp
                                 else -> sysBottom
                             }
                             val bottomInset = PaddingValues(bottom = bottomInsetHeight)
