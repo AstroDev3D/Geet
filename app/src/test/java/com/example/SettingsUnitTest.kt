@@ -234,4 +234,25 @@ class SettingsUnitTest {
             )
         )
     }
+
+    @Test
+    fun appAppearance_defaultsToRegular_searchesAndRoundTripsInBackup() {
+        assertEquals(
+            com.example.data.settings.AppAppearance.REGULAR,
+            GeetSettingsState().appAppearance,
+        )
+        assertTrue(SettingsSearchCatalog.search("material").any { it.route == SettingsRoute.APPEARANCE })
+        assertTrue(SettingsSearchCatalog.search("regular").any { it.route == SettingsRoute.APPEARANCE })
+
+        val payload = GeetBackupPayload(
+            settings = GeetSettingsState(appAppearance = com.example.data.settings.AppAppearance.MATERIAL),
+        )
+        val parsed = BackupRestoreManager.parseAndValidate(BackupRestoreManager.serialize(payload)).getOrThrow()
+        assertEquals(com.example.data.settings.AppAppearance.MATERIAL, parsed.settings.appAppearance)
+
+        // Legacy backups omitting appAppearance must safely default to REGULAR
+        val legacyJson = """{"app":"GEET","schemaVersion":1,"settings":{"appFontFamily":"SYSTEM"}}"""
+        val legacyParsed = BackupRestoreManager.parseAndValidate(legacyJson).getOrThrow()
+        assertEquals(com.example.data.settings.AppAppearance.REGULAR, legacyParsed.settings.appAppearance)
+    }
 }

@@ -114,34 +114,95 @@ fun ExpandedAppearanceSettingsScreen(
         title = "Appearance",
         onNavigateBack = onNavigateBack,
     ) {
-        // 0. Live Mornye Theme Preview Card
-        MornyeThemePreviewCard(appName = stringResource(id = R.string.app_name))
+        val isMaterialSelected = settings.appAppearance == com.example.data.settings.AppAppearance.MATERIAL
 
-        // 1. Mornye (Beta) Style & Glass Customisation
+        // 0. Live Appearance Preview Card (Regular liquid-glass vs Mornye Material 3 Expressive)
+        if (isMaterialSelected) {
+            MaterialExpressivePreviewCard(appName = stringResource(id = R.string.app_name))
+        } else {
+            MornyeThemePreviewCard(appName = stringResource(id = R.string.app_name))
+        }
+
+        // 1. Primary Appearance Mode Selector (Regular | Material)
         Material3SettingsGroup(
-            title = "App Style",
-            footer = "Mornye (Beta) enables grouped surfaces, dual-stroke glass rims, velocity-carrying tab pills, and refractive slider lenses.",
+            title = "Appearance",
+            footer = if (isMaterialSelected) {
+                "Material applies Mornye's Material 3 Expressive design system across every screen, bar, player, dialog, and menu."
+            } else {
+                "Regular preserves Geet's smoked liquid-glass design. Switch to Material anytime for Mornye's Material 3 Expressive redesign."
+            },
         ) {
-            PreferenceEntry(
-                title = "Mornye Style",
-                subtitle = "Native liquid-glass interface & motion language",
-                icon = Icons.Outlined.Layers,
-                showChevron = false,
-                testTag = "appearance_mornye_style_toggle",
-                onClick = { settingsRepository.setMornyeStyleEnabled(!settings.mornyeStyleEnabled) },
-                trailingContent = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        BetaBadge(label = "Beta")
-                        com.example.ui.components.GlassSwitch(
-                            checked = settings.mornyeStyleEnabled,
-                            onCheckedChange = { settingsRepository.setMornyeStyleEnabled(it) },
-                        )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    com.example.data.settings.AppAppearance.entries.forEach { mode ->
+                        val active = settings.appAppearance == mode
+                        Surface(
+                            onClick = { settingsRepository.setAppAppearance(mode) },
+                            shape = RoundedCornerShape(16.dp),
+                            color = if (active) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHigh
+                            },
+                            border = BorderStroke(
+                                width = if (active) 2.dp else 0.75.dp,
+                                color = if (active) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                                },
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("appearance_mode_${mode.name.lowercase()}"),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = mode.label,
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    if (active) {
+                                        Icon(
+                                            imageVector = Icons.Default.CheckCircle,
+                                            contentDescription = "Selected",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = if (mode == com.example.data.settings.AppAppearance.REGULAR) "Liquid Glass" else "M3 Expressive",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (active) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
                     }
-                },
-            )
+                }
+            }
             SettingsGroupDivider()
             SegmentedPreference(
                 title = "Theme",
@@ -164,10 +225,58 @@ fun ExpandedAppearanceSettingsScreen(
                 onCheckedChange = { themeViewModel.setAmoledTheme(it) },
                 testTag = "appearance_amoled_toggle",
             )
+            if (!isMaterialSelected) {
+                SettingsGroupDivider()
+                PreferenceEntry(
+                    title = "Mornye Style",
+                    subtitle = "Native liquid-glass interface & motion language",
+                    icon = Icons.Outlined.Layers,
+                    showChevron = false,
+                    testTag = "appearance_mornye_style_toggle",
+                    onClick = { settingsRepository.setMornyeStyleEnabled(!settings.mornyeStyleEnabled) },
+                    trailingContent = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            BetaBadge(label = "Beta")
+                            com.example.ui.components.GlassSwitch(
+                                checked = settings.mornyeStyleEnabled,
+                                onCheckedChange = { settingsRepository.setMornyeStyleEnabled(it) },
+                            )
+                        }
+                    },
+                )
+            }
         }
 
-        // 2. Mornye Accent Color Picker
-        Material3SettingsGroup(title = "Accent Color") {
+        // 2. Accent & Wallpaper Dynamic Color Picker (works in both Regular and Material!)
+        Material3SettingsGroup(
+            title = if (isMaterialSelected) "Colors" else "Accent Color",
+            footer = if (isMaterialSelected) {
+                "Pick a seed color below or tap Wallpaper & Custom Palettes to use Android Material You wallpaper colors."
+            } else {
+                null
+            },
+        ) {
+            if (isMaterialSelected) {
+                SwitchPreference(
+                    title = "Dynamic Wallpaper Colors",
+                    subtitle = "Adapt Material 3 tonal palette from your device wallpaper (Android 12+)",
+                    icon = Icons.Outlined.ColorLens,
+                    checked = !settings.mornyeUseCustomAccent && colorPalette == ThemePreferences.DEFAULT_COLOR_PALETTE,
+                    onCheckedChange = { enabled ->
+                        if (enabled) {
+                            settingsRepository.setMornyeUseCustomAccent(false)
+                            themeViewModel.setColorPalette(ThemePreferences.DEFAULT_COLOR_PALETTE)
+                        } else {
+                            settingsRepository.setMornyeUseCustomAccent(true)
+                        }
+                    },
+                    testTag = "appearance_material_dynamic_toggle",
+                )
+                SettingsGroupDivider()
+            }
             MornyeAccentPickerRow(
                 selected = settings.mornyeAccent,
                 isDark = isDark,
@@ -185,7 +294,7 @@ fun ExpandedAppearanceSettingsScreen(
                 title = "Wallpaper & Custom Palettes",
                 subtitle = "Dynamic Material You and curated color themes",
                 icon = Icons.Outlined.Palette,
-                trailingText = if (settings.mornyeStyleEnabled && settings.mornyeUseCustomAccent) {
+                trailingText = if (settings.mornyeUseCustomAccent) {
                     settings.mornyeAccent.label
                 } else {
                     findPaletteInfo(colorPalette)?.name ?: "Dynamic"
@@ -198,43 +307,59 @@ fun ExpandedAppearanceSettingsScreen(
             )
         }
 
-        // 3. Mornye Glass Clarity & Rendering Controls
-        Material3SettingsGroup(title = "Liquid Glass") {
-            MornyeGlassClarityRow(
-                clarity = settings.mornyeGlassClarity,
-                fullLiquidGlass = settings.mornyeFullLiquidGlass,
-                showOutlines = settings.mornyeGlassOutlines,
-                reduceBlur = reduceBlur,
-                onClarityChange = { settingsRepository.setMornyeGlassClarity(it) },
-            )
-            SettingsGroupDivider()
-            SwitchPreference(
-                title = "Full Liquid Glass",
-                subtitle = "Enable live optical lens refraction on floating bars and circles",
-                icon = Icons.Default.AutoAwesome,
-                checked = settings.mornyeFullLiquidGlass,
-                enabled = !reduceBlur,
-                onCheckedChange = { settingsRepository.setMornyeFullLiquidGlass(it) },
-                testTag = "appearance_full_liquid_glass_toggle",
-            )
-            SettingsGroupDivider()
-            SwitchPreference(
-                title = "Glass Outlines",
-                subtitle = "Draw dual-stroke specular edge rims around glass surfaces",
-                icon = Icons.Outlined.Tune,
-                checked = settings.mornyeGlassOutlines,
-                onCheckedChange = { settingsRepository.setMornyeGlassOutlines(it) },
-                testTag = "appearance_glass_outlines_toggle",
-            )
-            SettingsGroupDivider()
-            PreferenceEntry(
-                title = "Liquid Glass Studio",
-                subtitle = "Fine-tune shader blur radius, refraction depth, and puck glow",
-                icon = Icons.Default.AutoAwesome,
-                trailingText = if (reduceBlur) "Reduced" else settings.glassStyle.name.lowercase().replaceFirstChar { it.uppercase() },
-                testTag = "appearance_liquid_glass_row",
-                onClick = onOpenLiquidGlass,
-            )
+        // 3. Liquid Glass Controls (shown when Regular mode is active; preserved via note in Material)
+        if (!isMaterialSelected) {
+            Material3SettingsGroup(title = "Liquid Glass") {
+                MornyeGlassClarityRow(
+                    clarity = settings.mornyeGlassClarity,
+                    fullLiquidGlass = settings.mornyeFullLiquidGlass,
+                    showOutlines = settings.mornyeGlassOutlines,
+                    reduceBlur = reduceBlur,
+                    onClarityChange = { settingsRepository.setMornyeGlassClarity(it) },
+                )
+                SettingsGroupDivider()
+                SwitchPreference(
+                    title = "Full Liquid Glass",
+                    subtitle = "Enable live optical lens refraction on floating bars and circles",
+                    icon = Icons.Default.AutoAwesome,
+                    checked = settings.mornyeFullLiquidGlass,
+                    enabled = !reduceBlur,
+                    onCheckedChange = { settingsRepository.setMornyeFullLiquidGlass(it) },
+                    testTag = "appearance_full_liquid_glass_toggle",
+                )
+                SettingsGroupDivider()
+                SwitchPreference(
+                    title = "Glass Outlines",
+                    subtitle = "Draw dual-stroke specular edge rims around glass surfaces",
+                    icon = Icons.Outlined.Tune,
+                    checked = settings.mornyeGlassOutlines,
+                    onCheckedChange = { settingsRepository.setMornyeGlassOutlines(it) },
+                    testTag = "appearance_glass_outlines_toggle",
+                )
+                SettingsGroupDivider()
+                PreferenceEntry(
+                    title = "Liquid Glass Studio",
+                    subtitle = "Fine-tune shader blur radius, refraction depth, and puck glow",
+                    icon = Icons.Default.AutoAwesome,
+                    trailingText = if (reduceBlur) "Reduced" else settings.glassStyle.name.lowercase().replaceFirstChar { it.uppercase() },
+                    testTag = "appearance_liquid_glass_row",
+                    onClick = onOpenLiquidGlass,
+                )
+            }
+        } else {
+            Material3SettingsGroup(
+                title = "Liquid Glass",
+                footer = "Liquid Glass shader tuning is used when Regular appearance is selected.",
+            ) {
+                PreferenceEntry(
+                    title = "Liquid Glass Studio",
+                    subtitle = "Saved for Regular appearance",
+                    icon = Icons.Default.AutoAwesome,
+                    trailingText = "Regular only",
+                    testTag = "appearance_liquid_glass_row",
+                    onClick = onOpenLiquidGlass,
+                )
+            }
         }
 
         // 4. Switchable Custom App Icons (Mornye pattern using Geet's own emblem)
@@ -441,6 +566,111 @@ private fun MornyeThemePreviewCard(appName: String) {
             ),
             selectedIndex = 1,
         )
+    }
+}
+
+/**
+ * Recreates Mornye's Material 3 Expressive `_ThemePreviewCard`:
+ * `surfaceContainerHighest` `28dp` rounded card with decorative `primaryContainer` /
+ * `tertiaryContainer` circles and a floating `surface` `20dp` inner player card.
+ */
+@Composable
+private fun MaterialExpressivePreviewCard(appName: String) {
+    val scheme = MaterialTheme.colorScheme
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(28.dp))
+            .background(scheme.surfaceContainerHighest)
+            .padding(20.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(120.dp)
+                .align(Alignment.TopEnd)
+                .clip(CircleShape)
+                .background(scheme.primaryContainer.copy(alpha = 0.72f)),
+        )
+        Box(
+            modifier = Modifier
+                .size(84.dp)
+                .align(Alignment.BottomStart)
+                .clip(CircleShape)
+                .background(scheme.tertiaryContainer.copy(alpha = 0.65f)),
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(scheme.surface)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(scheme.primary),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.MusicNote,
+                        contentDescription = null,
+                        tint = scheme.onPrimary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = appName,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = "Material 3 Expressive",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(width = 44.dp, height = 34.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(scheme.secondaryContainer),
+                )
+                Box(
+                    modifier = Modifier
+                        .size(width = 64.dp, height = 38.dp)
+                        .clip(CircleShape)
+                        .background(scheme.primary),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.PlayArrow,
+                        contentDescription = null,
+                        tint = scheme.onPrimary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(width = 44.dp, height = 34.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(scheme.secondaryContainer),
+                )
+            }
+        }
     }
 }
 

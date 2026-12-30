@@ -120,15 +120,20 @@ object SettingsRowDefaults {
 
 @Composable
 internal fun SettingsSection(title: String, content: @Composable () -> Unit) {
+    val isMaterial = com.example.ui.theme.isMaterialAppearance
     Column {
         Text(
-            text = title.uppercase(),
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontWeight = FontWeight.Medium,
-                letterSpacing = 0.6.sp,
-            ),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 6.dp, bottom = 8.dp),
+            text = if (isMaterial) title else title.uppercase(),
+            style = if (isMaterial) {
+                MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+            } else {
+                MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.Medium,
+                    letterSpacing = 0.6.sp,
+                )
+            },
+            color = if (isMaterial) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = if (isMaterial) 12.dp else 6.dp, bottom = 8.dp),
         )
         content()
     }
@@ -136,11 +141,12 @@ internal fun SettingsSection(title: String, content: @Composable () -> Unit) {
 
 @Composable
 internal fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
+    val isMaterial = com.example.ui.theme.isMaterialAppearance
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer),
+            .clip(RoundedCornerShape(if (isMaterial) com.example.ui.theme.MaterialTokens.radiusCard else 16.dp))
+            .background(if (isMaterial) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainer),
         content = content,
     )
 }
@@ -354,10 +360,12 @@ fun SettingsScreen(
 
     val reduceMotion = com.example.ui.utils.LocalReduceMotion.current
     val animSpeed = com.example.ui.utils.LocalAnimationSpeed.current
+    val isMaterial = com.example.ui.theme.isMaterialAppearance
     AnimatedContent(
         targetState = currentRoute,
         transitionSpec = {
-            Motion.pearPageTransform(forward = !isPopping, reduceMotion = reduceMotion, speed = animSpeed)
+            if (isMaterial) Motion.materialPageTransform(forward = !isPopping, reduceMotion = reduceMotion, speed = animSpeed)
+            else Motion.pearPageTransform(forward = !isPopping, reduceMotion = reduceMotion, speed = animSpeed)
         },
         label = "geetSettingsNavigation",
     ) { route ->
@@ -646,7 +654,11 @@ private fun SettingsHomeScreen(
                         Material3SettingsGroup(title = "Appearance & Visuals") {
                             PreferenceEntry(
                                 title = "Appearance",
-                                subtitle = "Mornye (Beta) style, accent, app icon & motion",
+                                subtitle = if (settings.appAppearance == com.example.data.settings.AppAppearance.MATERIAL) {
+                                    "Material 3 Expressive, colors, app icon & motion"
+                                } else {
+                                    "Regular liquid-glass style, accent, app icon & motion"
+                                },
                                 icon = Icons.Outlined.Palette,
                                 testTag = "settings_category_appearance",
                                 onClick = { onNavigateTo(SettingsRoute.APPEARANCE) },
@@ -655,7 +667,9 @@ private fun SettingsHomeScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
-                                        if (settings.mornyeStyleEnabled) {
+                                        if (settings.appAppearance == com.example.data.settings.AppAppearance.MATERIAL) {
+                                            com.example.ui.components.BetaBadge(label = "Material")
+                                        } else if (settings.mornyeStyleEnabled) {
                                             com.example.ui.components.BetaBadge(label = "Mornye")
                                         } else {
                                             Text(

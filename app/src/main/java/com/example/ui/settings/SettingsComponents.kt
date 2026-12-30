@@ -77,8 +77,8 @@ private val BitChordIconGap = 14.dp
 private val BitChordTextInset = BitChordRowInset + BitChordIconSize + BitChordIconGap
 
 /**
- * Inset grouped card adapted from Mornye's `SettingsGroup`:
- * secondary uppercase header above, crisp `surfaceContainer` rounded card, optional footer below.
+ * Inset grouped card adapted from Mornye's `SettingsGroup` (`surfaceContainer` in Regular;
+ * `surfaceContainerLow` with `20dp` radius in Material 3 Expressive mode).
  */
 @Composable
 fun Material3SettingsGroup(
@@ -87,23 +87,30 @@ fun Material3SettingsGroup(
     footer: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val isMaterial = com.example.ui.theme.isMaterialAppearance
+    val groupShape = if (isMaterial) RoundedCornerShape(com.example.ui.theme.MaterialTokens.radiusCard) else MornyeGroupShape
+    val containerColor = if (isMaterial) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainer
     Column(modifier = modifier.fillMaxWidth()) {
         if (!title.isNullOrBlank()) {
             Text(
-                text = title.uppercase(),
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 0.6.sp,
-                ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 14.dp, bottom = 7.dp, top = 4.dp),
+                text = if (isMaterial) title else title.uppercase(),
+                style = if (isMaterial) {
+                    MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                } else {
+                    MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.6.sp,
+                    )
+                },
+                color = if (isMaterial) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 14.dp, bottom = 8.dp, top = 4.dp),
             )
         }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(MornyeGroupShape)
-                .background(MaterialTheme.colorScheme.surfaceContainer),
+                .clip(groupShape)
+                .background(containerColor),
             content = content,
         )
         if (!footer.isNullOrBlank()) {
@@ -568,8 +575,11 @@ fun SettingsConfirmDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val isMaterial = com.example.ui.theme.isMaterialAppearance
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(if (isMaterial) com.example.ui.theme.MaterialTokens.radiusSheet else 24.dp),
+        containerColor = if (isMaterial) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainer,
         title = { Text(text = title, fontWeight = FontWeight.Bold) },
         text = { Text(text = message, style = MaterialTheme.typography.bodyMedium) },
         confirmButton = {
@@ -609,20 +619,39 @@ fun SettingsSubScreenScaffold(
     contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val isMaterial = com.example.ui.theme.isMaterialAppearance
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
                 title = {},
                 navigationIcon = {
-                    IconButton(
-                        onClick = onNavigateBack,
-                        modifier = Modifier.testTag("settings_subscreen_back"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                        )
+                    if (isMaterial) {
+                        androidx.compose.material3.FilledTonalIconButton(
+                            onClick = onNavigateBack,
+                            colors = androidx.compose.material3.IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                contentColor = MaterialTheme.colorScheme.onSurface,
+                            ),
+                            modifier = Modifier
+                                .padding(start = 8.dp)
+                                .testTag("settings_subscreen_back"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Back",
+                            )
+                        }
+                    } else {
+                        IconButton(
+                            onClick = onNavigateBack,
+                            modifier = Modifier.testTag("settings_subscreen_back"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Back",
+                            )
+                        }
                     }
                 },
                 actions = { actions() },
@@ -649,7 +678,8 @@ fun SettingsSubScreenScaffold(
             ) {
                 Text(
                     text = title,
-                    style = com.example.ui.theme.AppTheme.type.largeTitle,
+                    style = if (isMaterial) MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold)
+                    else com.example.ui.theme.AppTheme.type.largeTitle,
                     color = MaterialTheme.colorScheme.onBackground,
                     modifier = Modifier.padding(start = 4.dp, bottom = 2.dp),
                 )

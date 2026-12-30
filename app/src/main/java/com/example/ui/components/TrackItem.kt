@@ -59,11 +59,14 @@ fun TrackItem(
     showDivider: Boolean = true,
     onShowOptionsAt: ((Offset) -> Unit)? = null,
 ) {
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val activeHighlight = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.14f else 0.09f)
-    val primaryTextColor = MaterialTheme.colorScheme.onSurface
-    val secondaryTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val accentColor = MaterialTheme.colorScheme.primary
+    val isMaterial = com.example.ui.theme.isMaterialAppearance
+    val matScheme = MaterialTheme.colorScheme
+    val isDark = matScheme.surface.luminance() < 0.5f
+    val activeHighlight = if (isMaterial) matScheme.primaryContainer.copy(alpha = 0.55f)
+    else matScheme.primary.copy(alpha = if (isDark) 0.14f else 0.09f)
+    val primaryTextColor = matScheme.onSurface
+    val secondaryTextColor = matScheme.onSurfaceVariant
+    val accentColor = matScheme.primary
 
     val codecText = track.codec ?: track.mimeType?.substringAfter("audio/")?.uppercase()
     val isLossless = codecText?.contains("FLAC", ignoreCase = true) == true ||
@@ -84,17 +87,22 @@ fun TrackItem(
         }
     }
     val heartTint by animateColorAsState(
-        targetValue = if (track.isFavorite) Color(0xFFFF375F) else secondaryTextColor.copy(alpha = 0.72f),
+        targetValue = if (track.isFavorite) {
+            if (isMaterial) matScheme.primary else Color(0xFFFF375F)
+        } else {
+            secondaryTextColor.copy(alpha = 0.72f)
+        },
         animationSpec = Motion.appear(),
         label = "trackHeartTint",
     )
 
+    val artCorner = if (isMaterial) com.example.ui.theme.MaterialTokens.radiusCover else 10.dp
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 2.dp)
-                .clip(RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(if (isMaterial) com.example.ui.theme.MaterialTokens.radiusControl else 14.dp))
                 .background(
                     when {
                         isPressed -> primaryTextColor.copy(alpha = 0.10f)
@@ -118,11 +126,13 @@ fun TrackItem(
                     contentDescription = "${track.title} cover",
                     modifier = Modifier
                         .size(50.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .border(
-                            width = 0.5.dp,
-                            color = Color.White.copy(alpha = if (isDark) 0.14f else 0.5f),
-                            shape = RoundedCornerShape(10.dp),
+                        .clip(RoundedCornerShape(artCorner))
+                        .then(
+                            if (isMaterial) Modifier else Modifier.border(
+                                width = 0.5.dp,
+                                color = Color.White.copy(alpha = if (isDark) 0.14f else 0.5f),
+                                shape = RoundedCornerShape(artCorner),
+                            )
                         ),
                 )
                 if (isCurrentTrack) {

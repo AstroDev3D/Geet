@@ -116,6 +116,9 @@ jobs:
               b"MornyePlaybackButton",
               b"MornyePlaybackTime",
               b"AppIconSwitcher",
+              b"AppAppearance",
+              b"ExpressiveNavigationBar",
+              b"MaterialPlayerLayout",
           ]
           found_bad = [s.decode() for s in forbidden if s in blob]
           missing_good = [s.decode() for s in required if s not in blob]
@@ -157,13 +160,11 @@ jobs:
         run: |
           NOTES="Direct non-debuggable Release APK built from GitHub \`main\` (${SHORT_SHA}), Version ${TAG#v}.
 
-          - **Clean production APK:** Built via \`assembleRelease\` (not debuggable) with **v1 + v2 + v3** APK signatures, 16KB page alignment, and the **same permanent certificate** (\`EC:F1:AE:BE:...:98:3A\`) as \`v2.1.0\` so updates install cleanly in place.
-          - **Removed unused SDK bloat:** Stripped unused Google Services / Firebase AI / AppCheck reCAPTCHA / Retrofit / OkHttp dependencies and removed debug-only exported test activities (\`PreviewActivity\`, \`ComponentActivity\`, \`FirebaseInitProvider\`, \`PlayCoreDialogWrapperActivity\`) from the manifest.
-          - **Bug fixes & stability:** Guarded \`lens()\` shape casts, fixed dark-smoked mini-player text contrast on bright covers, fixed rolling clock slot anchoring (\`9:59 → 10:00\`), eliminated per-frame \`Path\` allocations, added TalkBack button semantics, removed duplicate imports & deprecated API warnings, and aligned bottom chrome insets.
+          - **New Dual Appearance Mode (Regular / Material):** Switch anytime in **Settings → Appearance** between **Regular** (Geet's default smoked liquid-glass design, preserved verbatim) and **Material** (Mornye-inspired Material 3 Expressive redesign across the whole app). Persisted via DataStore and included in Backup & Restore.
+          - **Material 3 Expressive System:** Calibrated HSL/dynamic Material You tonal color schemes, \`surfaceContainerLowest..Highest\` hierarchy, AMOLED black compatibility, bold tight typography, floating expanding-pill \`ExpressiveNavigationBar\`, tonal \`FloatingMiniPlayer\`, \`MaterialPlayerLayout\` with artwork morph & press-widening transport controls, Material context menus, switches (with check thumb icon), sliders, chips, dialogs, and page transitions.
+          - **Clean production APK:** Built via \`assembleRelease\` (not debuggable) with **v1 + v2 + v3** APK signatures, 16KB page alignment, and the **same permanent certificate** (\`EC:F1:AE:BE:...:98:3A\`) as \`v2.1.0\`/\`v2.2.0\` so updates install cleanly in place with zero data loss.
 
-          **If Android shows \"App scan recommended\" / \"Something went wrong. App not installed.\":**
-          1. On **Google Play Protect**, tap **Scan app** (or **More details → Install anyway / Install without scanning**). Play Protect prompts once for any newly signed sideloaded APK.
-          2. If you still have an older copy of Geet (\`<= v2.0.0\`, signed with a random per-run key) installed—including in a **Work Profile**, **Private Space**, or uninstalled with **\"Keep app data\"**—completely remove that old copy once before installing \`${APK_NAME}\`. Every release from \`v2.1.0\` onward shares the same certificate and updates in place with zero data loss."
+          **Note on upgrades:** Releases from \`v2.1.0\` onward share the same signing certificate and update in place. If you still have an older \`<= v2.0.0\` build installed, uninstall it once before installing \`${APK_NAME}\`."
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$APK_NAME" --clobber
             gh release edit "$TAG" --title "Geet ${TAG}" --notes "$NOTES" --latest

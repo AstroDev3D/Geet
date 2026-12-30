@@ -277,6 +277,10 @@ class GeetSettingsRepository private constructor(
     }
 
     // --- Appearance & Personalisation ---
+    fun setAppAppearance(appearance: AppAppearance) = update {
+        it[SettingsPreferenceKeys.AppAppearanceKey] = appearance.name
+    }
+
     fun setAppFontFamily(family: AppFontFamily) = update {
         it[SettingsPreferenceKeys.AppFontFamilyKey] = family.name
     }
@@ -412,6 +416,7 @@ class GeetSettingsRepository private constructor(
                 appIconVariant = prefs[SettingsPreferenceKeys.AppIconVariantKey] ?: defaults.appIconVariant,
                 matchIconToAccent = prefs[SettingsPreferenceKeys.MatchIconToAccentKey] ?: defaults.matchIconToAccent,
 
+                appAppearance = parseEnum(prefs[SettingsPreferenceKeys.AppAppearanceKey], defaults.appAppearance),
                 appFontFamily = parseEnum(prefs[SettingsPreferenceKeys.AppFontFamilyKey], defaults.appFontFamily),
                 displayDensity = parseEnum(prefs[SettingsPreferenceKeys.DisplayDensityKey], defaults.displayDensity),
                 defaultStartTab = parseEnum(prefs[SettingsPreferenceKeys.DefaultStartTabKey], defaults.defaultStartTab),

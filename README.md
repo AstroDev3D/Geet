@@ -11,6 +11,11 @@
 
 ## Highlights
 
+### Dual Appearance Mode: Regular & Material 3 Expressive
+Switch anytime under **Settings → Appearance** (persisted via DataStore and included in Backup & Restore):
+- **Regular (default)** — Geet's smoked liquid-glass design, dual-stroke specular rims, velocity-carrying tab pill, and Pear-inspired Now Playing sheet.
+- **Material** — Full-app **Material 3 Expressive** redesign inspired by [Mornye](https://github.com/mornyeapp/Mornye)'s visual language, featuring calibrated HSL & Android 12+ wallpaper dynamic tonal schemes, `surfaceContainerLowest..Highest` hierarchy, pure AMOLED black compatibility, floating expanding-pill `ExpressiveNavigationBar`, tonal `FloatingMiniPlayer`, `MaterialPlayerLayout` with artwork scale/radius morph and press-widening transport controls, Material context menus, switches (with check thumb icon), sliders, chips, dialogs, and page transitions.
+
 ### Mornye (Beta) UI & Motion Language
 - **Floating Liquid Glass Navigation Bar** — Dual-stroke specular edge rims (`mornyeGlassRim`), velocity-carrying spring pill (`carrySpring`: 480 ms, 15% bounce) with release velocity handoff, and a lifted refractive lens that swells (`+28% W / +34% H`) during press, drag, and travel.
 - **Scroll-Minimizing Inline Mini-Player** — One surviving `FloatingMiniPlayer` instance morphs smoothly from full-width stacked (`56dp`) to an inline row (`52dp`) framed by the leading active-tab circle and trailing Search circle, with elastic capsule squash/stretch and early tab-label fade so text never clips mid-collapse.

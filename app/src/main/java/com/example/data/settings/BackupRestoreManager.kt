@@ -92,6 +92,7 @@ private data class BackupSettingsDto(
     val glassNavBarEnabled: Boolean = true,
     val glassMiniPlayerEnabled: Boolean = true,
     val glassPlayerEnabled: Boolean = true,
+    val appAppearance: String = AppAppearance.REGULAR.name,
     val appFontFamily: String = AppFontFamily.SYSTEM.name,
     val displayDensity: String = DisplayDensity.COMFORTABLE.name,
     val defaultStartTab: String = DefaultStartTab.HOME.name,
@@ -175,6 +176,7 @@ object BackupRestoreManager {
                 glassNavBarEnabled = s.glassNavBarEnabled,
                 glassMiniPlayerEnabled = s.glassMiniPlayerEnabled,
                 glassPlayerEnabled = s.glassPlayerEnabled,
+                appAppearance = s.appAppearance.name,
                 appFontFamily = s.appFontFamily.name,
                 displayDensity = s.displayDensity.name,
                 defaultStartTab = s.defaultStartTab.name,
@@ -234,6 +236,7 @@ object BackupRestoreManager {
                 glassNavBarEnabled = sDto.glassNavBarEnabled,
                 glassMiniPlayerEnabled = sDto.glassMiniPlayerEnabled,
                 glassPlayerEnabled = sDto.glassPlayerEnabled,
+                appAppearance = parseEnum(sDto.appAppearance, defaults.appAppearance),
                 appFontFamily = parseEnum(sDto.appFontFamily, defaults.appFontFamily),
                 displayDensity = parseEnum(sDto.displayDensity, defaults.displayDensity),
                 defaultStartTab = parseEnum(sDto.defaultStartTab, defaults.defaultStartTab),
@@ -379,6 +382,7 @@ object BackupRestoreManager {
                 prefs[SettingsPreferenceKeys.LiquidGlassNavBarEnabledKey] = s.glassNavBarEnabled
                 prefs[SettingsPreferenceKeys.LiquidGlassMiniPlayerEnabledKey] = s.glassMiniPlayerEnabled
                 prefs[SettingsPreferenceKeys.LiquidGlassPlayerEnabledKey] = s.glassPlayerEnabled
+                prefs[SettingsPreferenceKeys.AppAppearanceKey] = s.appAppearance.name
                 prefs[SettingsPreferenceKeys.AppFontFamilyKey] = s.appFontFamily.name
                 prefs[SettingsPreferenceKeys.DisplayDensityKey] = s.displayDensity.name
                 prefs[SettingsPreferenceKeys.DefaultStartTabKey] = s.defaultStartTab.name

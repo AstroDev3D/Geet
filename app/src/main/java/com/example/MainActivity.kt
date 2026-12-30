@@ -174,8 +174,9 @@ class MainActivity : ComponentActivity() {
                 ThemeMode.DARK -> true
             }
 
-            val glassConfig = remember(geetSettings, reduceBlur) {
-                geetSettings.toGlassEffectConfig(reduceBlurOverride = reduceBlur)
+            val isMaterialMode = geetSettings.appAppearance == com.example.data.settings.AppAppearance.MATERIAL
+            val glassConfig = remember(geetSettings, reduceBlur, isMaterialMode) {
+                geetSettings.toGlassEffectConfig(reduceBlurOverride = reduceBlur || isMaterialMode)
             }
             val glassAllowed = isGlassAllowed()
             val mornyeAccentColor = if (geetSettings.mornyeStyleEnabled && geetSettings.mornyeUseCustomAccent) {
@@ -183,14 +184,23 @@ class MainActivity : ComponentActivity() {
             } else {
                 null
             }
+            val materialUseDynamic = colorPalette == ThemePreferences.DEFAULT_COLOR_PALETTE && !geetSettings.mornyeUseCustomAccent
+            val materialSeedColor = if (geetSettings.mornyeUseCustomAccent) {
+                geetSettings.mornyeAccent.colorFor(isDarkTheme)
+            } else {
+                com.example.ui.theme.findPaletteInfo(colorPalette)?.primary
+            }
 
             OfflineMusicTheme(
                 darkTheme = isDarkTheme,
                 colorPalette = colorPalette,
                 amoledDark = amoledTheme,
                 fontFamily = geetSettings.appFontFamily,
+                appAppearance = geetSettings.appAppearance,
                 mornyeStyleEnabled = geetSettings.mornyeStyleEnabled,
                 mornyeAccentOverride = mornyeAccentColor,
+                materialUseDynamic = materialUseDynamic,
+                materialSeedColor = materialSeedColor,
             ) {
                 if (!settingsLoaded) {
                     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
@@ -218,7 +228,8 @@ class MainActivity : ComponentActivity() {
                 var subRouteOriginTab by remember { mutableIntStateOf(0) }
                 val scope = rememberCoroutineScope()
 
-                val captureBackdropEnabled = glassAllowed &&
+                val captureBackdropEnabled = !isMaterialMode &&
+                    glassAllowed &&
                     glassConfig.anyComponentEnabled &&
                     glassConfig.style != GlassStyle.TRANSPARENT
 
@@ -319,11 +330,12 @@ class MainActivity : ComponentActivity() {
                             val showMiniPlayer = currentTrack != null && currentRoute !in hiddenBarRoutes
 
                             val sysBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                            val bottomMargin = 6.dp
+                            val bottomMargin = if (isMaterialMode) 8.dp else 6.dp
+                            val miniH = if (isMaterialMode) 60.dp else 58.dp
                             val bottomInsetHeight = when {
-                                showBottomBar && showMiniPlayer -> sysBottom + bottomMargin + 64.dp + 8.dp + 58.dp + 20.dp
+                                showBottomBar && showMiniPlayer -> sysBottom + bottomMargin + 64.dp + 8.dp + miniH + 20.dp
                                 showBottomBar -> sysBottom + bottomMargin + 64.dp + 20.dp
-                                showMiniPlayer -> sysBottom + bottomMargin + 58.dp + 20.dp
+                                showMiniPlayer -> sysBottom + bottomMargin + miniH + 20.dp
                                 else -> sysBottom
                             }
                             val bottomInset = PaddingValues(bottom = bottomInsetHeight)
@@ -356,7 +368,10 @@ class MainActivity : ComponentActivity() {
                                 } else {
                                     scope.launch {
                                         if (reduceMotion) pagerState.scrollToPage(safeIndex)
-                                        else pagerState.animateScrollToPage(safeIndex, animationSpec = Motion.pearTabSpring(animSpeed))
+                                        else pagerState.animateScrollToPage(
+                                            safeIndex,
+                                            animationSpec = if (isMaterialMode) Motion.materialTabSpring(animSpeed) else Motion.pearTabSpring(animSpeed),
+                                        )
                                     }
                                 }
                             }
@@ -368,7 +383,10 @@ class MainActivity : ComponentActivity() {
                                     val safeIndex = index.coerceIn(0, navItems.lastIndex)
                                     scope.launch {
                                         if (reduceMotion) pagerState.scrollToPage(safeIndex)
-                                        else pagerState.animateScrollToPage(safeIndex, animationSpec = Motion.pearTabSpring(animSpeed))
+                                        else pagerState.animateScrollToPage(
+                                            safeIndex,
+                                            animationSpec = if (isMaterialMode) Motion.materialTabSpring(animSpeed) else Motion.pearTabSpring(animSpeed),
+                                        )
                                     }
                                 }
                             }
@@ -412,13 +430,25 @@ class MainActivity : ComponentActivity() {
                                             NavHost(
                                                 navController = navController,
                                                 startDestination = ROUTE_TABS,
-                                                enterTransition = { Motion.pearPageEnter(forward = true, reduceMotion = reduceMotion, speed = animSpeed) },
-                                                exitTransition = { Motion.pearPageExit(forward = true, reduceMotion = reduceMotion, speed = animSpeed) },
-                                                popEnterTransition = { Motion.pearPageEnter(forward = false, reduceMotion = reduceMotion, speed = animSpeed) },
-                                                popExitTransition = { Motion.pearPageExit(forward = false, reduceMotion = reduceMotion, speed = animSpeed) },
+                                                enterTransition = {
+                                                    if (isMaterialMode) Motion.materialPageEnter(forward = true, reduceMotion = reduceMotion, speed = animSpeed)
+                                                    else Motion.pearPageEnter(forward = true, reduceMotion = reduceMotion, speed = animSpeed)
+                                                },
+                                                exitTransition = {
+                                                    if (isMaterialMode) Motion.materialPageExit(forward = true, reduceMotion = reduceMotion, speed = animSpeed)
+                                                    else Motion.pearPageExit(forward = true, reduceMotion = reduceMotion, speed = animSpeed)
+                                                },
+                                                popEnterTransition = {
+                                                    if (isMaterialMode) Motion.materialPageEnter(forward = false, reduceMotion = reduceMotion, speed = animSpeed)
+                                                    else Motion.pearPageEnter(forward = false, reduceMotion = reduceMotion, speed = animSpeed)
+                                                },
+                                                popExitTransition = {
+                                                    if (isMaterialMode) Motion.materialPageExit(forward = false, reduceMotion = reduceMotion, speed = animSpeed)
+                                                    else Motion.pearPageExit(forward = false, reduceMotion = reduceMotion, speed = animSpeed)
+                                                },
                                                 modifier = Modifier.fillMaxSize(),
                                             ) {
-                                            // Primary tabs synced to Mornye nav bar (0.92f scale + soft rounded card morph)
+                                            // Primary tabs synced to active appearance motion (Regular: Mornye card morph; Material: 0.92 zoom-fade)
                                             composable(ROUTE_TABS) {
                                                 HorizontalPager(
                                                     state = pagerState,
@@ -433,16 +463,24 @@ class MainActivity : ComponentActivity() {
                                                             .graphicsLayer {
                                                                 val offset = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
                                                                 val d = abs(offset).coerceAtMost(1f)
-                                                                val inFlight = (d * 2f).coerceAtMost(1f) * (1f - (d - 0.5f).coerceAtLeast(0f))
-                                                                val s = 1f - 0.08f * (d * 2f).coerceAtMost(1f)
-                                                                scaleX = s
-                                                                scaleY = s
-                                                                alpha = 1f - 0.42f * d
-                                                                if (d > 0.001f) {
-                                                                    shape = RoundedCornerShape((32f * inFlight.coerceAtLeast(0.6f)).dp)
-                                                                    clip = true
-                                                                } else {
+                                                                if (isMaterialMode) {
+                                                                    val s = 1f - 0.08f * d
+                                                                    scaleX = s
+                                                                    scaleY = s
+                                                                    alpha = 1f - 0.65f * d
                                                                     clip = false
+                                                                } else {
+                                                                    val inFlight = (d * 2f).coerceAtMost(1f) * (1f - (d - 0.5f).coerceAtLeast(0f))
+                                                                    val s = 1f - 0.08f * (d * 2f).coerceAtMost(1f)
+                                                                    scaleX = s
+                                                                    scaleY = s
+                                                                    alpha = 1f - 0.42f * d
+                                                                    if (d > 0.001f) {
+                                                                        shape = RoundedCornerShape((32f * inFlight.coerceAtLeast(0.6f)).dp)
+                                                                        clip = true
+                                                                    } else {
+                                                                        clip = false
+                                                                    }
                                                                 }
                                                             }
                                                             .background(baseBg),
@@ -541,7 +579,7 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
 
-                                    // 2. Pear Music scroll-edge dissolves
+                                    // 2. Scroll-edge dissolves
                                     Box(
                                         Modifier
                                             .align(Alignment.TopCenter)
@@ -563,41 +601,76 @@ class MainActivity : ComponentActivity() {
                                         )
                                     }
 
-                                    // 3. Unified Mornye smoked-glass floating capsules + scroll-morphing inline mini-player
-                                    PearBottomChrome(
-                                        items = navItems,
-                                        pagerState = pagerState,
-                                        showNavigationBar = showBottomBar,
-                                        showPlayerAccessory = showMiniPlayer,
-                                        isMinimized = floatingNavScrollConnection.isScrollingDown && !isOnSubRoute,
-                                        isReducedTransparency = reduceBlur,
-                                        isOnSubRoute = isOnSubRoute,
-                                        highlightTabIndex = if (isOnSubRoute) subRouteOriginTab else null,
-                                        onSelect = selectTab,
-                                        onPreview = previewTab,
-                                        onExpandBar = { floatingNavScrollConnection.reset() },
-                                        onSearchClick = {
-                                            librarySearchRequestId++
-                                            selectTab(1)
-                                        },
-                                        backdropFrozen = backdropFrozenProvider,
-                                        playerAccessory = { compact ->
-                                            FloatingMiniPlayer(
-                                                trackViewModel = trackViewModel,
-                                                onExpandPlayer = {
-                                                    trackViewModel.showPlayerBottomSheet()
-                                                    playerSheetState.expandSoft()
-                                                },
-                                                sheetState = playerSheetState,
-                                                compact = compact,
-                                                backdropFrozen = backdropFrozenProvider,
-                                            )
-                                        },
-                                        modifier = Modifier
-                                            .align(Alignment.BottomCenter)
-                                            .padding(horizontal = 14.dp)
-                                            .padding(bottom = sysBottom + bottomMargin),
-                                    )
+                                    // 3. Bottom chrome: Regular (Mornye smoked-glass) vs Material 3 Expressive floating bar
+                                    if (isMaterialMode) {
+                                        com.example.ui.components.ExpressiveNavigationBar(
+                                            items = navItems,
+                                            pagerState = pagerState,
+                                            showNavigationBar = showBottomBar,
+                                            showPlayerAccessory = showMiniPlayer,
+                                            isMinimized = floatingNavScrollConnection.isScrollingDown && !isOnSubRoute,
+                                            isReducedTransparency = reduceBlur,
+                                            isOnSubRoute = isOnSubRoute,
+                                            highlightTabIndex = if (isOnSubRoute) subRouteOriginTab else null,
+                                            onSelect = selectTab,
+                                            onExpandBar = { floatingNavScrollConnection.reset() },
+                                            onSearchClick = {
+                                                librarySearchRequestId++
+                                                selectTab(1)
+                                            },
+                                            playerAccessory = { compact ->
+                                                FloatingMiniPlayer(
+                                                    trackViewModel = trackViewModel,
+                                                    onExpandPlayer = {
+                                                        trackViewModel.showPlayerBottomSheet()
+                                                        playerSheetState.expandSoft()
+                                                    },
+                                                    sheetState = playerSheetState,
+                                                    compact = compact,
+                                                    backdropFrozen = backdropFrozenProvider,
+                                                )
+                                            },
+                                            modifier = Modifier
+                                                .align(Alignment.BottomCenter)
+                                                .padding(horizontal = com.example.ui.theme.MaterialTokens.navSideMargin)
+                                                .padding(bottom = sysBottom + bottomMargin),
+                                        )
+                                    } else {
+                                        PearBottomChrome(
+                                            items = navItems,
+                                            pagerState = pagerState,
+                                            showNavigationBar = showBottomBar,
+                                            showPlayerAccessory = showMiniPlayer,
+                                            isMinimized = floatingNavScrollConnection.isScrollingDown && !isOnSubRoute,
+                                            isReducedTransparency = reduceBlur,
+                                            isOnSubRoute = isOnSubRoute,
+                                            highlightTabIndex = if (isOnSubRoute) subRouteOriginTab else null,
+                                            onSelect = selectTab,
+                                            onPreview = previewTab,
+                                            onExpandBar = { floatingNavScrollConnection.reset() },
+                                            onSearchClick = {
+                                                librarySearchRequestId++
+                                                selectTab(1)
+                                            },
+                                            backdropFrozen = backdropFrozenProvider,
+                                            playerAccessory = { compact ->
+                                                FloatingMiniPlayer(
+                                                    trackViewModel = trackViewModel,
+                                                    onExpandPlayer = {
+                                                        trackViewModel.showPlayerBottomSheet()
+                                                        playerSheetState.expandSoft()
+                                                    },
+                                                    sheetState = playerSheetState,
+                                                    compact = compact,
+                                                    backdropFrozen = backdropFrozenProvider,
+                                                )
+                                            },
+                                            modifier = Modifier
+                                                .align(Alignment.BottomCenter)
+                                                .padding(horizontal = 14.dp)
+                                                .padding(bottom = sysBottom + bottomMargin),
+                                        )
+                                    }
                                     }
 
                                     // 3b. App-wide Pear Music Liquid Glass three-dot context menu overlay

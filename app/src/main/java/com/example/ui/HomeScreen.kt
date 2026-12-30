@@ -150,58 +150,64 @@ fun HomeScreen(
         backdropUrl = backdropCover,
         backdropGlow = true,
         trailing = {
+            val isMaterial = com.example.ui.theme.isMaterialAppearance
+            val matScheme = androidx.compose.material3.MaterialTheme.colorScheme
+            val btnSize = if (isMaterial) 42.dp else 38.dp
+            val btnBg = if (isMaterial) matScheme.surfaceContainerHigh
+            else if (c.isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f)
+            val rimMod = if (isMaterial) Modifier else Modifier.border(0.6.dp, Color.White.copy(alpha = if (c.isDark) 0.22f else 0.55f), CircleShape)
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
                     Modifier
-                        .size(38.dp)
+                        .size(btnSize)
                         .testTag("home_liked_button")
                         .bounceClick(pressedScale = 0.88f, onClick = onNavigateToLiked)
                         .clip(CircleShape)
-                        .background(if (c.isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f))
-                        .border(0.6.dp, Color.White.copy(alpha = if (c.isDark) 0.22f else 0.55f), CircleShape),
+                        .background(btnBg)
+                        .then(rimMod),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Favorite,
                         contentDescription = "Liked Songs",
-                        tint = Color(0xFFFF375F),
+                        tint = if (isMaterial) matScheme.primary else Color(0xFFFF375F),
                         modifier = Modifier.size(19.dp),
                     )
                 }
                 Box(
                     Modifier
-                        .size(38.dp)
+                        .size(btnSize)
                         .testTag("home_recent_button")
                         .bounceClick(pressedScale = 0.88f, onClick = onNavigateToRecent)
                         .clip(CircleShape)
-                        .background(if (c.isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f))
-                        .border(0.6.dp, Color.White.copy(alpha = if (c.isDark) 0.22f else 0.55f), CircleShape),
+                        .background(btnBg)
+                        .then(rimMod),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.History,
                         contentDescription = "Recently Played",
-                        tint = Color(0xFF3A8BFF),
+                        tint = if (isMaterial) matScheme.secondary else Color(0xFF3A8BFF),
                         modifier = Modifier.size(20.dp),
                     )
                 }
                 Box(
                     Modifier
-                        .size(38.dp)
+                        .size(btnSize)
                         .testTag("home_settings_button")
                         .bounceClick(pressedScale = 0.88f, onClick = onNavigateToSettings)
                         .clip(CircleShape)
-                        .background(if (c.isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f))
-                        .border(0.6.dp, Color.White.copy(alpha = if (c.isDark) 0.22f else 0.55f), CircleShape),
+                        .background(btnBg)
+                        .then(rimMod),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Settings,
                         contentDescription = "Settings",
-                        tint = c.label,
+                        tint = if (isMaterial) matScheme.onSurface else c.label,
                         modifier = Modifier.size(19.dp),
                     )
                 }
@@ -440,6 +446,8 @@ private fun HomePlaylistCard(
     onClick: () -> Unit,
 ) {
     val c = AppTheme.colors
+    val isMaterial = com.example.ui.theme.isMaterialAppearance
+    val cardCorner = if (isMaterial) com.example.ui.theme.MaterialTokens.radiusCover else 18.dp
     Column(
         modifier = Modifier
             .width(142.dp)
@@ -448,12 +456,14 @@ private fun HomePlaylistCard(
         Box(
             modifier = Modifier
                 .size(142.dp)
-                .clip(RoundedCornerShape(18.dp))
+                .clip(RoundedCornerShape(cardCorner))
                 .background(Brush.linearGradient(fallbackGradient))
-                .border(
-                    width = 0.6.dp,
-                    color = Color.White.copy(alpha = if (c.isDark) 0.18f else 0.40f),
-                    shape = RoundedCornerShape(18.dp),
+                .then(
+                    if (isMaterial) Modifier else Modifier.border(
+                        width = 0.6.dp,
+                        color = Color.White.copy(alpha = if (c.isDark) 0.18f else 0.40f),
+                        shape = RoundedCornerShape(cardCorner),
+                    )
                 ),
             contentAlignment = Alignment.Center,
         ) {

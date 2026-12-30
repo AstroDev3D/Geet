@@ -215,11 +215,16 @@ fun PearScreenScaffold(
     val scrolled by remember {
         derivedStateOf { state.firstVisibleItemIndex > 0 || state.firstVisibleItemScrollOffset > 4 }
     }
-    val bg = AppTheme.colors.background
-    val tinted = backdropUrl != null
+    val isMaterial = com.example.ui.theme.isMaterialAppearance
+    val matScheme = androidx.compose.material3.MaterialTheme.colorScheme
+    val bg = if (isMaterial) matScheme.background else AppTheme.colors.background
+    val tinted = !isMaterial && backdropUrl != null
 
     Box(modifier.fillMaxSize().background(bg)) {
-        Box(Modifier.fillMaxSize().glassSource(backdrop, bg)) {
+        Box(
+            if (isMaterial) Modifier.fillMaxSize()
+            else Modifier.fillMaxSize().glassSource(backdrop, bg),
+        ) {
             if (tinted) {
                 TintedBackdrop(backdropUrl, glow = backdropGlow) {
                     if (state.firstVisibleItemIndex == 0) state.firstVisibleItemScrollOffset.toFloat() else 2000f
@@ -268,6 +273,8 @@ fun PearInlineTitleBar(
     scrolled: Boolean = visible,
     tint: Color? = null,
 ) {
+    val isMaterial = com.example.ui.theme.isMaterialAppearance
+    val matScheme = androidx.compose.material3.MaterialTheme.colorScheme
     val c = AppTheme.colors
     val edge by animateFloatAsState(if (scrolled || visible) 1f else 0f, tween(220), label = "pearEdge")
     val text by animateFloatAsState(if (visible) 1f else 0f, tween(200), label = "pearTitle")
@@ -276,21 +283,30 @@ fun PearInlineTitleBar(
         Modifier
             .fillMaxWidth()
             .graphicsLayer { alpha = edge }
-            .scrollEdge(
-                backdrop = backdrop,
-                tint = tint ?: c.background.copy(alpha = if (c.isDark) 0.62f else 0.72f),
-                blur = 24.dp,
-                fade = 26.dp,
+            .then(
+                if (isMaterial) {
+                    Modifier.background(matScheme.surfaceContainer.copy(alpha = 0.96f))
+                } else {
+                    Modifier.scrollEdge(
+                        backdrop = backdrop,
+                        tint = tint ?: c.background.copy(alpha = if (c.isDark) 0.62f else 0.72f),
+                        blur = 24.dp,
+                        fade = 26.dp,
+                    )
+                }
             )
             .statusBarsPadding()
-            .padding(bottom = 26.dp)
+            .padding(bottom = if (isMaterial) 0.dp else 26.dp)
             .height(PearNavBarHeight),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = title,
-            style = AppTheme.type.headline.copy(fontWeight = FontWeight.SemiBold),
-            color = c.label,
+            style = if (isMaterial) androidx.compose.material3.MaterialTheme.typography.titleLarge.copy(
+                fontSize = com.example.ui.theme.MaterialTokens.headerCollapsedTitleSize,
+                fontWeight = FontWeight.Bold,
+            ) else AppTheme.type.headline.copy(fontWeight = FontWeight.SemiBold),
+            color = if (isMaterial) matScheme.onSurface else c.label,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
@@ -315,7 +331,22 @@ fun PearGlassIconButton(
     size: Dp = 44.dp,
     iconSize: Dp = 26.dp,
 ) {
+    val isMaterial = com.example.ui.theme.isMaterialAppearance
+    val matScheme = androidx.compose.material3.MaterialTheme.colorScheme
     val c = AppTheme.colors
+    if (isMaterial) {
+        Box(
+            modifier
+                .size(size.coerceAtLeast(com.example.ui.theme.MaterialTokens.minTouchTarget))
+                .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+                .clip(CircleShape)
+                .background(matScheme.surfaceContainerHigh),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, description, tint = matScheme.onSurface, modifier = Modifier.size(iconSize))
+        }
+        return
+    }
     Box(
         modifier
             .size(size)
@@ -405,19 +436,21 @@ fun PearArtwork(
     modifier: Modifier = Modifier,
     corner: Dp = 8.dp,
 ) {
+    val isMaterial = com.example.ui.theme.isMaterialAppearance
+    val matScheme = androidx.compose.material3.MaterialTheme.colorScheme
     val c = AppTheme.colors
-    val shape = RoundedCornerShape(corner)
+    val shape = RoundedCornerShape(if (isMaterial && corner < 12.dp) com.example.ui.theme.MaterialTokens.radiusCover else corner)
     Box(
         modifier
             .clip(shape)
-            .background(c.elevated)
-            .border(0.5.dp, c.separator.copy(alpha = 0.35f), shape),
+            .background(if (isMaterial) matScheme.surfaceContainerHigh else c.elevated)
+            .then(if (isMaterial) Modifier else Modifier.border(0.5.dp, c.separator.copy(alpha = 0.35f), shape)),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             Icons.Rounded.MusicNote,
             null,
-            tint = c.tertiaryLabel,
+            tint = if (isMaterial) matScheme.onSurfaceVariant.copy(alpha = 0.55f) else c.tertiaryLabel,
             modifier = Modifier.fillMaxSize(0.38f),
         )
         if (!coverUrl.isNullOrBlank()) {
@@ -430,7 +463,7 @@ fun PearArtwork(
     }
 }
 
-/** iOS 26/27 filter capsules: scrolling row of pills, active fills with label color. */
+/** iOS 26/27 filter capsules (Regular) or Material 3 Expressive tonal stadium pills (Material). */
 @Composable
 fun <T> PearFilterChips(
     options: List<T>,
@@ -440,6 +473,8 @@ fun <T> PearFilterChips(
     modifier: Modifier = Modifier,
     edge: Dp = PearGutter,
 ) {
+    val isMaterial = com.example.ui.theme.isMaterialAppearance
+    val matScheme = androidx.compose.material3.MaterialTheme.colorScheme
     val haptic = LocalHapticFeedback.current
     val state = rememberLazyListState()
     val index = options.indexOf(selected).coerceAtLeast(0)
@@ -454,32 +489,44 @@ fun <T> PearFilterChips(
             val isSelected = option == selected
             val c = AppTheme.colors
             val bg by animateColorAsState(
-                if (isSelected) c.label else if (c.isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.06f),
+                when {
+                    isMaterial && isSelected -> matScheme.secondaryContainer
+                    isMaterial -> matScheme.surfaceContainerLow
+                    isSelected -> c.label
+                    c.isDark -> Color.White.copy(alpha = 0.10f)
+                    else -> Color.Black.copy(alpha = 0.06f)
+                },
                 tween(180),
                 label = "pearChipBg",
             )
             val fg by animateColorAsState(
-                if (isSelected) c.background else c.label,
+                when {
+                    isMaterial && isSelected -> matScheme.onSecondaryContainer
+                    isMaterial -> matScheme.onSurfaceVariant
+                    isSelected -> c.background
+                    else -> c.label
+                },
                 tween(180),
                 label = "pearChipFg",
             )
             Box(
                 Modifier
-                    .height(34.dp)
+                    .height(if (isMaterial) 36.dp else 34.dp)
                     .bounceClick(pressedScale = 0.92f) {
                         if (!isSelected) {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onSelect(option)
                         }
                     }
-                    .clip(RoundedCornerShape(17.dp))
+                    .clip(CircleShape)
                     .background(bg)
-                    .padding(horizontal = 15.dp),
+                    .padding(horizontal = 16.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     label(option),
-                    style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold),
+                    style = if (isMaterial) androidx.compose.material3.MaterialTheme.typography.labelLarge
+                    else AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold),
                     color = fg,
                     maxLines = 1,
                 )
@@ -488,7 +535,7 @@ fun <T> PearFilterChips(
     }
 }
 
-/** Pill search field matching Pear Music's SearchScreen & Library FindField. */
+/** Pill search field matching Pear Music (Regular) or borderless M3 `surfaceContainerHigh` 28dp pill (Material). */
 @Composable
 fun PearSearchField(
     value: String,
@@ -497,24 +544,37 @@ fun PearSearchField(
     modifier: Modifier = Modifier,
     onSearch: () -> Unit = {},
 ) {
+    val isMaterial = com.example.ui.theme.isMaterialAppearance
+    val matScheme = androidx.compose.material3.MaterialTheme.colorScheme
     val c = AppTheme.colors
+    val height = if (isMaterial) 48.dp else 44.dp
+    val corner = if (isMaterial) com.example.ui.theme.MaterialTokens.radiusSheet else 22.dp
     Row(
         modifier
             .fillMaxWidth()
-            .height(44.dp)
-            .clip(RoundedCornerShape(22.dp))
-            .background(if (c.isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.055f))
-            .padding(horizontal = 14.dp),
+            .height(height)
+            .clip(RoundedCornerShape(corner))
+            .background(
+                if (isMaterial) matScheme.surfaceContainerHigh
+                else if (c.isDark) Color.White.copy(alpha = 0.10f)
+                else Color.Black.copy(alpha = 0.055f)
+            )
+            .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Icons.Rounded.Search, null, tint = c.secondaryLabel, modifier = Modifier.size(22.dp))
-        Spacer(Modifier.width(8.dp))
+        Icon(
+            Icons.Rounded.Search,
+            null,
+            tint = if (isMaterial) matScheme.onSurfaceVariant else c.secondaryLabel,
+            modifier = Modifier.size(22.dp),
+        )
+        Spacer(Modifier.width(10.dp))
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
             if (value.isEmpty()) {
                 Text(
                     placeholder,
-                    style = AppTheme.type.body,
-                    color = c.secondaryLabel,
+                    style = if (isMaterial) androidx.compose.material3.MaterialTheme.typography.bodyLarge else AppTheme.type.body,
+                    color = if (isMaterial) matScheme.onSurfaceVariant else c.secondaryLabel,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -523,8 +583,9 @@ fun PearSearchField(
                 value = value,
                 onValueChange = onValueChange,
                 singleLine = true,
-                textStyle = AppTheme.type.body.copy(color = c.label),
-                cursorBrush = SolidColor(c.accent),
+                textStyle = (if (isMaterial) androidx.compose.material3.MaterialTheme.typography.bodyLarge else AppTheme.type.body)
+                    .copy(color = if (isMaterial) matScheme.onSurface else c.label),
+                cursorBrush = SolidColor(if (isMaterial) matScheme.primary else c.accent),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { onSearch() }),
                 modifier = Modifier.fillMaxWidth(),
@@ -534,7 +595,7 @@ fun PearSearchField(
             Icon(
                 Icons.Rounded.Cancel,
                 contentDescription = "Clear",
-                tint = c.secondaryLabel,
+                tint = if (isMaterial) matScheme.onSurfaceVariant else c.secondaryLabel,
                 modifier = Modifier
                     .size(20.dp)
                     .clickable { onValueChange("") },
@@ -547,7 +608,19 @@ fun pearGlassCardTint(dark: Boolean) = if (dark) Color.White.copy(alpha = 0.09f)
 
 @Composable
 fun PearGlassGroup(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val isMaterial = com.example.ui.theme.isMaterialAppearance
+    val matScheme = androidx.compose.material3.MaterialTheme.colorScheme
     val c = AppTheme.colors
+    if (isMaterial) {
+        Column(
+            modifier
+                .padding(horizontal = PearGutter)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(com.example.ui.theme.MaterialTokens.radiusCard))
+                .background(matScheme.surfaceContainerLow),
+        ) { content() }
+        return
+    }
     Column(
         modifier
             .padding(horizontal = PearGutter)
@@ -556,7 +629,7 @@ fun PearGlassGroup(modifier: Modifier = Modifier, content: @Composable () -> Uni
     ) { content() }
 }
 
-/** Play / Shuffle dual pill row matching Pear Music Common.kt. */
+/** Play / Shuffle dual pill row matching Pear Music (Regular) or M3 Expressive primary/secondaryContainer (Material). */
 @Composable
 fun PearPlayShuffleButtons(
     onPlay: () -> Unit,
@@ -565,7 +638,7 @@ fun PearPlayShuffleButtons(
 ) {
     Row(
         modifier.fillMaxWidth().padding(horizontal = PearGutter),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         PearActionPill(Icons.Rounded.PlayArrow, "Play", onPlay, Modifier.weight(1f), primary = true)
         PearActionPill(Icons.Rounded.Shuffle, "Shuffle", onShuffle, Modifier.weight(1f), primary = false)
@@ -580,27 +653,39 @@ private fun PearActionPill(
     modifier: Modifier,
     primary: Boolean,
 ) {
+    val isMaterial = com.example.ui.theme.isMaterialAppearance
+    val matScheme = androidx.compose.material3.MaterialTheme.colorScheme
     val c = AppTheme.colors
+    val bg = when {
+        isMaterial && primary -> matScheme.primary
+        isMaterial -> matScheme.secondaryContainer
+        primary -> c.accent
+        c.isDark -> Color.White.copy(alpha = 0.11f)
+        else -> Color.Black.copy(alpha = 0.055f)
+    }
+    val fg = when {
+        isMaterial && primary -> matScheme.onPrimary
+        isMaterial -> matScheme.onSecondaryContainer
+        primary -> Color.White
+        else -> c.accent
+    }
     Row(
         modifier
             .height(48.dp)
             .bounceClick(onClick = onClick)
             .clip(CircleShape)
-            .background(
-                if (primary) c.accent
-                else if (c.isDark) Color.White.copy(alpha = 0.11f)
-                else Color.Black.copy(alpha = 0.055f)
-            )
-            .padding(horizontal = 12.dp),
+            .background(bg)
+            .padding(horizontal = 14.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, tint = if (primary) Color.White else c.accent, modifier = Modifier.size(22.dp))
+        Icon(icon, null, tint = fg, modifier = Modifier.size(22.dp))
         Spacer(Modifier.width(6.dp))
         Text(
             label,
-            style = AppTheme.type.headline,
-            color = if (primary) Color.White else c.accent,
+            style = if (isMaterial) androidx.compose.material3.MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+            else AppTheme.type.headline,
+            color = fg,
             maxLines = 1,
             softWrap = false,
             overflow = TextOverflow.Ellipsis,
@@ -616,24 +701,54 @@ fun PearEmptyState(
     modifier: Modifier = Modifier,
     action: Pair<String, () -> Unit>? = null,
 ) {
+    val isMaterial = com.example.ui.theme.isMaterialAppearance
+    val matScheme = androidx.compose.material3.MaterialTheme.colorScheme
     val c = AppTheme.colors
     Column(
         modifier.fillMaxWidth().padding(horizontal = 40.dp, vertical = 64.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(icon, null, tint = c.tertiaryLabel, modifier = Modifier.size(56.dp))
-        Spacer(Modifier.height(14.dp))
-        Text(title, style = AppTheme.type.title3, color = c.label, textAlign = TextAlign.Center)
+        if (isMaterial) {
+            Box(
+                modifier = Modifier
+                    .size(72.dp)
+                    .clip(CircleShape)
+                    .background(matScheme.primaryContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(icon, null, tint = matScheme.onPrimaryContainer, modifier = Modifier.size(34.dp))
+            }
+        } else {
+            Icon(icon, null, tint = c.tertiaryLabel, modifier = Modifier.size(56.dp))
+        }
+        Spacer(Modifier.height(16.dp))
+        Text(
+            title,
+            style = if (isMaterial) androidx.compose.material3.MaterialTheme.typography.titleLarge else AppTheme.type.title3,
+            color = if (isMaterial) matScheme.onSurface else c.label,
+            textAlign = TextAlign.Center,
+        )
         Spacer(Modifier.height(6.dp))
-        Text(message, style = AppTheme.type.subhead, color = c.secondaryLabel, textAlign = TextAlign.Center)
+        Text(
+            message,
+            style = if (isMaterial) androidx.compose.material3.MaterialTheme.typography.bodyMedium else AppTheme.type.subhead,
+            color = if (isMaterial) matScheme.onSurfaceVariant else c.secondaryLabel,
+            textAlign = TextAlign.Center,
+        )
         if (action != null) {
             Spacer(Modifier.height(18.dp))
-            Text(
-                action.first,
-                style = AppTheme.type.headline,
-                color = c.accent,
-                modifier = Modifier.clickable(onClick = action.second).padding(8.dp),
-            )
+            if (isMaterial) {
+                androidx.compose.material3.FilledTonalButton(onClick = action.second) {
+                    Text(action.first)
+                }
+            } else {
+                Text(
+                    action.first,
+                    style = AppTheme.type.headline,
+                    color = c.accent,
+                    modifier = Modifier.clickable(onClick = action.second).padding(8.dp),
+                )
+            }
         }
     }
 }

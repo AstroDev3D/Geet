@@ -404,14 +404,16 @@ fun PlayerContextMenuLayer(
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
+    val isMaterial = com.example.ui.theme.isMaterialAppearance
+    val matScheme = androidx.compose.material3.MaterialTheme.colorScheme
     Box(modifier.fillMaxSize()) {
-        // Dreamy blurred scrim over live screen behind menu
+        // Dreamy blurred scrim in Regular mode; clean Material scrim in Material mode
         Box(
             Modifier
                 .fillMaxSize()
                 .graphicsLayer { alpha = progress.value.coerceIn(0f, 1f) }
                 .then(
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    if (!isMaterial && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                         Modifier.blurredBackdrop(backdrop, 26.dp)
                     } else {
                         Modifier
@@ -419,7 +421,7 @@ fun PlayerContextMenuLayer(
                 )
                 .pointerInput(Unit) { detectTapGestures { controller.dismissMenu() } },
         ) {
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && !fallbackArtworkUrl.isNullOrBlank()) {
+            if (!isMaterial && Build.VERSION.SDK_INT < Build.VERSION_CODES.S && !fallbackArtworkUrl.isNullOrBlank()) {
                 PearBlurredImage(
                     coverData = fallbackArtworkUrl,
                     blurWidth = 48,
@@ -436,6 +438,7 @@ fun PlayerContextMenuLayer(
                     .fillMaxSize()
                     .background(
                         when {
+                            isMaterial -> matScheme.scrim.copy(alpha = if (dark) 0.48f else 0.28f)
                             dark && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> Color.Black.copy(alpha = 0.22f)
                             dark -> Color.Black.copy(alpha = 0.48f)
                             Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> Color.Black.copy(alpha = 0.14f)
@@ -519,15 +522,19 @@ private fun PearMenuPanel(
     dark: Boolean,
     onAction: (PearMenuAction) -> Unit,
 ) {
+    val isMaterial = com.example.ui.theme.isMaterialAppearance
+    val matScheme = androidx.compose.material3.MaterialTheme.colorScheme
     val haptic = LocalHapticFeedback.current
-    val shape = RoundedCornerShape(26.dp)
+    val corner = if (isMaterial) 24.dp else 26.dp
+    val shape = RoundedCornerShape(corner)
     val scroll = rememberScrollState()
     var panelBounds by remember { mutableStateOf(Rect.Zero) }
     val hovered = controller.selected
     val density = LocalDensity.current
-    val primaryInk = if (dark) Color.White else Color(0xFF1C1C1E)
-    val secondaryInk = primaryInk.copy(alpha = if (dark) 0.68f else 0.60f)
-    val dividerColor = if (dark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.10f)
+    val primaryInk = if (isMaterial) matScheme.onSurface else if (dark) Color.White else Color(0xFF1C1C1E)
+    val secondaryInk = if (isMaterial) matScheme.onSurfaceVariant else primaryInk.copy(alpha = if (dark) 0.68f else 0.60f)
+    val dividerColor = if (isMaterial) matScheme.outlineVariant.copy(alpha = 0.6f)
+    else if (dark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.10f)
 
     LaunchedEffect(density) {
         controller.stepY = with(density) { 30.dp.toPx() }
@@ -550,12 +557,18 @@ private fun PearMenuPanel(
         Modifier
             .width(268.dp)
             .shadow(
-                elevation = 36.dp,
+                elevation = if (isMaterial) 12.dp else 36.dp,
                 shape = shape,
                 ambientColor = Color.Black.copy(alpha = if (dark) 0.38f else 0.16f),
                 spotColor = Color.Black.copy(alpha = if (dark) 0.50f else 0.22f),
             )
-            .pearLiquidGlass(backdrop, menuGlass(dark = dark), corner = 26.dp)
+            .then(
+                if (isMaterial) {
+                    Modifier.background(matScheme.surfaceContainerHigh, shape)
+                } else {
+                    Modifier.pearLiquidGlass(backdrop, menuGlass(dark = dark), corner = 26.dp)
+                }
+            )
             .clip(shape)
             .onGloballyPositioned { panelBounds = it.boundsInRoot() }
             .verticalScroll(scroll),
@@ -568,7 +581,7 @@ private fun PearMenuPanel(
                 if (spec.artworkUrl != null) {
                     PearArtwork(
                         coverUrl = spec.artworkUrl,
-                        corner = if (spec.roundArtwork) 22.dp else 8.dp,
+                        corner = if (spec.roundArtwork) 22.dp else if (isMaterial) 10.dp else 8.dp,
                         modifier = Modifier.size(44.dp),
                     )
                     Spacer(Modifier.width(12.dp))
@@ -596,7 +609,12 @@ private fun PearMenuPanel(
         }
 
         if (spec.quick.isNotEmpty()) {
-            Row(Modifier.fillMaxWidth().height(74.dp)) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .height(74.dp)
+                    .then(if (isMaterial) Modifier.background(matScheme.secondaryContainer.copy(alpha = 0.45f)) else Modifier),
+            ) {
                 spec.quick.forEachIndexed { i, action ->
                     PearQuickButton(
                         action = action,
@@ -643,22 +661,38 @@ private fun Modifier.pearMenuTarget(
 
 @Composable
 private fun PearMenuHairline(inset: androidx.compose.ui.unit.Dp = 0.dp, dark: Boolean = true) {
+    val isMaterial = com.example.ui.theme.isMaterialAppearance
+    val matScheme = androidx.compose.material3.MaterialTheme.colorScheme
     Box(
         Modifier
             .padding(start = inset)
             .fillMaxWidth()
             .height(0.5.dp)
-            .background(if (dark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.10f)),
+            .background(
+                when {
+                    isMaterial -> matScheme.outlineVariant.copy(alpha = 0.65f)
+                    dark -> Color.White.copy(alpha = 0.12f)
+                    else -> Color.Black.copy(alpha = 0.10f)
+                }
+            ),
     )
 }
 
 @Composable
 private fun PearGroupGap(dark: Boolean = true) {
+    val isMaterial = com.example.ui.theme.isMaterialAppearance
+    val matScheme = androidx.compose.material3.MaterialTheme.colorScheme
     Box(
         Modifier
             .fillMaxWidth()
             .height(8.dp)
-            .background(if (dark) Color.Black.copy(alpha = 0.24f) else Color.Black.copy(alpha = 0.06f)),
+            .background(
+                when {
+                    isMaterial -> matScheme.surfaceContainerLow
+                    dark -> Color.Black.copy(alpha = 0.24f)
+                    else -> Color.Black.copy(alpha = 0.06f)
+                }
+            ),
     )
 }
 
@@ -670,13 +704,15 @@ private fun PearMenuRow(
     dark: Boolean,
     onClick: () -> Unit,
 ) {
-    val primaryInk = if (dark) Color.White else Color(0xFF1C1C1E)
+    val isMaterial = com.example.ui.theme.isMaterialAppearance
+    val matScheme = androidx.compose.material3.MaterialTheme.colorScheme
+    val primaryInk = if (isMaterial) matScheme.onSurface else if (dark) Color.White else Color(0xFF1C1C1E)
     val tint = when {
         !action.enabled -> primaryInk.copy(alpha = 0.35f)
-        action.destructive -> if (dark) Color(0xFFFF453A) else Color(0xFFFF3B30)
+        action.destructive -> if (isMaterial) matScheme.error else if (dark) Color(0xFFFF453A) else Color(0xFFFF3B30)
         else -> primaryInk
     }
-    val hlColor = if (dark) Color.White else Color.Black
+    val hlColor = if (isMaterial) matScheme.primary else if (dark) Color.White else Color.Black
     val hover by animateFloatAsState(
         targetValue = if (hovered && action.enabled) 1f else 0f,
         animationSpec = tween(if (hovered) 50 else 160),
@@ -705,7 +741,7 @@ private fun PearMenuRow(
                 Icon(
                     imageVector = Icons.Rounded.Check,
                     contentDescription = "Selected",
-                    tint = tint,
+                    tint = if (isMaterial) matScheme.primary else tint,
                     modifier = Modifier.size(16.dp),
                 )
             }
@@ -714,7 +750,7 @@ private fun PearMenuRow(
         Icon(
             imageVector = action.icon,
             contentDescription = null,
-            tint = tint,
+            tint = if (action.checked && isMaterial) matScheme.primary else tint,
             modifier = Modifier.size(21.dp),
         )
     }
@@ -729,13 +765,15 @@ private fun PearQuickButton(
     modifier: Modifier,
     onClick: () -> Unit,
 ) {
-    val primaryInk = if (dark) Color.White else Color(0xFF1C1C1E)
+    val isMaterial = com.example.ui.theme.isMaterialAppearance
+    val matScheme = androidx.compose.material3.MaterialTheme.colorScheme
+    val primaryInk = if (isMaterial) matScheme.onSecondaryContainer else if (dark) Color.White else Color(0xFF1C1C1E)
     val tint = when {
         !action.enabled -> primaryInk.copy(alpha = 0.35f)
-        action.destructive -> if (dark) Color(0xFFFF453A) else Color(0xFFFF3B30)
+        action.destructive -> if (isMaterial) matScheme.error else if (dark) Color(0xFFFF453A) else Color(0xFFFF3B30)
         else -> primaryInk
     }
-    val hlColor = if (dark) Color.White else Color.Black
+    val hlColor = if (isMaterial) matScheme.primary else if (dark) Color.White else Color.Black
     val hover by animateFloatAsState(
         targetValue = if (hovered && action.enabled) 1f else 0f,
         animationSpec = tween(if (hovered) 50 else 160),

@@ -64,6 +64,14 @@ object SettingsSearchCatalog {
             keywords = listOf("theme", "dark", "light", "system", "personalize", "ui", "mornye", "beta"),
         ),
         SettingsCatalogEntry(
+            id = "appearance_style_mode",
+            title = "Appearance Mode (Regular / Material)",
+            subtitle = "Switch between Geet Regular liquid glass and Mornye Material 3 Expressive",
+            category = "Appearance",
+            route = SettingsRoute.APPEARANCE,
+            keywords = listOf("regular", "material", "expressive", "m3", "mornye", "appearance", "style", "redesign"),
+        ),
+        SettingsCatalogEntry(
             id = "appearance_mornye_style",
             title = "Mornye Style (Beta)",
             subtitle = "Grouped surfaces, dual-stroke glass rims, and refractive slider lenses",

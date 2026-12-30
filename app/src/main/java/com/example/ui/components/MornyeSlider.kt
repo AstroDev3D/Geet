@@ -71,6 +71,28 @@ fun MornyeSlider(
     contentDescriptionLabel: String? = null,
     showRestingThumb: Boolean = true,
 ) {
+    if (com.example.ui.theme.isMaterialAppearance) {
+        val scheme = MaterialTheme.colorScheme
+        androidx.compose.material3.Slider(
+            value = value.coerceIn(valueRange.start, valueRange.endInclusive),
+            onValueChange = onValueChange,
+            onValueChangeFinished = onValueChangeFinished,
+            valueRange = valueRange,
+            steps = steps,
+            enabled = enabled,
+            colors = androidx.compose.material3.SliderDefaults.colors(
+                thumbColor = activeColor,
+                activeTrackColor = activeColor,
+                inactiveTrackColor = inactiveColor ?: scheme.secondaryContainer,
+            ),
+            modifier = modifier
+                .fillMaxWidth()
+                .semantics {
+                    if (contentDescriptionLabel != null) contentDescription = contentDescriptionLabel
+                },
+        )
+        return
+    }
     val reduceMotion = LocalReduceMotion.current
     val animSpeed = LocalAnimationSpeed.current
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f

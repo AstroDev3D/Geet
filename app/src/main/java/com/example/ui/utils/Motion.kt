@@ -196,6 +196,93 @@ object Motion {
                 (fadeOut(MornyeMotion.effectsFastSpring(speed)) + scaleOut(MornyeMotion.fastSpring(speed), targetScale = 0.95f))
         }
 
+    // --- Material 3 Expressive Transitions (Mornye page_transitions.dart) ---
+
+    /** Standard Material 3 Expressive easing curve for spatial pushes & settles. */
+    val MaterialEmphasizedDecel = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f)
+    val MaterialEmphasizedAccel = CubicBezierEasing(0.3f, 0.0f, 0.8f, 0.15f)
+
+    /** Spatial spring driving Material 3 Expressive navigation pill & tab settles. */
+    fun <T> materialTabSpring(speed: Float = 1f): SpringSpec<T> =
+        spring(dampingRatio = 0.88f, stiffness = 420f * speed.coerceIn(0.5f, 2.0f) * speed.coerceIn(0.5f, 2.0f))
+
+    /**
+     * Push/Pop enter transition matching Mornye's Material 3 Expressive motion:
+     * - Push: enters from +1/3 width (capped gracefully) with early fade-in.
+     * - Pop: underlying page clears back from -1/4 parallax shift and soft veil fade.
+     */
+    fun materialPageEnter(
+        forward: Boolean,
+        reduceMotion: Boolean,
+        speed: Float = 1f,
+    ): EnterTransition =
+        if (reduceMotion) {
+            fadeIn(tween(ReducedMotionFadeMs))
+        } else {
+            val dur = MornyeMotion.scaledDurationMs(if (forward) 340 else 300, speed)
+            val maxPx = 420 // ~140-160dp cap on phone screens
+            slideInHorizontally(tween(dur, easing = MaterialEmphasizedDecel)) { width ->
+                if (forward) (width / 3f).roundToInt().coerceAtMost(maxPx)
+                else -(width / 4f).roundToInt().coerceAtMost(320)
+            } + fadeIn(tween(MornyeMotion.scaledDurationMs(if (forward) 140 else 220, speed), easing = QuickEasing), initialAlpha = if (forward) 0.08f else 0.40f)
+        }
+
+    /**
+     * Push/Pop exit transition matching Mornye's Material 3 Expressive motion:
+     * - Push: outgoing page shifts -1/4 width and dims cleanly.
+     * - Pop: outgoing page scales down softly (`0.88f`) and slides right.
+     */
+    fun materialPageExit(
+        forward: Boolean,
+        reduceMotion: Boolean,
+        speed: Float = 1f,
+    ): ExitTransition =
+        if (reduceMotion) {
+            fadeOut(tween(ReducedMotionFadeMs))
+        } else {
+            val dur = MornyeMotion.scaledDurationMs(if (forward) 320 else 260, speed)
+            if (forward) {
+                slideOutHorizontally(tween(dur, easing = MaterialEmphasizedDecel)) { width ->
+                    -(width / 4f).roundToInt().coerceAtMost(320)
+                } + fadeOut(tween(dur, easing = MaterialEmphasizedAccel), targetAlpha = 0.40f)
+            } else {
+                slideOutHorizontally(tween(dur, easing = MaterialEmphasizedAccel)) { width ->
+                    (width * 0.36f).roundToInt().coerceAtMost(480)
+                } + scaleOut(tween(dur, easing = MaterialEmphasizedAccel), targetScale = 0.88f) +
+                    fadeOut(tween(MornyeMotion.scaledDurationMs(220, speed), easing = MaterialEmphasizedAccel), targetAlpha = 0f)
+            }
+        }
+
+    fun materialPageTransform(
+        forward: Boolean,
+        reduceMotion: Boolean,
+        speed: Float = 1f,
+    ): ContentTransform =
+        materialPageEnter(forward, reduceMotion, speed) togetherWith materialPageExit(forward, reduceMotion, speed)
+
+    /** Tab switch transform for Material mode: subtle 0.92 -> 1.0 zoom-fade. */
+    fun materialTabTransform(reduceMotion: Boolean, speed: Float = 1f): ContentTransform =
+        if (reduceMotion) {
+            fadeIn(tween(ReducedMotionFadeMs)) togetherWith fadeOut(tween(ReducedMotionFadeMs))
+        } else {
+            val dur = MornyeMotion.scaledDurationMs(260, speed)
+            (fadeIn(tween(dur, easing = MaterialEmphasizedDecel)) +
+                scaleIn(tween(dur, easing = MaterialEmphasizedDecel), initialScale = 0.92f)) togetherWith
+                (fadeOut(tween(MornyeMotion.scaledDurationMs(160, speed), easing = MaterialEmphasizedAccel)) +
+                    scaleOut(tween(MornyeMotion.scaledDurationMs(160, speed), easing = MaterialEmphasizedAccel), targetScale = 0.96f))
+        }
+
+    /** Expressive panel swap for Material Player Artwork / Lyrics / Queue. */
+    fun materialPanelTransform(reduceMotion: Boolean, speed: Float = 1f): ContentTransform =
+        if (reduceMotion) {
+            fadeIn(tween(ReducedMotionFadeMs)) togetherWith fadeOut(tween(ReducedMotionFadeMs))
+        } else {
+            val dur = MornyeMotion.scaledDurationMs(280, speed)
+            (fadeIn(tween(dur, easing = MaterialEmphasizedDecel)) +
+                scaleIn(tween(dur, easing = MaterialEmphasizedDecel), initialScale = 0.93f)) togetherWith
+                fadeOut(tween(MornyeMotion.scaledDurationMs(150, speed), easing = MaterialEmphasizedAccel))
+        }
+
     /**
      * Parallax push transition spec shared between incoming and outgoing screens so
      * their velocity curves stay tightly locked together.

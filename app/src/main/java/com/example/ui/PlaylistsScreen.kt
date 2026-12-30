@@ -198,6 +198,8 @@ fun PlaylistsScreen(
         backdropGlow = true,
     ) {
         item(key = "new-playlist-row") {
+            val isMaterial = com.example.ui.theme.isMaterialAppearance
+            val matScheme = androidx.compose.material3.MaterialTheme.colorScheme
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -208,11 +210,19 @@ fun PlaylistsScreen(
                 Box(
                     Modifier
                         .size(58.dp)
-                        .clip(RoundedCornerShape(7.dp))
-                        .background(if (c.isDark) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.05f)),
+                        .clip(RoundedCornerShape(if (isMaterial) com.example.ui.theme.MaterialTokens.radiusCover else 7.dp))
+                        .background(
+                            if (isMaterial) matScheme.primaryContainer
+                            else if (c.isDark) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.05f)
+                        ),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.Rounded.Add, null, tint = c.accent, modifier = Modifier.size(30.dp))
+                    Icon(
+                        Icons.Rounded.Add,
+                        null,
+                        tint = if (isMaterial) matScheme.onPrimaryContainer else c.accent,
+                        modifier = Modifier.size(30.dp),
+                    )
                 }
                 Spacer(Modifier.width(14.dp))
                 Text(
@@ -278,11 +288,12 @@ fun PlaylistsScreen(
                         .padding(start = PearGutter),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    val isMaterialRow = com.example.ui.theme.isMaterialAppearance
                     Box(
                         Modifier
                             .size(58.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(c.elevated),
+                            .clip(RoundedCornerShape(if (isMaterialRow) com.example.ui.theme.MaterialTokens.radiusCover else 8.dp))
+                            .background(if (isMaterialRow) androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerHigh else c.elevated),
                     ) {
                         PearCollageArt(
                             covers = covers,

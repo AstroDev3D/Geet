@@ -191,7 +191,7 @@ import kotlin.math.roundToInt
 private const val PearCoverAspect = 0.76f
 private val PearQueueRowHeight = 62.dp
 
-private val LocalPearTint = compositionLocalOf { Color.White }
+internal val LocalPearTint = compositionLocalOf { Color.White }
 private val PearDim: Color
     @Composable get() = LocalPearTint.current.copy(alpha = 0.62f)
 
@@ -213,6 +213,8 @@ private val DefaultPearPalette = PearArtworkPalette(
 /**
  * Exact Pear Music NowPlayingScreen UI, karaoke lyrics syncing, and QueuePanel,
  * wired 100% to Geet's real [TrackViewModel] and [PlayerSheetState].
+ * When [com.example.ui.theme.isMaterialAppearance] is true, delegates to
+ * [MaterialPlayerLayout] for Mornye's Material 3 Expressive player.
  */
 @Composable
 fun PlayerV2(
@@ -225,6 +227,19 @@ fun PlayerV2(
     onGoToAlbum: ((String) -> Unit)? = null,
     onGoToArtist: ((String) -> Unit)? = null,
 ) {
+    if (com.example.ui.theme.isMaterialAppearance) {
+        MaterialPlayerLayout(
+            trackViewModel = trackViewModel,
+            onCollapse = onCollapse,
+            modifier = modifier,
+            morphProgress = morphProgress,
+            sheetState = sheetState,
+            onDismissed = onDismissed,
+            onGoToAlbum = onGoToAlbum,
+            onGoToArtist = onGoToArtist,
+        )
+        return
+    }
     val currentTrack by trackViewModel.currentTrack.collectAsStateWithLifecycle()
     val track = currentTrack ?: return
     val isPlaying by trackViewModel.isPlaying.collectAsStateWithLifecycle(initialValue = false)
@@ -789,7 +804,7 @@ private fun formatSpeedLabel(speed: Float): String {
 }
 
 @Composable
-private fun PearPlayerMoreMenuButton(
+internal fun PearPlayerMoreMenuButton(
     track: Track,
     trackViewModel: TrackViewModel,
     menuController: PlayerMenuController,
@@ -1222,7 +1237,7 @@ private val PearLyricStyle = TextStyle(
 )
 
 @Composable
-private fun PearLyricsPanel(
+internal fun PearLyricsPanel(
     rawLyrics: String?,
     positionMs: Long,
     isPlaying: Boolean,
@@ -1404,7 +1419,7 @@ private fun Modifier.pearFadingEdges(): Modifier = this
 // ----------------------------------------------------------------- Pear QueuePanel (with SwipeToRemove + Undo + Locks)
 
 @Composable
-private fun PearQueuePanel(
+internal fun PearQueuePanel(
     queue: List<Track>,
     currentTrack: Track,
     shuffle: Boolean,
@@ -1607,6 +1622,8 @@ private fun PearQueuePanel(
                 var last by remember { mutableStateOf<Pair<Int, Track>?>(null) }
                 undo?.let { last = it }
                 val gone = last ?: return@AnimatedVisibility
+                val isMaterialUndo = com.example.ui.theme.isMaterialAppearance
+                val matSchemeUndo = androidx.compose.material3.MaterialTheme.colorScheme
                 Row(
                     Modifier
                         .clip(CircleShape)
@@ -1614,14 +1631,17 @@ private fun PearQueuePanel(
                             trackViewModel.insertQueueItem(gone.first, gone.second)
                             undo = null
                         }
-                        .glassChip(tint = Color.Black.copy(alpha = 0.48f), rim = 0.4f)
+                        .then(
+                            if (isMaterialUndo) Modifier.background(matSchemeUndo.inverseSurface, CircleShape)
+                            else Modifier.glassChip(tint = Color.Black.copy(alpha = 0.48f), rim = 0.4f)
+                        )
                         .padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
                         "Removed \"${gone.second.title}\"",
                         style = AppTheme.type.subhead,
-                        color = Color.White,
+                        color = if (isMaterialUndo) matSchemeUndo.inverseOnSurface else Color.White,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.widthIn(max = 200.dp),
@@ -1630,7 +1650,7 @@ private fun PearQueuePanel(
                     Text(
                         "Undo",
                         style = AppTheme.type.subhead.copy(fontWeight = FontWeight.Bold),
-                        color = LocalPearTint.current,
+                        color = if (isMaterialUndo) matSchemeUndo.inversePrimary else LocalPearTint.current,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                     )
                 }
@@ -1648,13 +1668,34 @@ private fun PearQueueToggle(
     modifier: Modifier,
     onClick: () -> Unit,
 ) {
-    val bg by animateColorAsState(if (active) Color.White.copy(alpha = 0.92f) else Color.White.copy(alpha = 0.12f), label = "pearQbg")
-    val tint by animateColorAsState(if (active) accent.darkenTo(0.20f) else Color.White, label = "pearQtint")
+    val isMaterial = com.example.ui.theme.isMaterialAppearance
+    val matScheme = androidx.compose.material3.MaterialTheme.colorScheme
+    val bg by animateColorAsState(
+        when {
+            isMaterial && active -> matScheme.primaryContainer
+            isMaterial -> matScheme.surfaceContainerHigh
+            active -> Color.White.copy(alpha = 0.92f)
+            else -> Color.White.copy(alpha = 0.12f)
+        },
+        label = "pearQbg",
+    )
+    val tint by animateColorAsState(
+        when {
+            isMaterial && active -> matScheme.onPrimaryContainer
+            isMaterial -> matScheme.onSurfaceVariant
+            active -> accent.darkenTo(0.20f)
+            else -> Color.White
+        },
+        label = "pearQtint",
+    )
     Box(
         modifier
             .height(44.dp)
             .bounceClick(pressedScale = 0.92f, onClick = onClick)
-            .glassChip(tint = bg, rim = if (active) 0.30f else 0.45f),
+            .then(
+                if (isMaterial) Modifier.clip(CircleShape).background(bg, CircleShape)
+                else Modifier.glassChip(tint = bg, rim = if (active) 0.30f else 0.45f)
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, label, tint = tint, modifier = Modifier.size(22.dp))
@@ -1824,7 +1865,7 @@ private fun Color.darkenTo(maxLuminance: Float): Color {
     return c
 }
 
-private fun openSystemOutputSwitcher(context: Context) {
+internal fun openSystemOutputSwitcher(context: Context) {
     if (Build.VERSION.SDK_INT >= 34) {
         val shown = runCatching { MediaRouter2.getInstance(context).showSystemOutputSwitcher() }.getOrDefault(false)
         if (shown) return

@@ -9,6 +9,16 @@ import com.example.ui.theme.ThemeMode
 import com.example.ui.theme.ThemePreferences
 
 /**
+ * Top-level visual appearance system selectable in Settings → Appearance.
+ * [REGULAR] preserves Geet's existing smoked liquid-glass design exactly;
+ * [MATERIAL] applies Mornye's Material 3 Expressive design system app-wide.
+ */
+enum class AppAppearance(val label: String, val subtitle: String) {
+    REGULAR("Regular", "Geet's signature smoked liquid-glass design"),
+    MATERIAL("Material", "Mornye's Material 3 Expressive design"),
+}
+
+/**
  * Typography family options persisted by GEET's Appearance settings and applied
  * globally in [com.example.ui.theme.OfflineMusicTheme].
  */
@@ -255,6 +265,7 @@ data class GeetSettingsState(
     val matchIconToAccent: Boolean = false,
 
     // Appearance & Personalisation
+    val appAppearance: AppAppearance = AppAppearance.REGULAR,
     val appFontFamily: AppFontFamily = AppFontFamily.SYSTEM,
     val displayDensity: DisplayDensity = DisplayDensity.COMFORTABLE,
     val defaultStartTab: DefaultStartTab = DefaultStartTab.HOME,

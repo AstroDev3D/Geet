@@ -621,24 +621,37 @@ private fun PearPlaylistPill(
     active: Boolean = false,
     onClick: () -> Unit,
 ) {
+    val isMaterial = com.example.ui.theme.isMaterialAppearance
+    val matScheme = androidx.compose.material3.MaterialTheme.colorScheme
     val c = AppTheme.colors
+    val tint = when {
+        isMaterial && active -> matScheme.onPrimary
+        isMaterial && accent -> matScheme.primary
+        isMaterial -> matScheme.onSurfaceVariant
+        active -> Color.White
+        accent -> c.accent
+        else -> c.label
+    }
     Row(
         Modifier
-            .height(38.dp)
+            .height(if (isMaterial) 40.dp else 38.dp)
             .bounceClick(pressedScale = 0.94f, onClick = onClick)
-            .glassChip(
-                tint = if (active) c.accent.copy(alpha = 0.90f) else pearGlassCardTint(c.isDark),
-                corner = 19.dp,
-                rim = if (c.isDark) 0.30f else 0.80f,
+            .then(
+                if (isMaterial) {
+                    Modifier
+                        .clip(CircleShape)
+                        .background(if (active) matScheme.primary else matScheme.surfaceContainerHigh, CircleShape)
+                } else {
+                    Modifier.glassChip(
+                        tint = if (active) c.accent.copy(alpha = 0.90f) else pearGlassCardTint(c.isDark),
+                        corner = 19.dp,
+                        rim = if (c.isDark) 0.30f else 0.80f,
+                    )
+                }
             )
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val tint = when {
-            active -> Color.White
-            accent -> c.accent
-            else -> c.label
-        }
         Icon(icon, null, tint = tint, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(6.dp))
         Text(label, style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = tint)

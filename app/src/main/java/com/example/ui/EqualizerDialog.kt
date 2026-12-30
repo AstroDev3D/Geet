@@ -38,11 +38,12 @@ fun EqualizerDialog(
         } catch (e: Exception) {}
     }
 
+    val isMaterial = com.example.ui.theme.isMaterialAppearance
     Dialog(onDismissRequest = onDismissRequest) {
         Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 6.dp,
+            shape = RoundedCornerShape(if (isMaterial) com.example.ui.theme.MaterialTokens.radiusSheet else 24.dp),
+            color = if (isMaterial) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surface,
+            tonalElevation = if (isMaterial) 0.dp else 6.dp,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(8.dp)

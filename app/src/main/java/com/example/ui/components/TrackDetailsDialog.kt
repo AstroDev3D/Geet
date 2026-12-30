@@ -22,6 +22,9 @@ fun TrackDetailsDialog(track: Track, onDismiss: () -> Unit) {
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(
+            if (com.example.ui.theme.isMaterialAppearance) com.example.ui.theme.MaterialTokens.radiusSheet else 24.dp
+        ),
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         title = {
             Text(

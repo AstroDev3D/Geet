@@ -291,16 +291,27 @@ fun DownloadedScreen(
     val fastScrollItemCount = if (selectedTab == LibraryTab.ALL_TRACKS) sortedTracks.size else groupedSummaries.size
 
     val reduceMotion = com.example.ui.utils.LocalReduceMotion.current
+    val isMaterialGroup = com.example.ui.theme.isMaterialAppearance
+    val animSpeedGroup = com.example.ui.utils.LocalAnimationSpeed.current
 
     Box(Modifier.fillMaxSize()) {
         androidx.compose.animation.AnimatedContent(
             targetState = activeGroup,
             contentKey = { it?.name },
             transitionSpec = {
-                com.example.ui.utils.Motion.pearPageTransform(
-                    forward = targetState != null,
-                    reduceMotion = reduceMotion,
-                )
+                if (isMaterialGroup) {
+                    com.example.ui.utils.Motion.materialPageTransform(
+                        forward = targetState != null,
+                        reduceMotion = reduceMotion,
+                        speed = animSpeedGroup,
+                    )
+                } else {
+                    com.example.ui.utils.Motion.pearPageTransform(
+                        forward = targetState != null,
+                        reduceMotion = reduceMotion,
+                        speed = animSpeedGroup,
+                    )
+                }
             },
             label = "libraryGroupPageTransition",
         ) { targetGroup ->
@@ -355,47 +366,61 @@ fun DownloadedScreen(
         backdropUrl = tracks.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl,
         backdropGlow = true,
         trailing = {
+            val isMaterial = com.example.ui.theme.isMaterialAppearance
+            val matScheme = androidx.compose.material3.MaterialTheme.colorScheme
+            val btnSize = if (isMaterial) 42.dp else 38.dp
+            val btnBg = if (isMaterial) matScheme.surfaceContainerHigh
+            else if (c.isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f)
+            val rimMod = if (isMaterial) Modifier else Modifier.border(0.6.dp, Color.White.copy(alpha = if (c.isDark) 0.22f else 0.55f), CircleShape)
+            val iconTint = if (isMaterial) matScheme.onSurface else c.label
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(
                     Modifier
-                        .size(38.dp)
+                        .size(btnSize)
                         .bounceClick(pressedScale = 0.88f) { launcher.launch(arrayOf("audio/*")) }
                         .clip(CircleShape)
-                        .background(if (c.isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f))
-                        .border(0.6.dp, Color.White.copy(alpha = if (c.isDark) 0.22f else 0.55f), CircleShape),
+                        .background(btnBg)
+                        .then(rimMod),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.Rounded.Add, contentDescription = "Import audio", tint = c.label, modifier = Modifier.size(21.dp))
+                    Icon(Icons.Rounded.Add, contentDescription = "Import audio", tint = iconTint, modifier = Modifier.size(21.dp))
                 }
                 Box(
                     Modifier
-                        .size(38.dp)
+                        .size(btnSize)
                         .bounceClick(pressedScale = 0.88f) { showSearchField = !showSearchField }
                         .clip(CircleShape)
                         .background(
-                            if (showSearchField) c.accent
-                            else if (c.isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f)
+                            when {
+                                isMaterial && showSearchField -> matScheme.primaryContainer
+                                showSearchField -> c.accent
+                                else -> btnBg
+                            }
                         )
-                        .border(0.6.dp, Color.White.copy(alpha = if (c.isDark) 0.22f else 0.55f), CircleShape),
+                        .then(rimMod),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         Icons.Rounded.Search,
                         contentDescription = "Search library",
-                        tint = if (showSearchField) Color.White else c.label,
+                        tint = when {
+                            isMaterial && showSearchField -> matScheme.onPrimaryContainer
+                            showSearchField -> Color.White
+                            else -> iconTint
+                        },
                         modifier = Modifier.size(19.dp),
                     )
                 }
                 Box(
                     Modifier
-                        .size(38.dp)
+                        .size(btnSize)
                         .bounceClick(pressedScale = 0.88f, onClick = onNavigateToSettings)
                         .clip(CircleShape)
-                        .background(if (c.isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f))
-                        .border(0.6.dp, Color.White.copy(alpha = if (c.isDark) 0.22f else 0.55f), CircleShape),
+                        .background(btnBg)
+                        .then(rimMod),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = c.label, modifier = Modifier.size(19.dp))
+                    Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = iconTint, modifier = Modifier.size(19.dp))
                 }
             }
         },
@@ -516,9 +541,17 @@ fun DownloadedScreen(
                         .padding(horizontal = PearGutter)
                         .padding(bottom = 14.dp),
                 ) {
+                    val isMaterial = com.example.ui.theme.isMaterialAppearance
+                    val matScheme = androidx.compose.material3.MaterialTheme.colorScheme
                     val gapDp = 8.dp
-                    val sortBg = if (c.isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.06f)
-                    val shuffleBg = c.accent.copy(alpha = if (c.isDark) 0.20f else 0.13f)
+                    val sortBg = if (isMaterial) matScheme.surfaceContainerHigh
+                    else if (c.isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.06f)
+                    val shuffleBg = if (isMaterial) matScheme.secondaryContainer
+                    else c.accent.copy(alpha = if (c.isDark) 0.20f else 0.13f)
+                    val playBg = if (isMaterial) matScheme.primary else c.accent
+                    val playFg = if (isMaterial) matScheme.onPrimary else Color.White
+                    val shuffleFg = if (isMaterial) matScheme.onSecondaryContainer else c.label
+                    val shuffleIconFg = if (isMaterial) matScheme.onSecondaryContainer else c.accent
                     val playMinWidth = with(density) {
                         textMeasurer.measure("Play", labelStyle, maxLines = 1, softWrap = false).size.width.toDp() + 44.dp
                     }
@@ -546,7 +579,7 @@ fun DownloadedScreen(
                                     if (sortedTracks.isNotEmpty()) trackViewModel.playQueue(sortedTracks, 0)
                                 }
                                 .clip(pillShape)
-                                .background(c.accent)
+                                .background(playBg)
                                 .padding(horizontal = 10.dp),
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically,
@@ -554,14 +587,14 @@ fun DownloadedScreen(
                             Icon(
                                 painter = androidx.compose.ui.res.painterResource(com.example.ui.components.SolarIcons.Play),
                                 contentDescription = null,
-                                tint = Color.White,
+                                tint = playFg,
                                 modifier = Modifier.size(16.dp),
                             )
                             Spacer(Modifier.width(6.dp))
                             Text(
                                 text = "Play",
                                 style = labelStyle,
-                                color = Color.White,
+                                color = playFg,
                                 maxLines = 1,
                                 softWrap = false,
                             )
@@ -584,14 +617,14 @@ fun DownloadedScreen(
                             Icon(
                                 painter = androidx.compose.ui.res.painterResource(com.example.ui.components.SolarIcons.Shuffle),
                                 contentDescription = null,
-                                tint = c.accent,
+                                tint = shuffleIconFg,
                                 modifier = Modifier.size(17.dp),
                             )
                             Spacer(Modifier.width(6.dp))
                             Text(
                                 text = "Shuffle",
                                 style = labelStyle,
-                                color = c.label,
+                                color = shuffleFg,
                                 maxLines = 1,
                                 softWrap = false,
                             )

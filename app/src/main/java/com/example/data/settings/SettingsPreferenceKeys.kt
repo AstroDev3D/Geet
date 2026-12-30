@@ -48,6 +48,7 @@ object SettingsPreferenceKeys {
     val MatchIconToAccentKey = booleanPreferencesKey("match_icon_to_accent")
 
     // Appearance & Personalisation
+    val AppAppearanceKey = stringPreferencesKey("app_appearance")
     val AppFontFamilyKey = stringPreferencesKey("app_font_family")
     val DisplayDensityKey = stringPreferencesKey("display_density")
     val DefaultStartTabKey = stringPreferencesKey("default_start_tab")

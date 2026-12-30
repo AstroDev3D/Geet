@@ -133,10 +133,12 @@ fun BitChordSegmentedControl(
     val density = LocalDensity.current
     val style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
     val measurer = rememberTextMeasurer()
-    val light = MaterialTheme.colorScheme.surface.luminance() > 0.5f
-    val trackColor = TRACK_FILL.copy(alpha = if (light) LIGHT_TRACK_ALPHA else DARK_TRACK_ALPHA)
-    val pillColor = if (light) Color.White else DARK_PILL
-    val labelColor = if (light) Color.Black else Color.White
+    val isMaterial = com.example.ui.theme.isMaterialAppearance
+    val scheme = MaterialTheme.colorScheme
+    val light = scheme.surface.luminance() > 0.5f
+    val trackColor = if (isMaterial) scheme.surfaceContainerHigh else TRACK_FILL.copy(alpha = if (light) LIGHT_TRACK_ALPHA else DARK_TRACK_ALPHA)
+    val pillColor = if (isMaterial) scheme.secondaryContainer else if (light) Color.White else DARK_PILL
+    val labelColor = if (isMaterial) scheme.onSecondaryContainer else if (light) Color.Black else Color.White
     val reduceMotion = LocalReduceMotion.current
     val selected = selectedIndex.takeIf { it in options.indices }
 

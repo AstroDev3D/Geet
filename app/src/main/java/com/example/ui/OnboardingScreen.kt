@@ -131,11 +131,12 @@ fun OnboardingScreen(onNavigateNext: () -> Unit) {
                     }
                 }
                 Spacer(Modifier.height(24.dp))
+                val isMaterial = com.example.ui.theme.isMaterialAppearance
                 Box(
                     Modifier
                         .fillMaxWidth()
                         .height(54.dp)
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(if (isMaterial) CircleShape else RoundedCornerShape(16.dp))
                         .background(c.accent)
                         .bounceClick {
                             if (last) onNavigateNext()
@@ -145,7 +146,7 @@ fun OnboardingScreen(onNavigateNext: () -> Unit) {
                 ) {
                     Text(
                         if (last) "Get Started" else "Next",
-                        color = Color.White,
+                        color = if (isMaterial) androidx.compose.material3.MaterialTheme.colorScheme.onPrimary else Color.White,
                         style = AppTheme.type.body,
                         fontWeight = FontWeight.SemiBold,
                     )

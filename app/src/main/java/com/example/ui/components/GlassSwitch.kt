@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -42,10 +44,33 @@ fun GlassSwitch(
     enabled: Boolean = true,
     checkedTrackColor: Color = MaterialTheme.colorScheme.primary,
 ) {
+    val haptics = LocalHapticFeedback.current
+    if (com.example.ui.theme.isMaterialAppearance) {
+        androidx.compose.material3.Switch(
+            checked = checked,
+            onCheckedChange = {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onCheckedChange(it)
+            },
+            enabled = enabled,
+            thumbContent = if (checked) {
+                {
+                    androidx.compose.material3.Icon(
+                        imageVector = androidx.compose.material.icons.Icons.Rounded.Check,
+                        contentDescription = null,
+                        modifier = Modifier.size(androidx.compose.material3.SwitchDefaults.IconSize),
+                    )
+                }
+            } else {
+                null
+            },
+            modifier = modifier,
+        )
+        return
+    }
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val reduceMotion = LocalReduceMotion.current
-    val haptics = LocalHapticFeedback.current
 
     val thumbWidth by animateDpAsState(
         targetValue = if (isPressed && !reduceMotion) 44.dp else 39.dp,
