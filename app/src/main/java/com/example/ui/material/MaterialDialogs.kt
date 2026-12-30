@@ -124,7 +124,6 @@ private suspend fun persistMaterialPlaylistArtwork(context: Context, uri: Uri): 
 // SongActionSheet (exact Mornye lib/widgets/song_action_sheet.dart layout)
 // ──────────────────────────────────────────────────────────────────────────────
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MaterialSongActionSheet(
     track: Track,
@@ -132,8 +131,8 @@ fun MaterialSongActionSheet(
     onDismiss: () -> Unit,
     showSpeedDial: Boolean = true,
     showLibrary: Boolean = true,
-    onDetails: (Track) -> Unit,
-    onAddToPlaylist: (Track) -> Unit,
+    onDetails: (Track) -> Unit = {},
+    onAddToPlaylist: (Track) -> Unit = {},
     onRemoveFromQueue: (() -> Unit)? = null,
     onDeleteTrack: ((Track) -> Unit)? = null,
     deleteActionLabel: String = "Delete Track",
@@ -142,158 +141,31 @@ fun MaterialSongActionSheet(
     onGoToAlbum: ((String) -> Unit)? = null,
     onGoToArtist: ((String) -> Unit)? = null,
 ) {
-    val scheme = MaterialTheme.colorScheme
-    val context = LocalContext.current
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = MaterialTokens.radiusSheet, topEnd = MaterialTokens.radiusSheet),
-        containerColor = scheme.surfaceContainerLow,
-        dragHandle = { BottomSheetDefaults.DragHandle(color = scheme.outlineVariant) },
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            // SongSheetHeader: 52dp cover (10dp radius) + bold title + artist
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                TrackCover(
-                    coverUrl = track.coverUrl,
-                    contentDescription = null,
-                    modifier = Modifier
-                        .size(MaterialTokens.materialRowCoverSize)
-                        .clip(RoundedCornerShape(MaterialTokens.rowCoverRadius))
-                        .background(scheme.surfaceContainerHighest),
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = track.title,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = scheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = track.artist.ifBlank { "Local Audio" },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = scheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-
-            // Quick playback group
-            val quickRows = listOf(
-                SheetEntry("Play Next", Icons.AutoMirrored.Rounded.PlaylistPlay) {
-                    trackViewModel.enqueueNext(track)
-                    Toast.makeText(context, "Playing next", Toast.LENGTH_SHORT).show()
-                    onDismiss()
-                },
-                SheetEntry("Add to End of Queue", Icons.AutoMirrored.Rounded.QueueMusic) {
-                    trackViewModel.enqueue(track)
-                    Toast.makeText(context, "Added to end of queue", Toast.LENGTH_SHORT).show()
-                    onDismiss()
-                },
-                SheetEntry(
-                    label = if (track.isFavorite) "Remove from Liked" else "Add to Liked",
-                    icon = if (track.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                ) {
-                    trackViewModel.toggleFavorite(track)
-                    onDismiss()
-                },
-                SheetEntry("Share", Icons.Rounded.Share) {
-                    val shareText = buildString {
-                        append(track.title)
-                        if (track.artist.isNotBlank()) append(" — ").append(track.artist)
-                        if (track.album.isNotBlank() && !track.album.equals("Unknown Album", ignoreCase = true)) {
-                            append(" (").append(track.album).append(")")
-                        }
-                    }
-                    runCatching {
-                        context.startActivity(
-                            Intent.createChooser(
-                                Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(Intent.EXTRA_SUBJECT, track.title)
-                                    putExtra(Intent.EXTRA_TEXT, shareText)
-                                },
-                                "Share Song",
-                            )
-                        )
-                    }
-                    onDismiss()
-                },
-            )
-            MaterialSheetEntryGroup(quickRows)
-
-            // Library & Queue actions group
-            val libRows = buildList {
-                add(SheetEntry("Add to Playlist", Icons.AutoMirrored.Rounded.PlaylistAdd) {
-                    onAddToPlaylist(track); onDismiss()
-                })
-                if (showSpeedDial) {
-                    add(SheetEntry(
-                        if (track.isPinned) "Unpin from Speed Dial" else "Pin to Speed Dial",
-                        Icons.Rounded.PushPin,
-                    ) { trackViewModel.toggleSpeedDial(track); onDismiss() })
-                }
-                if (showLibrary) {
-                    add(SheetEntry("Add to Library", Icons.Rounded.LibraryAdd) {
-                        trackViewModel.addToLibrary(track); onDismiss()
-                    })
-                }
-                if (onGoToAlbum != null && track.album.isNotBlank() && !track.album.equals("Unknown Album", ignoreCase = true)) {
-                    add(SheetEntry("Go to Album", Icons.Rounded.Album) {
-                        onDismiss(); onGoToAlbum(track.album)
-                    })
-                }
-                if (onGoToArtist != null && track.artist.isNotBlank() && !track.artist.equals("Unknown Artist", ignoreCase = true)) {
-                    add(SheetEntry("Go to Artist", Icons.Rounded.Person) {
-                        onDismiss(); onGoToArtist(track.artist)
-                    })
-                }
-                if (onToggleLock != null && isLocked != null) {
-                    add(SheetEntry(
-                        if (isLocked) "Unlock queue position" else "Lock queue position",
-                        if (isLocked) Icons.Rounded.LockOpen else Icons.Rounded.Lock,
-                    ) { onToggleLock(); onDismiss() })
-                }
-                if (onRemoveFromQueue != null) {
-                    add(SheetEntry(
-                        "Remove from Queue",
-                        Icons.Rounded.RemoveCircleOutline,
-                        destructive = true,
-                        enabled = isLocked != true,
-                    ) { onRemoveFromQueue(); onDismiss() })
-                }
-            }
-            if (libRows.isNotEmpty()) MaterialSheetEntryGroup(libRows)
-
-            // Info & Destructive group
-            val infoRows = buildList {
-                add(SheetEntry("Track Details", Icons.Rounded.Info) { onDismiss(); onDetails(track) })
-                if (onDeleteTrack != null) {
-                    add(SheetEntry(deleteActionLabel, Icons.Rounded.DeleteOutline, destructive = true) {
-                        onDeleteTrack(track); onDismiss()
-                    })
-                }
-            }
-            MaterialSheetEntryGroup(infoRows)
-        }
+    var showEqualizer by remember { mutableStateOf(false) }
+    if (showEqualizer) {
+        MaterialEqualizerDialog(
+            trackViewModel = trackViewModel,
+            onDismissRequest = {
+                showEqualizer = false
+                onDismiss()
+            },
+        )
+        return
     }
+    MaterialSongMenuSheet(
+        track = track,
+        trackViewModel = trackViewModel,
+        onDismiss = onDismiss,
+        showSpeedDial = showSpeedDial,
+        onOpenEqualizer = { showEqualizer = true },
+        onGoToAlbum = onGoToAlbum,
+        onGoToArtist = onGoToArtist,
+        onRemoveFromQueue = onRemoveFromQueue,
+        onDeleteTrack = onDeleteTrack,
+        deleteActionLabel = deleteActionLabel,
+        isLocked = isLocked,
+        onToggleLock = onToggleLock,
+    )
 }
 
 private data class SheetEntry(
@@ -463,219 +335,7 @@ fun MaterialTrackDetailsDialog(track: Track, onDismiss: () -> Unit) {
 // Equalizer Dialog & Quick Equalizer Dialog (Mornye M3 Expressive)
 // ──────────────────────────────────────────────────────────────────────────────
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun MaterialEqualizerDialog(
-    trackViewModel: TrackViewModel,
-    onDismissRequest: () -> Unit,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val eqState by trackViewModel.equalizerState.collectAsStateWithLifecycle()
-    val view = LocalView.current
-    var showSaveDialog by remember { mutableStateOf(false) }
-    var customName by remember { mutableStateOf("") }
-
-    fun haptic() {
-        runCatching { view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY) }
-    }
-
-    if (showSaveDialog) {
-        AlertDialog(
-            onDismissRequest = { showSaveDialog = false },
-            shape = RoundedCornerShape(MaterialTokens.radiusSheet),
-            containerColor = scheme.surfaceContainerHigh,
-            title = { Text("Save Custom Preset", fontWeight = FontWeight.Bold) },
-            text = {
-                OutlinedTextField(
-                    value = customName,
-                    onValueChange = { customName = it },
-                    label = { Text("Preset name") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(MaterialTokens.radiusSheet),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            },
-            confirmButton = {
-                Button(
-                    shape = CircleShape,
-                    onClick = {
-                        if (customName.isNotBlank()) {
-                            trackViewModel.saveCustomEqualizerPreset(customName.trim())
-                            customName = ""
-                            showSaveDialog = false
-                        }
-                    },
-                ) { Text("Save") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showSaveDialog = false }) { Text("Cancel") }
-            },
-        )
-    }
-
-    Dialog(onDismissRequest = onDismissRequest) {
-        Surface(
-            shape = RoundedCornerShape(MaterialTokens.radiusSheet),
-            color = scheme.surfaceContainerHigh,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Surface(
-                            shape = CircleShape,
-                            color = scheme.primaryContainer,
-                            modifier = Modifier.size(40.dp),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Rounded.Equalizer, contentDescription = null, tint = scheme.onPrimaryContainer)
-                            }
-                        }
-                        Text(
-                            text = "Equalizer",
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                            color = scheme.onSurface,
-                        )
-                    }
-                    IconButton(onClick = onDismissRequest) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Close", tint = scheme.onSurfaceVariant)
-                    }
-                }
-
-                // Tonal enable row
-                Surface(
-                    shape = RoundedCornerShape(MaterialTokens.radiusCard),
-                    color = materialGroupColor(scheme, onSheet = true),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                haptic()
-                                trackViewModel.toggleEqualizer(!eqState.isEnabled)
-                            }
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = if (eqState.isEnabled) "Equalizer Active" else "Equalizer Bypassed",
-                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                            color = scheme.onSurface,
-                        )
-                        MaterialSwitch(
-                            checked = eqState.isEnabled,
-                            onCheckedChange = {
-                                haptic()
-                                trackViewModel.toggleEqualizer(it)
-                            },
-                        )
-                    }
-                }
-
-                // Stadium Preset chips
-                val builtIn = listOf("Normal", "Bass Boost", "Vocal", "Rock", "Pop", "Jazz", "Classical")
-                val allPresets = (builtIn + eqState.customPresets.keys).distinct()
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(allPresets) { preset ->
-                        val selected = eqState.preset == preset
-                        FilterChip(
-                            selected = selected,
-                            enabled = eqState.isEnabled,
-                            shape = CircleShape,
-                            border = null,
-                            colors = FilterChipDefaults.filterChipColors(
-                                containerColor = scheme.surfaceContainerLow,
-                                labelColor = scheme.onSurfaceVariant,
-                                selectedContainerColor = scheme.secondaryContainer,
-                                selectedLabelColor = scheme.onSecondaryContainer,
-                            ),
-                            onClick = {
-                                haptic()
-                                trackViewModel.applyEqualizerPreset(preset)
-                            },
-                            label = { Text(preset, maxLines = 1) },
-                        )
-                    }
-                }
-
-                // 5-band sliders
-                val bandLabels = listOf("60Hz", "230Hz", "910Hz", "3.6kHz", "14kHz")
-                val bandValues = listOf(
-                    eqState.band60Hz,
-                    eqState.band230Hz,
-                    eqState.band910Hz,
-                    eqState.band36kHz,
-                    eqState.band14kHz,
-                )
-                MaterialConnectedGroup {
-                    bandValues.forEachIndexed { idx, valueDb ->
-                        MaterialConnectedRow(index = idx, count = bandValues.size, onSheet = true) {
-                            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    Text(
-                                        text = bandLabels.getOrElse(idx) { "Band ${idx + 1}" },
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = scheme.onSurface,
-                                    )
-                                    Text(
-                                        text = "${if (valueDb > 0f) "+" else ""}${valueDb.toInt()} dB",
-                                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                                        color = scheme.primary,
-                                    )
-                                }
-                                MaterialStandardSlider(
-                                    value = valueDb,
-                                    valueRange = -12f..12f,
-                                    enabled = eqState.isEnabled,
-                                    onValueChange = { trackViewModel.updateEqualizerBand(idx, it) },
-                                    contentDescriptionLabel = "${bandLabels.getOrElse(idx) { "Band" }} level",
-                                )
-                            }
-                        }
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    FilledTonalButton(
-                        onClick = { showSaveDialog = true },
-                        enabled = eqState.isEnabled,
-                        shape = CircleShape,
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Save Preset", maxLines = 1)
-                    }
-                    Button(
-                        onClick = onDismissRequest,
-                        shape = CircleShape,
-                        modifier = Modifier.weight(0.75f),
-                    ) {
-                        Text("Done")
-                    }
-                }
-            }
-        }
-    }
-}
+// MaterialEqualizerDialog now lives in MaterialEqualizerScreen.kt (pullable SoundShape EQ)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

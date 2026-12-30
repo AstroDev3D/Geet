@@ -350,12 +350,62 @@ internal fun SettingsDetailScaffold(
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             item(key = "bc-page-title") {
-                Text(
-                    text = title,
-                    style = com.example.ui.theme.AppTheme.type.largeTitle,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.padding(start = 4.dp, bottom = 4.dp),
-                )
+                if (isMaterial) {
+                    val context = LocalContext.current
+                    val sRepo = remember(context) { GeetSettingsRepository.getInstance(context) }
+                    val sState by sRepo.settings.collectAsStateWithLifecycle()
+                    val tPrefs = remember(context) { ThemePreferences(context) }
+                    val tMode by tPrefs.themeMode.collectAsStateWithLifecycle()
+                    val mappedRoute = remember(title) {
+                        when {
+                            title.contains("Appearance", true) -> SettingsRoute.APPEARANCE
+                            title.contains("Cover", true) -> SettingsRoute.COVER_PHOTO
+                            title.contains("Glass", true) -> SettingsRoute.LIQUID_GLASS
+                            title.contains("Player", true) || title.contains("Audio", true) -> SettingsRoute.PLAYER_AUDIO
+                            title.contains("Queue", true) -> SettingsRoute.PLAYBACK_QUEUE
+                            title.contains("Local", true) || title.contains("Library", true) -> SettingsRoute.LOCAL_LIBRARY
+                            title.contains("Storage", true) || title.contains("Cache", true) -> SettingsRoute.STORAGE_CACHE
+                            title.contains("Privacy", true) || title.contains("History", true) -> SettingsRoute.PRIVACY_DATA
+                            title.contains("Backup", true) -> SettingsRoute.BACKUP_RESTORE
+                            title.contains("About", true) -> SettingsRoute.ABOUT
+                            else -> SettingsRoute.APPEARANCE
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = com.example.ui.theme.materialGroupColor(MaterialTheme.colorScheme),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(144.dp),
+                    ) {
+                        Box(Modifier.fillMaxSize()) {
+                            com.example.ui.material.MaterialSettingsPlacePicture(
+                                route = mappedRoute,
+                                settings = sState,
+                                themeMode = tMode,
+                                eqEnabled = false,
+                                eqGains = listOf(0f, 0f, 0f, 0f, 0f),
+                                coverEnabled = true,
+                                trackCount = 1,
+                            )
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier
+                                    .align(Alignment.BottomStart)
+                                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                            )
+                        }
+                    }
+                } else {
+                    Text(
+                        text = title,
+                        style = com.example.ui.theme.AppTheme.type.largeTitle,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.padding(start = 4.dp, bottom = 4.dp),
+                    )
+                }
             }
             content()
             item(key = "bc-bottom-space") { Spacer(Modifier.height(28.dp)) }
@@ -415,15 +465,27 @@ fun SettingsScreen(
         label = "geetSettingsNavigation",
     ) { route ->
         when (route) {
-            SettingsRoute.HOME -> SettingsHomeScreen(
-                themeViewModel = themeViewModel,
-                profileViewModel = profileViewModel,
-                settingsRepository = settingsRepository,
-                themePreferences = themePreferences,
-                trackViewModel = trackViewModel,
-                onNavigateBack = onNavigateBack,
-                onNavigateTo = { navigateTo(it) },
-            )
+            SettingsRoute.HOME -> if (isMaterial) {
+                com.example.ui.material.MaterialSettingsPlacesRoot(
+                    themeViewModel = themeViewModel,
+                    profileViewModel = profileViewModel,
+                    settingsRepository = settingsRepository,
+                    themePreferences = themePreferences,
+                    trackViewModel = trackViewModel,
+                    onNavigateBack = onNavigateBack,
+                    onNavigateTo = { navigateTo(it) },
+                )
+            } else {
+                SettingsHomeScreen(
+                    themeViewModel = themeViewModel,
+                    profileViewModel = profileViewModel,
+                    settingsRepository = settingsRepository,
+                    themePreferences = themePreferences,
+                    trackViewModel = trackViewModel,
+                    onNavigateBack = onNavigateBack,
+                    onNavigateTo = { navigateTo(it) },
+                )
+            }
 
             SettingsRoute.PROFILE -> ProfileSettingsScreen(
                 profileViewModel = profileViewModel,
@@ -734,7 +796,7 @@ private fun SettingsHomeScreen(
                                 subtitle = if (settings.appAppearance == com.example.data.settings.AppAppearance.MATERIAL) {
                                     "Material 3 Expressive, colors, app icon & motion"
                                 } else {
-                                    "Regular liquid-glass style, accent, app icon & motion"
+                                    "Liquid Glass style, accent, app icon & motion"
                                 },
                                 icon = Icons.Outlined.Palette,
                                 testTag = "settings_category_appearance",

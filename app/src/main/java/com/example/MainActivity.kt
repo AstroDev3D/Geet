@@ -241,6 +241,7 @@ class MainActivity : ComponentActivity() {
                     LocalAnimationSpeed provides animSpeed,
                     LocalPearMenuController provides rootMenuController,
                 ) {
+                    val rootContent: @Composable () -> Unit = {
                     Box(Modifier.fillMaxSize()) {
                         Surface(
                             modifier = Modifier.fillMaxSize(),
@@ -722,6 +723,12 @@ class MainActivity : ComponentActivity() {
                                 onFinished = { launchFinished = true },
                             )
                         }
+                    }
+                    }
+                    if (isMaterialMode) {
+                        com.example.ui.material.ThemeRevealHost(content = rootContent)
+                    } else {
+                        rootContent()
                     }
                 }
             }

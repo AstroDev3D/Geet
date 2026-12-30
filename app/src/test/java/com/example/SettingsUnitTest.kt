@@ -236,12 +236,14 @@ class SettingsUnitTest {
     }
 
     @Test
-    fun appAppearance_defaultsToRegular_searchesAndRoundTripsInBackup() {
+    fun appAppearance_defaultsToLiquidGlass_searchesAndRoundTripsInBackup() {
         assertEquals(
             com.example.data.settings.AppAppearance.REGULAR,
             GeetSettingsState().appAppearance,
         )
+        assertEquals("Liquid Glass", com.example.data.settings.AppAppearance.REGULAR.label)
         assertTrue(SettingsSearchCatalog.search("material").any { it.route == SettingsRoute.APPEARANCE })
+        assertTrue(SettingsSearchCatalog.search("liquid glass").any { it.route == SettingsRoute.APPEARANCE })
         assertTrue(SettingsSearchCatalog.search("regular").any { it.route == SettingsRoute.APPEARANCE })
 
         val payload = GeetBackupPayload(
@@ -250,9 +252,14 @@ class SettingsUnitTest {
         val parsed = BackupRestoreManager.parseAndValidate(BackupRestoreManager.serialize(payload)).getOrThrow()
         assertEquals(com.example.data.settings.AppAppearance.MATERIAL, parsed.settings.appAppearance)
 
-        // Legacy backups omitting appAppearance must safely default to REGULAR
+        // Legacy backups omitting appAppearance must safely default to REGULAR (Liquid Glass)
         val legacyJson = """{"app":"GEET","schemaVersion":1,"settings":{"appFontFamily":"SYSTEM"}}"""
         val legacyParsed = BackupRestoreManager.parseAndValidate(legacyJson).getOrThrow()
         assertEquals(com.example.data.settings.AppAppearance.REGULAR, legacyParsed.settings.appAppearance)
+
+        // Both REGULAR and LIQUID_GLASS deserialize cleanly to AppAppearance.REGULAR
+        val lgJson = """{"app":"GEET","schemaVersion":1,"settings":{"appAppearance":"LIQUID_GLASS"}}"""
+        val lgParsed = BackupRestoreManager.parseAndValidate(lgJson).getOrThrow()
+        assertEquals(com.example.data.settings.AppAppearance.REGULAR, lgParsed.settings.appAppearance)
     }
 }

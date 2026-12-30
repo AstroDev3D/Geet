@@ -123,13 +123,13 @@ fun ExpandedAppearanceSettingsScreen(
             MornyeThemePreviewCard(appName = stringResource(id = R.string.app_name))
         }
 
-        // 1. Primary Appearance Mode Selector (Regular | Material)
+        // 1. Primary Appearance Mode Selector (Liquid Glass | Material)
         Material3SettingsGroup(
             title = "Appearance",
             footer = if (isMaterialSelected) {
                 "Material applies Mornye's Material 3 Expressive design system across every screen, bar, player, dialog, and menu."
             } else {
-                "Regular preserves Geet's smoked liquid-glass design. Switch to Material anytime for Mornye's Material 3 Expressive redesign."
+                "Liquid Glass preserves Geet's smoked liquid-glass design. Switch to Material anytime for Mornye's Material 3 Expressive redesign."
             },
         ) {
             val isMatTile = com.example.ui.theme.isMaterialAppearance
@@ -196,7 +196,7 @@ fun ExpandedAppearanceSettingsScreen(
                                     }
                                 }
                                 Text(
-                                    text = if (mode == com.example.data.settings.AppAppearance.REGULAR) "Liquid Glass" else "M3 Expressive",
+                                    text = if (mode == com.example.data.settings.AppAppearance.REGULAR) "Smoked Glass" else "M3 Expressive",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = if (active) {
                                         MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
@@ -357,13 +357,13 @@ fun ExpandedAppearanceSettingsScreen(
         } else {
             Material3SettingsGroup(
                 title = "Liquid Glass",
-                footer = "Liquid Glass shader tuning is used when Regular appearance is selected.",
+                footer = "Liquid Glass shader tuning is used when Liquid Glass appearance is selected.",
             ) {
                 PreferenceEntry(
                     title = "Liquid Glass Studio",
-                    subtitle = "Saved for Regular appearance",
+                    subtitle = "Saved for Liquid Glass appearance",
                     icon = Icons.Default.AutoAwesome,
-                    trailingText = "Regular only",
+                    trailingText = "Liquid Glass",
                     testTag = "appearance_liquid_glass_row",
                     onClick = onOpenLiquidGlass,
                 )

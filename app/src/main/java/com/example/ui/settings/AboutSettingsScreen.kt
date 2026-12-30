@@ -205,6 +205,69 @@ fun ExpandedAboutSettingsScreen(
             )
         }
 
+        Material3SettingsGroup(title = "GitHub Repository") {
+            val repoUrl = "https://github.com/AstroDev3D/Geet"
+            PreferenceEntry(
+                title = "Geet on GitHub",
+                subtitle = "github.com/AstroDev3D/Geet — Source code, releases & issues",
+                icon = Icons.Outlined.Code,
+                testTag = "about_github_repo_row",
+                onClick = {
+                    runCatching {
+                        context.startActivity(
+                            android.content.Intent(
+                                android.content.Intent.ACTION_VIEW,
+                                android.net.Uri.parse(repoUrl),
+                            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
+                    }.onFailure {
+                        android.widget.Toast.makeText(
+                            context,
+                            "Unable to open browser — $repoUrl",
+                            android.widget.Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                },
+            )
+            SettingsGroupDivider()
+            PreferenceEntry(
+                title = "Report an Issue",
+                subtitle = "Share bugs or feature ideas on GitHub Issues",
+                icon = Icons.Outlined.Info,
+                testTag = "about_github_issues_row",
+                onClick = {
+                    val issueUrl = "$repoUrl/issues/new"
+                    runCatching {
+                        context.startActivity(
+                            android.content.Intent(
+                                android.content.Intent.ACTION_VIEW,
+                                android.net.Uri.parse(issueUrl),
+                            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
+                    }.onFailure {
+                        android.widget.Toast.makeText(
+                            context,
+                            "Unable to open browser — $issueUrl",
+                            android.widget.Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                },
+            )
+            SettingsGroupDivider()
+            PreferenceEntry(
+                title = "Copy Repository Link",
+                subtitle = repoUrl,
+                icon = Icons.Outlined.Code,
+                showChevron = false,
+                testTag = "about_github_copy_row",
+                onClick = {
+                    val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                    cm?.setPrimaryClip(android.content.ClipData.newPlainText("Geet GitHub Repository", repoUrl))
+                    android.widget.Toast.makeText(context, "Copied repository link", android.widget.Toast.LENGTH_SHORT).show()
+                },
+            )
+        }
+
         Material3SettingsGroup(title = "Legal & Attribution") {
             PreferenceEntry(
                 title = "Open-Source Licenses",

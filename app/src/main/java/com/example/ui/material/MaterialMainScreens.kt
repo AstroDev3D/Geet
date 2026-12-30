@@ -64,8 +64,10 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FolderCopy
 import androidx.compose.material.icons.rounded.FormatQuote
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
@@ -168,6 +170,20 @@ fun MaterialHomeScreen(
     themeViewModel: ThemeViewModel?,
     bottomInset: PaddingValues,
 ) {
+    if (themeViewModel != null) {
+        MaterialHomeStageScreen(
+            onNavigateToSettings = onNavigateToSettings,
+            onNavigateToDownloaded = onNavigateToDownloaded,
+            onNavigateToPlaylists = onNavigateToPlaylists,
+            onNavigateToLiked = onNavigateToLiked,
+            onNavigateToRecent = onNavigateToRecent,
+            onNavigateToPlaylist = onNavigateToPlaylist,
+            trackViewModel = trackViewModel,
+            themeViewModel = themeViewModel,
+            bottomInset = bottomInset,
+        )
+        return
+    }
     val scheme = MaterialTheme.colorScheme
     val tracks by trackViewModel.tracks.collectAsStateWithLifecycle(initialValue = emptyList())
     val playlists by trackViewModel.playlists.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -571,6 +587,7 @@ fun MaterialLibraryScreen(
     var sortMode by remember { mutableStateOf(prefs.getSortMode("downloaded")) }
     var localSearchQuery by remember { mutableStateOf("") }
     var showSearch by remember { mutableStateOf(false) }
+    var isCoverGrid by rememberSaveable { mutableStateOf(false) }
 
     var menuTrack by remember { mutableStateOf<Track?>(null) }
     var detailsTrack by remember { mutableStateOf<Track?>(null) }
@@ -759,6 +776,19 @@ fun MaterialLibraryScreen(
                             Icon(Icons.Rounded.Search, contentDescription = "Search library")
                         }
                         FilledTonalIconButton(
+                            onClick = { isCoverGrid = !isCoverGrid },
+                            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor = if (isCoverGrid) scheme.primaryContainer else scheme.surfaceContainerHigh,
+                                contentColor = if (isCoverGrid) scheme.onPrimaryContainer else scheme.onSurface,
+                            ),
+                            modifier = Modifier.size(42.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (isCoverGrid) Icons.Rounded.ViewAgenda else Icons.Rounded.GridView,
+                                contentDescription = if (isCoverGrid) "List view" else "Cover grid",
+                            )
+                        }
+                        FilledTonalIconButton(
                             onClick = onNavigateToSettings,
                             colors = IconButtonDefaults.filledTonalIconButtonColors(
                                 containerColor = scheme.surfaceContainerHigh,
@@ -839,6 +869,76 @@ fun MaterialLibraryScreen(
                                     actionLabel = if (q.isBlank()) "Import Audio" else null,
                                     onAction = if (q.isBlank()) { { launcher.launch(arrayOf("audio/*")) } } else null,
                                 )
+                            }
+                        } else if (isCoverGrid) {
+                            // 3-column Library of Covers with SoftShape clover badge on active item
+                            val rows = sorted.chunked(3)
+                            itemsIndexed(rows, key = { rIdx, _ -> "mlgrid-$rIdx" }) { rIdx, triple ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    triple.forEachIndexed { cIdx, track ->
+                                        val isCurrent = currentTrack?.id == track.id
+                                        val flatIdx = rIdx * 3 + cIdx
+                                        Column(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .clickable { trackViewModel.playQueue(sorted, flatIdx) },
+                                            verticalArrangement = Arrangement.spacedBy(5.dp),
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(106.dp)
+                                                    .clip(RoundedCornerShape(14.dp))
+                                                    .background(scheme.surfaceContainerHigh),
+                                            ) {
+                                                com.example.ui.TrackCover(
+                                                    coverUrl = track.coverUrl,
+                                                    contentDescription = track.title,
+                                                    modifier = Modifier.fillMaxSize(),
+                                                )
+                                                if (isCurrent) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .align(Alignment.BottomEnd)
+                                                            .padding(6.dp)
+                                                            .size(28.dp)
+                                                            .clip(SoftShapeOutline(SoftShape.CLOVER))
+                                                            .background(scheme.primary),
+                                                        contentAlignment = Alignment.Center,
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = if (isPlaying) Icons.Rounded.GraphicEq else Icons.Rounded.PlayArrow,
+                                                            contentDescription = null,
+                                                            tint = scheme.onPrimary,
+                                                            modifier = Modifier.size(16.dp),
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            Text(
+                                                text = track.title,
+                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                                color = if (isCurrent) scheme.primary else scheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Text(
+                                                text = track.artist.ifBlank { "Unknown" },
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = scheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                    repeat(3 - triple.size) { Spacer(Modifier.weight(1f)) }
+                                }
                             }
                         } else {
                             itemsIndexed(sorted, key = { _, t -> "mlt-${t.id}" }) { idx, track ->
@@ -1695,10 +1795,10 @@ fun MaterialOnboardingScreen(onNavigateNext: () -> Unit) {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     when (page) {
                         0 -> Surface(
-                            shape = CircleShape,
+                            shape = SoftShapeOutline(SoftShape.COOKIE12),
                             color = scheme.primary,
                             shadowElevation = 12.dp,
-                            modifier = Modifier.size(132.dp),
+                            modifier = Modifier.size(136.dp),
                         ) {
                             Image(
                                 painter = painterResource(id = R.drawable.ic_launcher_foreground),

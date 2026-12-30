@@ -416,7 +416,7 @@ class GeetSettingsRepository private constructor(
                 appIconVariant = prefs[SettingsPreferenceKeys.AppIconVariantKey] ?: defaults.appIconVariant,
                 matchIconToAccent = prefs[SettingsPreferenceKeys.MatchIconToAccentKey] ?: defaults.matchIconToAccent,
 
-                appAppearance = parseEnum(prefs[SettingsPreferenceKeys.AppAppearanceKey], defaults.appAppearance),
+                appAppearance = parseAppAppearance(prefs[SettingsPreferenceKeys.AppAppearanceKey], defaults.appAppearance),
                 appFontFamily = parseEnum(prefs[SettingsPreferenceKeys.AppFontFamilyKey], defaults.appFontFamily),
                 displayDensity = parseEnum(prefs[SettingsPreferenceKeys.DisplayDensityKey], defaults.displayDensity),
                 defaultStartTab = parseEnum(prefs[SettingsPreferenceKeys.DefaultStartTabKey], defaults.defaultStartTab),
@@ -441,6 +441,14 @@ class GeetSettingsRepository private constructor(
 
                 historyRetention = parseEnum(prefs[SettingsPreferenceKeys.HistoryRetentionKey], defaults.historyRetention),
             )
+        }
+
+        internal fun parseAppAppearance(raw: String?, fallback: AppAppearance): AppAppearance {
+            return when (raw?.trim()?.uppercase()) {
+                "REGULAR", "LIQUID_GLASS", "LIQUID GLASS" -> AppAppearance.REGULAR
+                "MATERIAL" -> AppAppearance.MATERIAL
+                else -> fallback
+            }
         }
 
         private inline fun <reified T : Enum<T>> parseEnum(raw: String?, fallback: T): T {

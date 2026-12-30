@@ -14,7 +14,7 @@ import com.example.ui.theme.ThemePreferences
  * [MATERIAL] applies Mornye's Material 3 Expressive design system app-wide.
  */
 enum class AppAppearance(val label: String, val subtitle: String) {
-    REGULAR("Regular", "Geet's signature smoked liquid-glass design"),
+    REGULAR("Liquid Glass", "Geet's signature smoked liquid-glass design"),
     MATERIAL("Material", "Mornye's Material 3 Expressive design"),
 }
 

@@ -153,34 +153,42 @@ class TrackViewModel(
     private val _sleepTimerEndOfSong = MutableStateFlow(false)
     val sleepTimerEndOfSong: StateFlow<Boolean> = _sleepTimerEndOfSong.asStateFlow()
 
+    private val _sleepTimerStopsAtMs = MutableStateFlow<Long?>(null)
+    val sleepTimerStopsAtMs: StateFlow<Long?> = _sleepTimerStopsAtMs.asStateFlow()
+
     val soundCheckEnabled: StateFlow<Boolean> = playbackPrefs.soundCheckEnabled
 
     fun startSleepTimer(minutes: Int) {
+        val safeMinutes = minutes.coerceIn(1, 120)
         sleepTimerJob?.cancel()
         _sleepTimerEndOfSong.value = false
-        _sleepTimerMinutesLeft.value = minutes
+        _sleepTimerMinutesLeft.value = safeMinutes
+        _sleepTimerStopsAtMs.value = System.currentTimeMillis() + safeMinutes * 60_000L
         sleepTimerJob = viewModelScope.launch {
-            var minsLeft = minutes
+            var minsLeft = safeMinutes
             while (minsLeft > 0) {
-                delay(60000)
+                delay(60_000L)
                 minsLeft--
                 _sleepTimerMinutesLeft.value = minsLeft
             }
             mediaController?.pause()
             _isPlaying.value = false
             _sleepTimerMinutesLeft.value = null
+            _sleepTimerStopsAtMs.value = null
         }
     }
 
     fun startSleepTimerEndOfSong() {
         sleepTimerJob?.cancel()
         _sleepTimerMinutesLeft.value = null
+        _sleepTimerStopsAtMs.value = null
         _sleepTimerEndOfSong.value = true
     }
 
     fun cancelSleepTimer() {
         sleepTimerJob?.cancel()
         _sleepTimerMinutesLeft.value = null
+        _sleepTimerStopsAtMs.value = null
         _sleepTimerEndOfSong.value = false
     }
 
@@ -229,6 +237,34 @@ class TrackViewModel(
     private val _playbackSpeed = MutableStateFlow(1f)
     val playbackSpeed: StateFlow<Float> = _playbackSpeed
 
+    private val _playbackPitchSemitones = MutableStateFlow(0f)
+    val playbackPitchSemitones: StateFlow<Float> = _playbackPitchSemitones.asStateFlow()
+
+    val keepPitch: StateFlow<Boolean> = playbackPrefs.keepPitch
+
+    private val _playbackGainDb = MutableStateFlow(0f)
+    val playbackGainDb: StateFlow<Float> = _playbackGainDb.asStateFlow()
+
+    private val _rememberGainForSong = MutableStateFlow(false)
+    val rememberGainForSong: StateFlow<Boolean> = _rememberGainForSong.asStateFlow()
+
+    private val _rememberTempoForSong = MutableStateFlow(false)
+    val rememberTempoForSong: StateFlow<Boolean> = _rememberTempoForSong.asStateFlow()
+
+    private val _songBpm = MutableStateFlow<Int?>(null)
+    val songBpm: StateFlow<Int?> = _songBpm.asStateFlow()
+
+    val bassBoostStrength: StateFlow<Int> = playbackPrefs.bassBoostStrength
+    val virtualizerStrength: StateFlow<Int> = playbackPrefs.virtualizerStrength
+    val eqPreampDb: StateFlow<Float> = playbackPrefs.eqPreampDb
+    val eqBandCount: StateFlow<Int> = playbackPrefs.eqBandCount
+
+    private val _eqBypassedTemporarily = MutableStateFlow(false)
+    val eqBypassedTemporarily: StateFlow<Boolean> = _eqBypassedTemporarily.asStateFlow()
+
+    private val _activeOutputDeviceName = MutableStateFlow("Phone speaker")
+    val activeOutputDeviceName: StateFlow<String> = _activeOutputDeviceName.asStateFlow()
+
     private val _isShuffleEnabled = MutableStateFlow(false)
     val isShuffleEnabled: StateFlow<Boolean> = _isShuffleEnabled
 
@@ -238,7 +274,9 @@ class TrackViewModel(
     private val _libraryGrouping = MutableStateFlow(LibraryGrouping.TRACKS)
     val libraryGrouping: StateFlow<LibraryGrouping> = _libraryGrouping
 
-    private val _equalizerState = MutableStateFlow(EqualizerState())
+    private val _equalizerState = MutableStateFlow(
+        EqualizerState(customPresets = playbackPrefs.getCustomEqPresets())
+    )
     val equalizerState: StateFlow<EqualizerState> = _equalizerState
 
     val playlists: StateFlow<List<Playlist>> = repository.allPlaylists
@@ -395,6 +433,7 @@ class TrackViewModel(
                                 val track = tracksList.find { it.id == id }
                                 if (track != null) {
                                     _currentTrack.value = track
+                                    loadPerSongDspState(track.id)
                                     com.example.util.AppDiagnostics.currentTrackName = track.title
                                     if (playbackPrefs.saveMusicHistory.value) { repository.updateLastPlayed(track.id, System.currentTimeMillis()) }
                                 }
@@ -497,8 +536,8 @@ fun updateSearchQuery(query: String) {
         com.example.util.AppDiagnostics.currentTrackName = track.title
         _currentTrack.value = track
         _progress.value = 0f
-        _playbackSpeed.value = 1f
-        
+        loadPerSongDspState(track.id)
+
         val controller = mediaController
         if (controller != null) {
             if (controller.mediaItemCount != currentList.size) {
@@ -507,7 +546,7 @@ fun updateSearchQuery(query: String) {
             if (index != -1) {
                 controller.seekToDefaultPosition(index)
             }
-            controller.setPlaybackParameters(androidx.media3.common.PlaybackParameters(_playbackSpeed.value))
+            applyPlaybackParameters()
             controller.prepare()
             controller.play()
             startProgressUpdater()
@@ -780,27 +819,229 @@ fun updateSearchQuery(query: String) {
     }
 
     fun saveCustomEqualizerPreset(name: String) {
+        val cleanName = name.trim().ifBlank { return }
         val current = _equalizerState.value
         val bands = listOf(current.band60Hz, current.band230Hz, current.band910Hz, current.band36kHz, current.band14kHz)
-        val updatedCustomPresets = current.customPresets + (name to bands)
-        _equalizerState.value = current.copy(customPresets = updatedCustomPresets, preset = name, isEnabled = true)
+        val updatedCustomPresets = current.customPresets + (cleanName to bands)
+        playbackPrefs.saveCustomEqPresets(updatedCustomPresets)
+        _equalizerState.value = current.copy(customPresets = updatedCustomPresets, preset = cleanName, isEnabled = true)
+    }
+
+    fun deleteCustomEqualizerPreset(name: String) {
+        val current = _equalizerState.value
+        val updatedCustomPresets = current.customPresets - name
+        playbackPrefs.saveCustomEqPresets(updatedCustomPresets)
+        _equalizerState.value = current.copy(
+            customPresets = updatedCustomPresets,
+            preset = if (current.preset == name) "Custom" else current.preset,
+        )
+    }
+
+    fun setEqPreampDb(db: Float) {
+        playbackPrefs.setEqPreampDb(db)
+        applyCombinedGain()
+    }
+
+    fun setBassBoostStrength(strength: Int) {
+        playbackPrefs.setBassBoostStrength(strength)
+        applyBassBoostAndVirtualizer()
+    }
+
+    fun setVirtualizerStrength(strength: Int) {
+        playbackPrefs.setVirtualizerStrength(strength)
+        applyBassBoostAndVirtualizer()
+    }
+
+    fun setEqBandCountMode(count: Int) {
+        playbackPrefs.setEqBandCount(count)
+    }
+
+    fun setEqBypassHold(holding: Boolean) {
+        _eqBypassedTemporarily.value = holding
+        applyEqualizerSettings()
+        applyBassBoostAndVirtualizer()
+        applyCombinedGain()
+    }
+
+    fun setPlaybackGainDb(db: Float) {
+        val clamped = db.coerceIn(-12f, 12f)
+        _playbackGainDb.value = clamped
+        val trackId = _currentTrack.value?.id
+        if (_rememberGainForSong.value && trackId != null) {
+            playbackPrefs.setSongGainDb(trackId, clamped)
+        }
+        applyCombinedGain()
+    }
+
+    fun setRememberGainForSong(remember: Boolean) {
+        _rememberGainForSong.value = remember
+        val trackId = _currentTrack.value?.id ?: return
+        if (remember) {
+            playbackPrefs.setSongGainDb(trackId, _playbackGainDb.value)
+        } else {
+            playbackPrefs.setSongGainDb(trackId, null)
+        }
+    }
+
+    fun setPlaybackPitchSemitones(semitones: Float) {
+        val clamped = semitones.coerceIn(-12f, 12f)
+        _playbackPitchSemitones.value = clamped
+        val trackId = _currentTrack.value?.id
+        if (_rememberTempoForSong.value && trackId != null) {
+            playbackPrefs.setSongPitchSemitones(trackId, clamped)
+        }
+        applyPlaybackParameters()
+    }
+
+    fun setKeepPitch(keep: Boolean) {
+        playbackPrefs.setKeepPitch(keep)
+        applyPlaybackParameters()
+    }
+
+    fun setRememberTempoForSong(remember: Boolean) {
+        _rememberTempoForSong.value = remember
+        val trackId = _currentTrack.value?.id ?: return
+        if (remember) {
+            playbackPrefs.setSongSpeed(trackId, _playbackSpeed.value)
+            playbackPrefs.setSongPitchSemitones(trackId, _playbackPitchSemitones.value)
+        } else {
+            playbackPrefs.setSongSpeed(trackId, null)
+            playbackPrefs.setSongPitchSemitones(trackId, null)
+        }
+    }
+
+    fun setSongBpm(bpm: Int?) {
+        val safe = bpm?.coerceIn(40, 260)
+        _songBpm.value = safe
+        val trackId = _currentTrack.value?.id ?: return
+        playbackPrefs.setSongBpm(trackId, safe)
+    }
+
+    fun loadPerSongDspState(trackId: Int) {
+        val savedGain = playbackPrefs.getSongGainDb(trackId)
+        _rememberGainForSong.value = savedGain != null
+        _playbackGainDb.value = savedGain ?: 0f
+
+        val savedSpeed = playbackPrefs.getSongSpeed(trackId)
+        val savedPitch = playbackPrefs.getSongPitchSemitones(trackId)
+        _rememberTempoForSong.value = savedSpeed != null || savedPitch != null
+        _playbackSpeed.value = savedSpeed ?: settingsRepository.settings.value.defaultPlaybackSpeed.coerceIn(0.5f, 2.0f)
+        _playbackPitchSemitones.value = savedPitch ?: 0f
+        _songBpm.value = playbackPrefs.getSongBpm(trackId)
+
+        applyPlaybackParameters()
+        applyCombinedGain()
+    }
+
+    fun applyPlaybackParameters() {
+        val speed = _playbackSpeed.value.coerceIn(0.5f, 2.0f)
+        val semitones = _playbackPitchSemitones.value.coerceIn(-12f, 12f)
+        val pitchFactor = if (semitones != 0f) {
+            Math.pow(2.0, semitones / 12.0).toFloat().coerceIn(0.5f, 2.0f)
+        } else if (!playbackPrefs.keepPitch.value) {
+            speed
+        } else {
+            1.0f
+        }
+        runCatching {
+            mediaController?.setPlaybackParameters(PlaybackParameters(speed, pitchFactor))
+        }
+    }
+
+    fun refreshOutputDevice(context: Context = getApplication()): String {
+        val label = runCatching {
+            val am = context.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
+            val devices = am?.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS).orEmpty()
+            val chosen = devices.firstOrNull {
+                it.type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                    it.type == android.media.AudioDeviceInfo.TYPE_BLE_HEADSET ||
+                    it.type == android.media.AudioDeviceInfo.TYPE_BLE_SPEAKER ||
+                    it.type == android.media.AudioDeviceInfo.TYPE_USB_HEADSET ||
+                    it.type == android.media.AudioDeviceInfo.TYPE_USB_DEVICE ||
+                    it.type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+                    it.type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET
+            } ?: devices.firstOrNull { it.type == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+            when {
+                chosen == null -> "Phone speaker"
+                !chosen.productName.isNullOrBlank() && chosen.type != android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER ->
+                    chosen.productName.toString()
+                chosen.type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+                    chosen.type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET -> "Wired headphones"
+                chosen.type == android.media.AudioDeviceInfo.TYPE_USB_HEADSET ||
+                    chosen.type == android.media.AudioDeviceInfo.TYPE_USB_DEVICE -> "USB audio device"
+                chosen.type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                    chosen.type == android.media.AudioDeviceInfo.TYPE_BLE_HEADSET -> "Bluetooth audio"
+                else -> "Phone speaker"
+            }
+        }.getOrDefault("Phone speaker")
+        _activeOutputDeviceName.value = label
+        return label
+    }
+
+    fun getDeviceEqBandFrequenciesHz(): List<Int> {
+        return runCatching {
+            val eq = nativeEqualizer ?: android.media.audiofx.Equalizer(0, 0).also { nativeEqualizer = it }
+            (0 until eq.numberOfBands.toInt()).map { idx ->
+                (eq.getCenterFreq(idx.toShort()) / 1000).coerceAtLeast(20)
+            }
+        }.getOrDefault(listOf(60, 230, 910, 3600, 14000))
     }
 
     private var nativeEqualizer: android.media.audiofx.Equalizer? = null
     private var nativeLoudnessEnhancer: android.media.audiofx.LoudnessEnhancer? = null
+    private var nativeBassBoost: android.media.audiofx.BassBoost? = null
+    private var nativeVirtualizer: android.media.audiofx.Virtualizer? = null
 
     private fun applySoundCheckSettings(enabled: Boolean) {
+        applyCombinedGain(soundCheckOverride = enabled)
+    }
+
+    private fun applyCombinedGain(soundCheckOverride: Boolean? = null) {
+        val soundCheckOn = soundCheckOverride ?: playbackPrefs.soundCheckEnabled.value
+        val preampDb = if (_equalizerState.value.isEnabled && !_eqBypassedTemporarily.value) {
+            playbackPrefs.eqPreampDb.value
+        } else {
+            0f
+        }
+        val totalDb = (if (soundCheckOn) 3.5f else 0f) + _playbackGainDb.value + preampDb
+        val shouldEnable = kotlin.math.abs(totalDb) > 0.05f
         runCatching {
-            if (nativeLoudnessEnhancer == null && enabled) {
+            if (nativeLoudnessEnhancer == null && shouldEnable) {
                 nativeLoudnessEnhancer = android.media.audiofx.LoudnessEnhancer(0)
             }
             nativeLoudnessEnhancer?.let { le ->
-                le.setTargetGain(if (enabled) 350 else 0) // ~+3.5 dB gentle loudness normalization
-                le.enabled = enabled
+                le.setTargetGain((totalDb * 100f).toInt().coerceIn(-1200, 1500))
+                le.enabled = shouldEnable
             }
         }.onFailure { e ->
-            android.util.Log.w("TrackViewModel", "Sound Check unavailable: ${e.message}")
+            android.util.Log.w("TrackViewModel", "LoudnessEnhancer unavailable: ${e.message}")
         }
+    }
+
+    private fun applyBassBoostAndVirtualizer() {
+        val bypassed = _eqBypassedTemporarily.value || !_equalizerState.value.isEnabled
+        val bass = if (bypassed) 0 else playbackPrefs.bassBoostStrength.value.coerceIn(0, 1000)
+        val virt = if (bypassed) 0 else playbackPrefs.virtualizerStrength.value.coerceIn(0, 1000)
+        runCatching {
+            if (nativeBassBoost == null && bass > 0) {
+                nativeBassBoost = android.media.audiofx.BassBoost(0, 0)
+            }
+            nativeBassBoost?.let {
+                if (it.strengthSupported) it.setStrength(bass.toShort())
+                it.enabled = bass > 0
+            }
+        }.onFailure { android.util.Log.w("TrackViewModel", "BassBoost unavailable: ${it.message}") }
+        runCatching {
+            if (nativeVirtualizer == null && virt > 0) {
+                @Suppress("DEPRECATION")
+                nativeVirtualizer = android.media.audiofx.Virtualizer(0, 0)
+            }
+            nativeVirtualizer?.let {
+                @Suppress("DEPRECATION")
+                if (it.strengthSupported) it.setStrength(virt.toShort())
+                it.enabled = virt > 0
+            }
+        }.onFailure { android.util.Log.w("TrackViewModel", "Virtualizer unavailable: ${it.message}") }
     }
 
     /**
@@ -826,12 +1067,13 @@ fun updateSearchQuery(query: String) {
 
     private fun applyEqualizerSettings() {
         try {
-            if (nativeEqualizer == null && _equalizerState.value.isEnabled) {
+            val active = _equalizerState.value.isEnabled && !_eqBypassedTemporarily.value
+            if (nativeEqualizer == null && active) {
                 nativeEqualizer = android.media.audiofx.Equalizer(0, 0)
             }
             val eq = nativeEqualizer ?: return
-            eq.enabled = _equalizerState.value.isEnabled
-            if (_equalizerState.value.isEnabled && eq.numberOfBands >= 5) {
+            eq.enabled = active
+            if (active && eq.numberOfBands >= 5) {
                 val minEq = eq.bandLevelRange[0]
                 val maxEq = eq.bandLevelRange[1]
                 fun convertToMilliBel(dB: Float): Short {
@@ -849,6 +1091,8 @@ fun updateSearchQuery(query: String) {
                     eq.setBandLevel(i.toShort(), convertToMilliBel(bands[i]))
                 }
             }
+            applyBassBoostAndVirtualizer()
+            applyCombinedGain()
         } catch (e: Exception) {
             e.printStackTrace()
         }
@@ -1032,7 +1276,11 @@ fun setQueue(newQueue: List<Track>) {
     fun setPlaybackSpeed(speed: Float) {
         val clamped = speed.coerceIn(0.5f, 2.0f)
         _playbackSpeed.value = clamped
-        mediaController?.setPlaybackParameters(PlaybackParameters(clamped))
+        val trackId = _currentTrack.value?.id
+        if (_rememberTempoForSong.value && trackId != null) {
+            playbackPrefs.setSongSpeed(trackId, clamped)
+        }
+        applyPlaybackParameters()
     }
 
     fun rescanLibraryMetadata() {
@@ -1283,6 +1531,10 @@ fun setQueue(newQueue: List<Track>) {
         nativeEqualizer = null
         runCatching { nativeLoudnessEnhancer?.release() }
         nativeLoudnessEnhancer = null
+        runCatching { nativeBassBoost?.release() }
+        nativeBassBoost = null
+        runCatching { nativeVirtualizer?.release() }
+        nativeVirtualizer = null
         
         mediaController?.release()
         mediaController = null

@@ -1,0 +1,503 @@
+package com.example.ui.material
+
+import android.text.format.DateFormat
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.ui.theme.MaterialTokens
+import com.example.ui.theme.materialGroupColor
+import com.example.ui.utils.LocalReduceMotion
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+val SleepFlowerMiddle = Color(0xFFFFCF5C)
+val SleepFlowerOnMiddle = Color(0xFF2B1F4A)
+private const val SLEEP_PETALS = 12
+private const val SLEEP_SECOND_REACH = 1.14f
+const val SLEEP_MAX_MINUTES = 120
+
+/**
+ * Exact Mornye `SleepFlower` (`lib/widgets/sleep_timer/sleep_flower.dart`):
+ * - 12 radial petals across two overlapping bloom tiers (5–60 min inner, 65–120 min brighter outer).
+ * - Warm golden center disk (`#FFCF5C` / `#2B1F4A`) showing bold minute count.
+ * - Circular drag gesture + 5-min haptic ticks + spring petal bloom/bump.
+ */
+@Composable
+fun MaterialSleepFlowerDial(
+    minutes: Int,
+    onMinutesChange: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = 236.dp,
+    endOfSongActive: Boolean = false,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val haptic = LocalHapticFeedback.current
+    val reduceMotion = LocalReduceMotion.current
+
+    var lastAngle by remember { mutableFloatStateOf(0f) }
+    var accumulatedMinutes by remember { mutableFloatStateOf(minutes.toFloat()) }
+    var lastHapticStep by remember { mutableIntStateOf(minutes / 5) }
+
+    LaunchedEffect(minutes) {
+        if (kotlin.math.abs(accumulatedMinutes - minutes) > 2.5f) {
+            accumulatedMinutes = minutes.toFloat()
+            lastHapticStep = minutes / 5
+        }
+    }
+
+    val bump by animateFloatAsState(
+        targetValue = if (minutes > 0 && minutes % 5 == 0) 1f else 0f,
+        animationSpec = if (reduceMotion) tween(0) else spring(stiffness = 420f, dampingRatio = 0.4f),
+        label = "flowerBump",
+    )
+
+    val turnDeg by animateFloatAsState(
+        targetValue = (minutes.toFloat() / 60f) * 360f,
+        animationSpec = if (reduceMotion) tween(0) else spring(stiffness = 65f, dampingRatio = 0.85f),
+        label = "flowerTurn",
+    )
+
+    val frontPetals = List(SLEEP_PETALS) { idx ->
+        val raw = if (idx == 0) {
+            when {
+                minutes <= 0 -> 0f
+                minutes < 1 -> minutes * 0.5f
+                else -> (0.375f + minutes / 8f).coerceIn(0f, 1f)
+            }
+        } else {
+            ((minutes / 5f) - idx).coerceIn(0f, 1f)
+        }
+        animateFloatAsState(
+            targetValue = raw,
+            animationSpec = if (reduceMotion) tween(0) else spring(stiffness = 190f, dampingRatio = 0.5f),
+            label = "frontPetal$idx",
+        ).value
+    }
+
+    val backPetals = List(SLEEP_PETALS) { idx ->
+        val raw = ((minutes / 5f) - SLEEP_PETALS - idx).coerceIn(0f, 1f)
+        animateFloatAsState(
+            targetValue = raw,
+            animationSpec = if (reduceMotion) tween(0) else spring(stiffness = 190f, dampingRatio = 0.55f),
+            label = "backPetal$idx",
+        ).value
+    }
+
+    Box(
+        modifier = modifier
+            .size(size)
+            .pointerInput(Unit) {
+                detectTapGestures { pos ->
+                    val c = Offset(this.size.width * 0.5f, this.size.height * 0.5f)
+                    val dx = pos.x - c.x
+                    val dy = pos.y - c.y
+                    val dist = kotlin.math.hypot(dx, dy)
+                    val maxR = minOf(c.x, c.y)
+                    if (dist < maxR * 0.34f) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        val next = if (minutes > 0) 0 else 15
+                        accumulatedMinutes = next.toFloat()
+                        lastHapticStep = next / 5
+                        onMinutesChange(next)
+                    } else {
+                        // Angle clockwise from 12 o'clock maps to 0..60 (or keep 60+ tier if already above 60)
+                        var ang = atan2(dy, dx) + (PI.toFloat() * 0.5f)
+                        if (ang < 0f) ang += (2f * PI.toFloat())
+                        val step = ((ang / (2f * PI.toFloat())) * 12f).roundToInt().coerceIn(1, 12)
+                        val target = (if (minutes > 60) 60 else 0) + step * 5
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        accumulatedMinutes = target.toFloat()
+                        lastHapticStep = target / 5
+                        onMinutesChange(target.coerceIn(5, SLEEP_MAX_MINUTES))
+                    }
+                }
+            }
+            .pointerInput(Unit) {
+                detectDragGestures(
+                    onDragStart = { start ->
+                        val c = Offset(this.size.width * 0.5f, this.size.height * 0.5f)
+                        lastAngle = atan2(start.y - c.y, start.x - c.x)
+                    },
+                    onDrag = { change, _ ->
+                        change.consume()
+                        val c = Offset(this.size.width * 0.5f, this.size.height * 0.5f)
+                        val angle = atan2(change.position.y - c.y, change.position.x - c.x)
+                        var delta = angle - lastAngle
+                        while (delta > PI.toFloat()) delta -= (2f * PI.toFloat())
+                        while (delta < -PI.toFloat()) delta += (2f * PI.toFloat())
+                        lastAngle = angle
+                        val deltaMin = (delta / (2f * PI.toFloat())) * 60f
+                        val nextFloat = (accumulatedMinutes + deltaMin).coerceIn(0f, SLEEP_MAX_MINUTES.toFloat())
+                        accumulatedMinutes = nextFloat
+                        val snapped = if (nextFloat < 2.5f) 0 else ((nextFloat / 5f).roundToInt() * 5).coerceIn(5, SLEEP_MAX_MINUTES)
+                        if (snapped / 5 != lastHapticStep) {
+                            lastHapticStep = snapped / 5
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onMinutesChange(snapped)
+                        }
+                    },
+                )
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        val petalColor = scheme.primary
+        val backPetalColor = scheme.primaryContainer
+        val budColor = scheme.surfaceContainerHighest
+
+        Canvas(modifier = Modifier.size(size)) {
+            val baseR = minOf(this.size.width, this.size.height) * 0.42f * (1f + bump * 0.015f)
+
+            // Subtle closed bud silhouettes underneath so unlit petals feel organic
+            for (i in 0 until SLEEP_PETALS) {
+                val deg = i * (360f / SLEEP_PETALS) - 90f
+                val isLong = i % 2 == 0
+                val reach = if (isLong) 0.72f else 0.56f
+                val wide = if (isLong) 0.33f else 0.24f
+                rotate(deg, pivot = center) {
+                    drawPath(
+                        path = petalPath(center, baseR * reach, baseR * wide),
+                        color = budColor.copy(alpha = 0.75f),
+                    )
+                }
+            }
+
+            // Tier 2 (65..120 min) slightly longer overlapping brighter petals
+            for (i in 0 until SLEEP_PETALS) {
+                val f = backPetals[i]
+                if (f > 0.01f) {
+                    val deg = i * (360f / SLEEP_PETALS) - 90f + 15f + turnDeg * 0.05f
+                    val reach = baseR * (0.52f + 0.58f * SLEEP_SECOND_REACH * f)
+                    val wide = baseR * (0.20f + 0.16f * f)
+                    rotate(deg, pivot = center) {
+                        drawPath(
+                            path = petalPath(center, reach, wide),
+                            color = backPetalColor.copy(alpha = 0.92f),
+                        )
+                    }
+                }
+            }
+
+            // Tier 1 (5..60 min) primary bloom petals
+            for (i in 0 until SLEEP_PETALS) {
+                val f = frontPetals[i]
+                if (f > 0.01f) {
+                    val deg = i * (360f / SLEEP_PETALS) - 90f + turnDeg * 0.02f
+                    val reach = baseR * (0.48f + 0.62f * f)
+                    val wide = baseR * (0.22f + 0.25f * f)
+                    rotate(deg, pivot = center) {
+                        drawPath(
+                            path = petalPath(center, reach, wide),
+                            color = petalColor,
+                        )
+                    }
+                }
+            }
+
+            // Warm golden center disk (#FFCF5C)
+            drawCircle(
+                color = SleepFlowerMiddle,
+                radius = baseR * 0.50f,
+                center = center,
+            )
+        }
+
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = when {
+                    endOfSongActive -> "End"
+                    minutes <= 0 -> "Off"
+                    else -> "$minutes"
+                },
+                fontSize = 30.sp,
+                lineHeight = 32.sp,
+                fontWeight = FontWeight.Bold,
+                color = SleepFlowerOnMiddle,
+            )
+            Text(
+                text = when {
+                    endOfSongActive -> "of song"
+                    minutes <= 0 -> "timer"
+                    else -> "minutes"
+                },
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = SleepFlowerOnMiddle.copy(alpha = 0.78f),
+            )
+        }
+    }
+}
+
+private fun petalPath(center: Offset, length: Float, halfWidth: Float): Path {
+    val startX = center.x
+    val startY = center.y
+    val tipX = startX + length
+    return Path().apply {
+        moveTo(startX, startY - halfWidth * 0.28f)
+        cubicTo(
+            startX + length * 0.42f, startY - halfWidth * 0.92f,
+            startX + length * 0.85f, startY - halfWidth * 0.72f,
+            tipX, startY,
+        )
+        cubicTo(
+            startX + length * 0.85f, startY + halfWidth * 0.72f,
+            startX + length * 0.42f, startY + halfWidth * 0.92f,
+            startX, startY + halfWidth * 0.28f,
+        )
+        close()
+    }
+}
+
+/**
+ * Full Mornye Sleep Timer sheet face usable in-place inside `MaterialSongMenuSheet`
+ * or standalone when tapped from the floating [MaterialSleepTimerPill].
+ */
+@Composable
+fun MaterialSleepTimerContent(
+    minutesLeft: Int?,
+    stopsAtMs: Long?,
+    endOfSongActive: Boolean,
+    onStartMinutes: (Int) -> Unit,
+    onStartEndOfSong: () -> Unit,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val scheme = MaterialTheme.colorScheme
+    val displayMinutes = minutesLeft ?: 0
+    val is24h = remember(context) { DateFormat.is24HourFormat(context) }
+
+    val statusText = remember(minutesLeft, stopsAtMs, endOfSongActive, is24h) {
+        when {
+            endOfSongActive -> "Music stops after this song"
+            minutesLeft != null && minutesLeft > 0 -> {
+                val target = stopsAtMs ?: (System.currentTimeMillis() + minutesLeft * 60_000L)
+                val fmt = SimpleDateFormat(if (is24h) "HH:mm" else "h:mm a", Locale.getDefault())
+                "Music stops at ${fmt.format(Date(target))}"
+            }
+            else -> "Turn the flower, or pick a time"
+        }
+    }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        MaterialSleepFlowerDial(
+            minutes = displayMinutes,
+            endOfSongActive = endOfSongActive,
+            onMinutesChange = { m ->
+                if (m <= 0) onCancel() else onStartMinutes(m)
+            },
+        )
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = statusText,
+            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+            color = scheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(18.dp))
+
+        // Connected 4 quick presets (15, 30, 45, 60 min)
+        val presets = listOf(15, 30, 45, 60)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(MaterialTokens.connectedRowGap),
+        ) {
+            presets.forEachIndexed { idx, mins ->
+                val selected = !endOfSongActive && minutesLeft == mins
+                val shape = when {
+                    selected -> CircleShape
+                    idx == 0 -> RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp, topEnd = 6.dp, bottomEnd = 6.dp)
+                    idx == presets.lastIndex -> RoundedCornerShape(topStart = 6.dp, bottomStart = 6.dp, topEnd = 20.dp, bottomEnd = 20.dp)
+                    else -> RoundedCornerShape(6.dp)
+                }
+                Surface(
+                    onClick = { onStartMinutes(mins) },
+                    shape = shape,
+                    color = if (selected) scheme.primary else materialGroupColor(scheme, onSheet = true),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(46.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = "$mins min",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (selected) scheme.onPrimary else scheme.onSurface,
+                        )
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+
+        // Connected bottom pair: End of song | Turn off
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(MaterialTokens.connectedRowGap),
+        ) {
+            Surface(
+                onClick = onStartEndOfSong,
+                shape = if (endOfSongActive) CircleShape else RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp, topEnd = 6.dp, bottomEnd = 6.dp),
+                color = if (endOfSongActive) scheme.primary else materialGroupColor(scheme, onSheet = true),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp),
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MusicNote,
+                        contentDescription = null,
+                        tint = if (endOfSongActive) scheme.onPrimary else scheme.onSurface,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "End of song",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = if (endOfSongActive) scheme.onPrimary else scheme.onSurface,
+                    )
+                }
+            }
+            val anyActive = (minutesLeft != null && minutesLeft > 0) || endOfSongActive
+            Surface(
+                onClick = onCancel,
+                enabled = anyActive,
+                shape = RoundedCornerShape(topStart = 6.dp, bottomStart = 6.dp, topEnd = 20.dp, bottomEnd = 20.dp),
+                color = if (anyActive) scheme.errorContainer else materialGroupColor(scheme, onSheet = true).copy(alpha = 0.55f),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp),
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = null,
+                        tint = if (anyActive) scheme.onErrorContainer else scheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "Turn off",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = if (anyActive) scheme.onErrorContainer else scheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Compact Mornye `SleepPillLook.inBar` pill shown in the top-center of the Full Player header
+ * whenever a sleep timer is active (`[mini flower] 5 min` or `End of song`).
+ */
+@Composable
+fun MaterialSleepTimerPill(
+    minutesLeft: Int?,
+    endOfSongActive: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    containerColor: Color = MaterialTheme.colorScheme.secondaryContainer,
+    contentColor: Color = MaterialTheme.colorScheme.onSecondaryContainer,
+) {
+    val active = (minutesLeft != null && minutesLeft > 0) || endOfSongActive
+    val reduceMotion = LocalReduceMotion.current
+
+    AnimatedVisibility(
+        visible = active,
+        enter = if (reduceMotion) fadeIn(tween(0)) else slideInVertically { -44 } + fadeIn(),
+        exit = if (reduceMotion) fadeOut(tween(0)) else slideOutVertically { -44 } + fadeOut(),
+        modifier = modifier,
+    ) {
+        Surface(
+            onClick = onClick,
+            shape = CircleShape,
+            color = containerColor.copy(alpha = 0.92f),
+            modifier = Modifier.height(34.dp),
+        ) {
+            Row(
+                modifier = Modifier.padding(start = 7.dp, end = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Canvas(modifier = Modifier.size(18.dp)) {
+                    val path = buildSoftShapePath(center, size.minDimension * 0.46f, SoftShape.COOKIE12)
+                    drawPath(path, contentColor.copy(alpha = 0.25f))
+                    drawCircle(SleepFlowerMiddle, radius = size.minDimension * 0.22f, center = center)
+                }
+                Text(
+                    text = if (endOfSongActive) "End of song" else "${minutesLeft ?: 0} min",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = contentColor,
+                )
+            }
+        }
+    }
+}

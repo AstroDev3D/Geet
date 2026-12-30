@@ -274,26 +274,43 @@ fun MaterialAboutScreen(
             }
         }
 
-        // 5. Links
-        item(key = "about-links") {
+        // 5. GitHub Repository (dedicated section with open, issues, feature request, and copy link)
+        item(key = "about-github-repo") {
             val links = listOf(
-                Triple(Icons.Outlined.PhoneAndroid, "Source Code", "github.com/AstroDev3D/Geet") to repoUrl,
-                Triple(Icons.Outlined.BugReport, "Report an Issue", "Found a bug? Open an issue on GitHub") to "$repoUrl/issues/new",
-                Triple(Icons.Outlined.Lightbulb, "Request a Feature", "Suggest an idea for Geet") to "$repoUrl/issues/new",
+                Triple(Icons.Outlined.Code, "Geet on GitHub", "github.com/AstroDev3D/Geet — Source code, releases & issues") to {
+                    launchExternalUrl(context, repoUrl)
+                },
+                Triple(Icons.Outlined.BugReport, "Report an Issue", "Found a bug? Open an issue on GitHub") to {
+                    launchExternalUrl(context, "$repoUrl/issues/new")
+                },
+                Triple(Icons.Outlined.Lightbulb, "Request a Feature", "Suggest an idea for Geet") to {
+                    launchExternalUrl(context, "$repoUrl/issues/new")
+                },
+                Triple(Icons.Outlined.PhoneAndroid, "Copy Repository Link", repoUrl) to {
+                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                    cm?.setPrimaryClip(android.content.ClipData.newPlainText("Geet GitHub Repository", repoUrl))
+                    Toast.makeText(context, "Copied repository link", Toast.LENGTH_SHORT).show()
+                },
             )
             MaterialConnectedGroup(
-                title = "Links",
+                title = "GitHub Repository",
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
             ) {
-                links.forEachIndexed { idx, (meta, url) ->
+                links.forEachIndexed { idx, (meta, action) ->
                     MaterialListActionRow(
                         title = meta.second,
                         subtitle = meta.third,
                         icon = meta.first,
-                        showChevron = true,
+                        showChevron = idx < 3,
+                        testTag = when (idx) {
+                            0 -> "about_github_repo_row"
+                            1 -> "about_github_issues_row"
+                            3 -> "about_github_copy_row"
+                            else -> null
+                        },
                         index = idx,
                         count = links.size,
-                        onClick = { launchExternalUrl(context, url) },
+                        onClick = action,
                     )
                 }
             }
@@ -480,7 +497,7 @@ private fun MaterialLicensesDialog(
         Triple(
             "Solar Icons (icons.d2studio.dev)",
             "Creative Commons Attribution 4.0 (CC BY 4.0)",
-            "Original vector icon artwork by 480 Design used in Geet's Regular appearance.",
+            "Original vector icon artwork by 480 Design used in Geet's Liquid Glass appearance.",
         ),
         Triple(
             "OpenUI (thesysdev/openui)",

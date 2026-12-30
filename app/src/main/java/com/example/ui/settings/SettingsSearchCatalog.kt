@@ -65,11 +65,11 @@ object SettingsSearchCatalog {
         ),
         SettingsCatalogEntry(
             id = "appearance_style_mode",
-            title = "Appearance Mode (Regular / Material)",
-            subtitle = "Switch between Geet Regular liquid glass and Mornye Material 3 Expressive",
+            title = "Appearance Mode (Liquid Glass / Material)",
+            subtitle = "Switch between Geet Liquid Glass and Mornye Material 3 Expressive",
             category = "Appearance",
             route = SettingsRoute.APPEARANCE,
-            keywords = listOf("regular", "material", "expressive", "m3", "mornye", "appearance", "style", "redesign"),
+            keywords = listOf("liquid glass", "regular", "material", "expressive", "m3", "mornye", "appearance", "style", "redesign"),
         ),
         SettingsCatalogEntry(
             id = "appearance_mornye_style",

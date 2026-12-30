@@ -236,7 +236,7 @@ object BackupRestoreManager {
                 glassNavBarEnabled = sDto.glassNavBarEnabled,
                 glassMiniPlayerEnabled = sDto.glassMiniPlayerEnabled,
                 glassPlayerEnabled = sDto.glassPlayerEnabled,
-                appAppearance = parseEnum(sDto.appAppearance, defaults.appAppearance),
+                appAppearance = GeetSettingsRepository.parseAppAppearance(sDto.appAppearance, defaults.appAppearance),
                 appFontFamily = parseEnum(sDto.appFontFamily, defaults.appFontFamily),
                 displayDensity = parseEnum(sDto.displayDensity, defaults.displayDensity),
                 defaultStartTab = parseEnum(sDto.defaultStartTab, defaults.defaultStartTab),
