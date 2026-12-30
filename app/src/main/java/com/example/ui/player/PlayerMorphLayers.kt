@@ -100,7 +100,7 @@ fun PlayerArtworkMorphOverlay(
     val sourceRect = registry.miniArtworkBounds ?: defaultMiniRect
     val targetRect = registry.fullArtworkBounds ?: defaultFullRect
 
-    val currentRect = PlayerMorphMath.lerpRect(sourceRect, targetRect, progress)
+    val currentRect = PlayerMorphMath.lerpArtworkRect(sourceRect, targetRect, progress)
     val miniRadiusPx = if (registry.miniArtworkCornerRadiusPx > 0f) {
         registry.miniArtworkCornerRadiusPx
     } else {

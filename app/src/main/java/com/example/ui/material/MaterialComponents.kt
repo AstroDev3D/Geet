@@ -7,7 +7,9 @@ import android.graphics.Paint as AndroidPaint
 import android.graphics.Shader
 import android.graphics.drawable.BitmapDrawable
 import android.os.Build
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
@@ -18,6 +20,11 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -447,6 +454,45 @@ fun MaterialSwitch(
 }
 
 /**
+ * Exact Mornye `GlyphSwap` (`lib/widgets/motion/glyph_swap.dart`):
+ * Old glyph shrinks and fades out while new glyph pops in from `0.6f -> 1.0f`
+ * on a fast damped spring (`stiffness = 600f`, `dampingRatio = 0.85f`).
+ * Instantly snaps under `LocalReduceMotion`.
+ */
+@Composable
+fun <T> MaterialGlyphSwap(
+    targetState: T,
+    modifier: Modifier = Modifier,
+    isLove: Boolean = false,
+    content: @Composable (T) -> Unit,
+) {
+    val reduceMotion = LocalReduceMotion.current
+    val animSpeed = LocalAnimationSpeed.current
+    val springSpec = if (isLove) {
+        spring<Float>(dampingRatio = 0.50f, stiffness = 600f * animSpeed.coerceIn(0.5f, 2f))
+    } else {
+        spring<Float>(dampingRatio = 0.85f, stiffness = 600f * animSpeed.coerceIn(0.5f, 2f))
+    }
+    val fadeMs = (140f / animSpeed.coerceIn(0.5f, 2f)).toInt().coerceAtLeast(60)
+    val startScale = if (isLove) 0.40f else 0.60f
+
+    AnimatedContent(
+        targetState = targetState,
+        modifier = modifier,
+        transitionSpec = {
+            if (reduceMotion) {
+                fadeIn(snap()) togetherWith fadeOut(snap())
+            } else {
+                (scaleIn(initialScale = startScale, animationSpec = springSpec) + fadeIn(tween(fadeMs))) togetherWith
+                    (scaleOut(targetScale = 0.60f, animationSpec = tween(fadeMs)) + fadeOut(tween((fadeMs * 0.8f).toInt().coerceAtLeast(50))))
+            }
+        },
+        label = "matGlyphSwap",
+        content = { state -> content(state) },
+    )
+}
+
+/**
  * Exact Mornye `ExpressiveSeekTrack` implemented natively in Compose Canvas:
  * - Resting track height `4.dp`, thickens to `8.dp` while dragging.
  * - Vertical bar handle `4×24.dp` grows to `4×32.dp` while dragging.
@@ -491,7 +537,7 @@ fun MaterialWavySlider(
 
     val ampFactor by animateFloatAsState(
         targetValue = if (isPlaying && !reduceMotion) 1f else 0f,
-        animationSpec = if (reduceMotion) snap() else tween(250),
+        animationSpec = if (reduceMotion) snap() else tween(250, easing = CubicBezierEasing(0.65f, 0f, 0.35f, 1f)),
         label = "matWaveAmp",
     )
     val holdFactor by animateFloatAsState(
@@ -751,15 +797,18 @@ fun MaterialCollapsingScaffold(
             )
         },
     ) { innerPadding ->
-        LazyColumn(
-            state = listState,
-            contentPadding = PaddingValues(
-                top = innerPadding.calculateTopPadding() + 4.dp,
-                bottom = innerPadding.calculateBottomPadding() + bottomPadding + 24.dp,
-            ),
-            modifier = listModifier.fillMaxSize(),
-            content = content,
-        )
+        Box(modifier = Modifier.fillMaxSize()) {
+            SnowBackdrop()
+            LazyColumn(
+                state = listState,
+                contentPadding = PaddingValues(
+                    top = innerPadding.calculateTopPadding() + 4.dp,
+                    bottom = innerPadding.calculateBottomPadding() + bottomPadding + 24.dp,
+                ),
+                modifier = listModifier.fillMaxSize(),
+                content = content,
+            )
+        }
     }
 }
 

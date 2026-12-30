@@ -159,6 +159,22 @@ object SettingsSearchCatalog {
             route = SettingsRoute.APPEARANCE,
             keywords = listOf("density", "compact", "spacious", "default tab", "lyrics alignment"),
         ),
+        SettingsCatalogEntry(
+            id = "appearance_holiday_snow",
+            title = "Holiday Snow",
+            subtitle = "Gentle snowfall behind Material pages and snow ledge on the mini-player",
+            category = "Appearance",
+            route = SettingsRoute.APPEARANCE,
+            keywords = listOf("snow", "winter", "holiday", "ledge", "mini player", "flakes", "december"),
+        ),
+        SettingsCatalogEntry(
+            id = "player_auto_fullscreen_lyrics",
+            title = "Auto-Fullscreen Lyrics",
+            subtitle = "Fade bottom controls after 5 seconds idle while playing synced lyrics",
+            category = "Player & Audio",
+            route = SettingsRoute.PLAYER_AUDIO,
+            keywords = listOf("lyrics", "fullscreen", "auto", "controls", "hide", "idle"),
+        ),
 
         // Liquid Glass
         SettingsCatalogEntry(

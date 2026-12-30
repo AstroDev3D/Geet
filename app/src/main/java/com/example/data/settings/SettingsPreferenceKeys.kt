@@ -53,6 +53,8 @@ object SettingsPreferenceKeys {
     val DisplayDensityKey = stringPreferencesKey("display_density")
     val DefaultStartTabKey = stringPreferencesKey("default_start_tab")
     val LyricsAlignmentKey = stringPreferencesKey("lyrics_alignment")
+    val HolidaySnowEnabledKey = booleanPreferencesKey("holiday_snow_enabled")
+    val AutoFullscreenLyricsKey = booleanPreferencesKey("auto_fullscreen_lyrics")
 
     // Player & Audio
     val HidePlayerVolumeBarKey = booleanPreferencesKey("hide_player_volume_bar")

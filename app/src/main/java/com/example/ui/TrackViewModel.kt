@@ -156,6 +156,9 @@ class TrackViewModel(
     private val _sleepTimerStopsAtMs = MutableStateFlow<Long?>(null)
     val sleepTimerStopsAtMs: StateFlow<Long?> = _sleepTimerStopsAtMs.asStateFlow()
 
+    private val _isBuffering = MutableStateFlow(false)
+    val isBuffering: StateFlow<Boolean> = _isBuffering.asStateFlow()
+
     val soundCheckEnabled: StateFlow<Boolean> = playbackPrefs.soundCheckEnabled
 
     fun startSleepTimer(minutes: Int) {
@@ -442,6 +445,7 @@ class TrackViewModel(
                     }
 
                     override fun onPlaybackStateChanged(state: Int) {
+                        _isBuffering.value = state == Player.STATE_BUFFERING
                         if (state == Player.STATE_ENDED && _sleepTimerEndOfSong.value) {
                             _sleepTimerEndOfSong.value = false
                             _isPlaying.value = false

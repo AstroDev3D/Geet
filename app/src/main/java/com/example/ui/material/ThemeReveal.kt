@@ -149,7 +149,7 @@ fun ThemeRevealHost(
                     val depth = 0.08f
                     val maxRadius = far / (1f - depth) * 1.02f
                     val baseR = maxRadius * t
-                    val rot = t * (PI.toFloat() * 0.55f)
+                    val rot = t * 0.8f
 
                     val cutout = Path().apply {
                         fillType = PathFillType.EvenOdd

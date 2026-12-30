@@ -1,18 +1,20 @@
 package com.example.ui.material
 
 import android.text.format.DateFormat
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Spring
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -43,11 +45,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -57,39 +60,47 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.ui.theme.MaterialTokens
 import com.example.ui.theme.materialGroupColor
 import com.example.ui.utils.LocalReduceMotion
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.atan2
-import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.roundToInt
-import kotlin.math.sin
 
 val SleepFlowerMiddle = Color(0xFFFFCF5C)
 val SleepFlowerOnMiddle = Color(0xFF2B1F4A)
 private const val SLEEP_PETALS = 12
-private const val SLEEP_SECOND_REACH = 1.14f
+private const val SLEEP_FULL = 1.10f
+private const val SLEEP_REACH = 1.14f
+private const val SLEEP_BUD_LENGTH = 0.56f
+private const val SLEEP_BUD_WIDTH = 0.24f
+private const val SLEEP_OPEN_WIDTH = 0.47f
+private const val SLEEP_SECOND_WIDTH = 0.36f
+private const val SLEEP_FOOT = 0.28f
 const val SLEEP_MAX_MINUTES = 120
 
 /**
- * Exact Mornye `SleepFlower` (`lib/widgets/sleep_timer/sleep_flower.dart`):
- * - 12 radial petals across two overlapping bloom tiers (5–60 min inner, 65–120 min brighter outer).
- * - Warm golden center disk (`#FFCF5C` / `#2B1F4A`) showing bold minute count.
- * - Circular drag gesture + 5-min haptic ticks + spring petal bloom/bump.
+ * Pixel-faithful Kotlin/Compose port of Mornye `SleepFlower` (`lib/widgets/sleep_timer/sleep_flower.dart`):
+ * - 12 uniform closed buds at `0 / off` (`0.56` length, `0.24` width).
+ * - Front tier (5–60 min) blooms clockwise from 12 o'clock alternating pale `onPrimaryContainer`
+ *   and vivid `primary` in dark mode (or `primary` / blended container in light mode).
+ * - Back tier (65–120 min) peeks cleanly in valleys at `(i + 1.0) * 30 deg` in `tertiary` (`1.14x` reach).
+ * - Crisp `surfaceContainerHigh` rim ring separating petals from the warm `#FFCF5C` center disk.
  */
 @Composable
 fun MaterialSleepFlowerDial(
     minutes: Int,
     onMinutesChange: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    size: Dp = 236.dp,
+    size: Dp = 248.dp,
     endOfSongActive: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val isDark = scheme.surface.luminance() < 0.5f
     val haptic = LocalHapticFeedback.current
     val reduceMotion = LocalReduceMotion.current
 
@@ -98,7 +109,7 @@ fun MaterialSleepFlowerDial(
     var lastHapticStep by remember { mutableIntStateOf(minutes / 5) }
 
     LaunchedEffect(minutes) {
-        if (kotlin.math.abs(accumulatedMinutes - minutes) > 2.5f) {
+        if (abs(accumulatedMinutes - minutes) > 2.5f) {
             accumulatedMinutes = minutes.toFloat()
             lastHapticStep = minutes / 5
         }
@@ -106,13 +117,13 @@ fun MaterialSleepFlowerDial(
 
     val bump by animateFloatAsState(
         targetValue = if (minutes > 0 && minutes % 5 == 0) 1f else 0f,
-        animationSpec = if (reduceMotion) tween(0) else spring(stiffness = 420f, dampingRatio = 0.4f),
+        animationSpec = if (reduceMotion) snap() else spring(stiffness = 420f, dampingRatio = 0.40f),
         label = "flowerBump",
     )
 
     val turnDeg by animateFloatAsState(
         targetValue = (minutes.toFloat() / 60f) * 360f,
-        animationSpec = if (reduceMotion) tween(0) else spring(stiffness = 65f, dampingRatio = 0.85f),
+        animationSpec = if (reduceMotion) snap() else spring(stiffness = 65f, dampingRatio = 0.85f),
         label = "flowerTurn",
     )
 
@@ -128,7 +139,7 @@ fun MaterialSleepFlowerDial(
         }
         animateFloatAsState(
             targetValue = raw,
-            animationSpec = if (reduceMotion) tween(0) else spring(stiffness = 190f, dampingRatio = 0.5f),
+            animationSpec = if (reduceMotion) snap() else spring(stiffness = 190f, dampingRatio = 0.52f),
             label = "frontPetal$idx",
         ).value
     }
@@ -137,20 +148,27 @@ fun MaterialSleepFlowerDial(
         val raw = ((minutes / 5f) - SLEEP_PETALS - idx).coerceIn(0f, 1f)
         animateFloatAsState(
             targetValue = raw,
-            animationSpec = if (reduceMotion) tween(0) else spring(stiffness = 190f, dampingRatio = 0.55f),
+            animationSpec = if (reduceMotion) snap() else spring(stiffness = 190f, dampingRatio = 0.55f),
             label = "backPetal$idx",
         ).value
     }
 
+    // Exact Mornye color derivation
+    val closedColor = lerp(scheme.primaryContainer, scheme.primary, if (isDark) 0.16f else 0.10f)
+    val openEvenColor = if (isDark) scheme.onPrimaryContainer else scheme.primary
+    val openOddColor = if (isDark) scheme.primary else lerp(scheme.primary, scheme.primaryContainer, 0.34f)
+    val secondTierColor = scheme.tertiary
+    val rimColor = scheme.surfaceContainerHigh
+
     Box(
         modifier = modifier
             .size(size)
-            .pointerInput(Unit) {
+            .pointerInput(minutes) {
                 detectTapGestures { pos ->
                     val c = Offset(this.size.width * 0.5f, this.size.height * 0.5f)
                     val dx = pos.x - c.x
                     val dy = pos.y - c.y
-                    val dist = kotlin.math.hypot(dx, dy)
+                    val dist = hypot(dx, dy)
                     val maxR = minOf(c.x, c.y)
                     if (dist < maxR * 0.34f) {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -159,8 +177,7 @@ fun MaterialSleepFlowerDial(
                         lastHapticStep = next / 5
                         onMinutesChange(next)
                     } else {
-                        // Angle clockwise from 12 o'clock maps to 0..60 (or keep 60+ tier if already above 60)
-                        var ang = atan2(dy, dx) + (PI.toFloat() * 0.5f)
+                        var ang = atan2(dx, -dy)
                         if (ang < 0f) ang += (2f * PI.toFloat())
                         val step = ((ang / (2f * PI.toFloat())) * 12f).roundToInt().coerceIn(1, 12)
                         val target = (if (minutes > 60) 60 else 0) + step * 5
@@ -199,63 +216,52 @@ fun MaterialSleepFlowerDial(
             },
         contentAlignment = Alignment.Center,
     ) {
-        val petalColor = scheme.primary
-        val backPetalColor = scheme.primaryContainer
-        val budColor = scheme.surfaceContainerHighest
-
         Canvas(modifier = Modifier.size(size)) {
-            val baseR = minOf(this.size.width, this.size.height) * 0.42f * (1f + bump * 0.015f)
+            val radius = (minOf(this.size.width, this.size.height) * 0.5f) / SLEEP_REACH
 
-            // Subtle closed bud silhouettes underneath so unlit petals feel organic
+            // 1. Back row FIRST (65..120 min) at (i + 1.0) * 30 deg in tertiary
             for (i in 0 until SLEEP_PETALS) {
-                val deg = i * (360f / SLEEP_PETALS) - 90f
-                val isLong = i % 2 == 0
-                val reach = if (isLong) 0.72f else 0.56f
-                val wide = if (isLong) 0.33f else 0.24f
-                rotate(deg, pivot = center) {
+                val back = backPetals[i]
+                if (back > 0.01f) {
+                    val length = SLEEP_FULL * lerpFloat(0.40f, SLEEP_REACH, back)
+                    if (length >= 0.30f) {
+                        val deg = (i + 1.0f) * (360f / SLEEP_PETALS) + turnDeg * 0.1f
+                        rotate(degrees = deg, pivot = center) {
+                            drawPath(
+                                path = mornyePetalPath(center, radius, SLEEP_FOOT, length, SLEEP_SECOND_WIDTH),
+                                color = secondTierColor,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 2. Front row SECOND (uniform buds at 0 -> alternating two-tone open petals clockwise from 12 o'clock)
+            for (i in 0 until SLEEP_PETALS) {
+                val front = frontPetals[i]
+                val length = SLEEP_FULL * lerpFloat(SLEEP_BUD_LENGTH, 1.0f, front)
+                val width = lerpFloat(SLEEP_BUD_WIDTH, SLEEP_OPEN_WIDTH, front)
+                val color = lerp(closedColor, if (i % 2 == 0) openEvenColor else openOddColor, front.coerceIn(0f, 1f))
+                val deg = (i + 0.5f) * (360f / SLEEP_PETALS) + turnDeg * 0.1f
+                rotate(degrees = deg, pivot = center) {
                     drawPath(
-                        path = petalPath(center, baseR * reach, baseR * wide),
-                        color = budColor.copy(alpha = 0.75f),
+                        path = mornyePetalPath(center, radius, SLEEP_FOOT, length, width),
+                        color = color,
                     )
                 }
             }
 
-            // Tier 2 (65..120 min) slightly longer overlapping brighter petals
-            for (i in 0 until SLEEP_PETALS) {
-                val f = backPetals[i]
-                if (f > 0.01f) {
-                    val deg = i * (360f / SLEEP_PETALS) - 90f + 15f + turnDeg * 0.05f
-                    val reach = baseR * (0.52f + 0.58f * SLEEP_SECOND_REACH * f)
-                    val wide = baseR * (0.20f + 0.16f * f)
-                    rotate(deg, pivot = center) {
-                        drawPath(
-                            path = petalPath(center, reach, wide),
-                            color = backPetalColor.copy(alpha = 0.92f),
-                        )
-                    }
-                }
-            }
-
-            // Tier 1 (5..60 min) primary bloom petals
-            for (i in 0 until SLEEP_PETALS) {
-                val f = frontPetals[i]
-                if (f > 0.01f) {
-                    val deg = i * (360f / SLEEP_PETALS) - 90f + turnDeg * 0.02f
-                    val reach = baseR * (0.48f + 0.62f * f)
-                    val wide = baseR * (0.22f + 0.25f * f)
-                    rotate(deg, pivot = center) {
-                        drawPath(
-                            path = petalPath(center, reach, wide),
-                            color = petalColor,
-                        )
-                    }
-                }
-            }
-
-            // Warm golden center disk (#FFCF5C)
+            // 3. Crisp rim ring drawn BEFORE golden center disk
+            val middleR = radius * 0.44f * (1f + bump * 0.05f)
+            drawCircle(
+                color = rimColor,
+                radius = middleR + radius * 0.035f,
+                center = center,
+            )
+            // 4. Golden center disk (#FFCF5C)
             drawCircle(
                 color = SleepFlowerMiddle,
-                radius = baseR * 0.50f,
+                radius = middleR,
                 center = center,
             )
         }
@@ -264,51 +270,72 @@ fun MaterialSleepFlowerDial(
             Text(
                 text = when {
                     endOfSongActive -> "End"
-                    minutes <= 0 -> "Off"
+                    minutes <= 0 -> "0"
                     else -> "$minutes"
                 },
-                fontSize = 30.sp,
-                lineHeight = 32.sp,
+                fontSize = 32.sp,
+                lineHeight = 34.sp,
                 fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.displaySmall.copy(fontFeatureSettings = "tnum"),
                 color = SleepFlowerOnMiddle,
             )
             Text(
                 text = when {
                     endOfSongActive -> "of song"
-                    minutes <= 0 -> "timer"
+                    minutes <= 0 -> "off"
                     else -> "minutes"
                 },
-                fontSize = 11.sp,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = SleepFlowerOnMiddle.copy(alpha = 0.78f),
+                color = SleepFlowerOnMiddle.copy(alpha = 0.80f),
             )
         }
     }
 }
 
-private fun petalPath(center: Offset, length: Float, halfWidth: Float): Path {
-    val startX = center.x
-    val startY = center.y
-    val tipX = startX + length
+private fun lerpFloat(a: Float, b: Float, t: Float): Float = a + (b - a) * t
+
+/**
+ * Exact Mornye `_petal(foot, tip, width)` Bezier contour pointing straight UP (`-y`) from `center`.
+ */
+private fun mornyePetalPath(
+    center: Offset,
+    radius: Float,
+    foot: Float,
+    tip: Float,
+    width: Float,
+): Path {
+    val belly = lerpFloat(foot, tip, 0.62f)
+    val shoulder = -lerpFloat(belly, tip, 0.45f)
+    val waist = -lerpFloat(foot, belly, 0.50f)
+    fun px(x: Float) = center.x + x * radius
+    fun py(y: Float) = center.y + y * radius
     return Path().apply {
-        moveTo(startX, startY - halfWidth * 0.28f)
+        moveTo(px(-width * 0.20f), py(-foot))
         cubicTo(
-            startX + length * 0.42f, startY - halfWidth * 0.92f,
-            startX + length * 0.85f, startY - halfWidth * 0.72f,
-            tipX, startY,
+            px(-width * 0.34f), py(waist),
+            px(-width * 0.56f), py(-belly * 0.90f),
+            px(-width * 0.50f), py(shoulder),
         )
         cubicTo(
-            startX + length * 0.85f, startY + halfWidth * 0.72f,
-            startX + length * 0.42f, startY + halfWidth * 0.92f,
-            startX, startY + halfWidth * 0.28f,
+            px(-width * 0.44f), py(-tip),
+            px(width * 0.44f), py(-tip),
+            px(width * 0.50f), py(shoulder),
+        )
+        cubicTo(
+            px(width * 0.56f), py(-belly * 0.90f),
+            px(width * 0.34f), py(waist),
+            px(width * 0.20f), py(-foot),
         )
         close()
     }
 }
 
 /**
- * Full Mornye Sleep Timer sheet face usable in-place inside `MaterialSongMenuSheet`
- * or standalone when tapped from the floating [MaterialSleepTimerPill].
+ * Full Mornye Sleep Timer sheet face matching all 4 visual states (`0 / off`, `20`, `60`, `120`):
+ * - Row 1: 4 connected quick presets (`15 / 30 / 45 / 60 min`, `3dp` gap, `20dp` outer / `6dp` inner).
+ * - Row 2 (`4dp` below): single full-width `End of song` pill when off, splitting into connected
+ *   `End of song | Turn off` buttons when a timer is active.
  */
 @Composable
 fun MaterialSleepTimerContent(
@@ -322,7 +349,9 @@ fun MaterialSleepTimerContent(
 ) {
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
+    val reduceMotion = LocalReduceMotion.current
     val displayMinutes = minutesLeft ?: 0
+    val anyActive = displayMinutes > 0 || endOfSongActive
     val is24h = remember(context) { DateFormat.is24HourFormat(context) }
 
     val statusText = remember(minutesLeft, stopsAtMs, endOfSongActive, is24h) {
@@ -357,14 +386,24 @@ fun MaterialSleepTimerContent(
         )
         Spacer(Modifier.height(18.dp))
 
-        // Connected 4 quick presets (15, 30, 45, 60 min)
+        // Row 1: Connected 4 quick presets (15, 30, 45, 60 min)
         val presets = listOf(15, 30, 45, 60)
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(MaterialTokens.connectedRowGap),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             presets.forEachIndexed { idx, mins ->
                 val selected = !endOfSongActive && minutesLeft == mins
+                val bg by animateColorAsState(
+                    targetValue = if (selected) scheme.primary else materialGroupColor(scheme, onSheet = true),
+                    animationSpec = if (reduceMotion) snap() else tween(180),
+                    label = "presetBg$mins",
+                )
+                val fg by animateColorAsState(
+                    targetValue = if (selected) scheme.onPrimary else scheme.onSurface,
+                    animationSpec = if (reduceMotion) snap() else tween(180),
+                    label = "presetFg$mins",
+                )
                 val shape = when {
                     selected -> CircleShape
                     idx == 0 -> RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp, topEnd = 6.dp, bottomEnd = 6.dp)
@@ -374,7 +413,7 @@ fun MaterialSleepTimerContent(
                 Surface(
                     onClick = { onStartMinutes(mins) },
                     shape = shape,
-                    color = if (selected) scheme.primary else materialGroupColor(scheme, onSheet = true),
+                    color = bg,
                     modifier = Modifier
                         .weight(1f)
                         .height(46.dp),
@@ -383,71 +422,117 @@ fun MaterialSleepTimerContent(
                         Text(
                             text = "$mins min",
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                            color = if (selected) scheme.onPrimary else scheme.onSurface,
+                            color = fg,
+                            maxLines = 1,
                         )
                     }
                 }
             }
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(4.dp))
 
-        // Connected bottom pair: End of song | Turn off
-        Row(
+        // Row 2: Full-width End of song pill when off, splitting into End of song | Turn off when active
+        AnimatedContent(
+            targetState = anyActive,
+            transitionSpec = {
+                if (reduceMotion) fadeIn(snap()) togetherWith fadeOut(snap())
+                else fadeIn(tween(180)) togetherWith fadeOut(tween(140))
+            },
+            label = "sleepBottomRow",
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(MaterialTokens.connectedRowGap),
-        ) {
-            Surface(
-                onClick = onStartEndOfSong,
-                shape = if (endOfSongActive) CircleShape else RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp, topEnd = 6.dp, bottomEnd = 6.dp),
-                color = if (endOfSongActive) scheme.primary else materialGroupColor(scheme, onSheet = true),
-                modifier = Modifier
-                    .weight(1f)
-                    .height(48.dp),
-            ) {
-                Row(
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
+        ) { active ->
+            if (!active) {
+                Surface(
+                    onClick = onStartEndOfSong,
+                    shape = CircleShape,
+                    color = materialGroupColor(scheme, onSheet = true),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.MusicNote,
-                        contentDescription = null,
-                        tint = if (endOfSongActive) scheme.onPrimary else scheme.onSurface,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = "End of song",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                        color = if (endOfSongActive) scheme.onPrimary else scheme.onSurface,
-                    )
+                    Row(
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MusicNote,
+                            contentDescription = null,
+                            tint = scheme.onSurface,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "End of song",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = scheme.onSurface,
+                        )
+                    }
                 }
-            }
-            val anyActive = (minutesLeft != null && minutesLeft > 0) || endOfSongActive
-            Surface(
-                onClick = onCancel,
-                enabled = anyActive,
-                shape = RoundedCornerShape(topStart = 6.dp, bottomStart = 6.dp, topEnd = 20.dp, bottomEnd = 20.dp),
-                color = if (anyActive) scheme.errorContainer else materialGroupColor(scheme, onSheet = true).copy(alpha = 0.55f),
-                modifier = Modifier
-                    .weight(1f)
-                    .height(48.dp),
-            ) {
+            } else {
+                val endRad by animateDpAsState(if (endOfSongActive) 24.dp else 20.dp, label = "endRad")
                 Row(
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = null,
-                        tint = if (anyActive) scheme.onErrorContainer else scheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = "Turn off",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                        color = if (anyActive) scheme.onErrorContainer else scheme.onSurfaceVariant,
-                    )
+                    Surface(
+                        onClick = onStartEndOfSong,
+                        shape = if (endOfSongActive) CircleShape else RoundedCornerShape(
+                            topStart = endRad,
+                            bottomStart = endRad,
+                            topEnd = 6.dp,
+                            bottomEnd = 6.dp,
+                        ),
+                        color = if (endOfSongActive) scheme.primary else materialGroupColor(scheme, onSheet = true),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp),
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.MusicNote,
+                                contentDescription = null,
+                                tint = if (endOfSongActive) scheme.onPrimary else scheme.onSurface,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "End of song",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = if (endOfSongActive) scheme.onPrimary else scheme.onSurface,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                    Surface(
+                        onClick = onCancel,
+                        shape = RoundedCornerShape(topStart = 6.dp, bottomStart = 6.dp, topEnd = 20.dp, bottomEnd = 20.dp),
+                        color = materialGroupColor(scheme, onSheet = true),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp),
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = null,
+                                tint = scheme.onSurface,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "Turn off",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = scheme.onSurface,
+                                maxLines = 1,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -472,8 +557,8 @@ fun MaterialSleepTimerPill(
 
     AnimatedVisibility(
         visible = active,
-        enter = if (reduceMotion) fadeIn(tween(0)) else slideInVertically { -44 } + fadeIn(),
-        exit = if (reduceMotion) fadeOut(tween(0)) else slideOutVertically { -44 } + fadeOut(),
+        enter = if (reduceMotion) fadeIn(snap()) else slideInVertically { -44 } + fadeIn(),
+        exit = if (reduceMotion) fadeOut(snap()) else slideOutVertically { -44 } + fadeOut(),
         modifier = modifier,
     ) {
         Surface(

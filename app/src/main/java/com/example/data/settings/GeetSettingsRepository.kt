@@ -310,6 +310,14 @@ class GeetSettingsRepository private constructor(
         it[SettingsPreferenceKeys.KeepScreenOnPlayerKey] = keepOn
     }
 
+    fun setHolidaySnowEnabled(enabled: Boolean) = update {
+        it[SettingsPreferenceKeys.HolidaySnowEnabledKey] = enabled
+    }
+
+    fun setAutoFullscreenLyrics(enabled: Boolean) = update {
+        it[SettingsPreferenceKeys.AutoFullscreenLyricsKey] = enabled
+    }
+
     fun setSkipSilence(enabled: Boolean) = update {
         it[SettingsPreferenceKeys.SkipSilenceKey] = enabled
     }
@@ -421,6 +429,8 @@ class GeetSettingsRepository private constructor(
                 displayDensity = parseEnum(prefs[SettingsPreferenceKeys.DisplayDensityKey], defaults.displayDensity),
                 defaultStartTab = parseEnum(prefs[SettingsPreferenceKeys.DefaultStartTabKey], defaults.defaultStartTab),
                 lyricsAlignment = parseEnum(prefs[SettingsPreferenceKeys.LyricsAlignmentKey], defaults.lyricsAlignment),
+                holidaySnowEnabled = prefs[SettingsPreferenceKeys.HolidaySnowEnabledKey] ?: defaults.holidaySnowEnabled,
+                autoFullscreenLyrics = prefs[SettingsPreferenceKeys.AutoFullscreenLyricsKey] ?: defaults.autoFullscreenLyrics,
 
                 hidePlayerVolumeBar = prefs[SettingsPreferenceKeys.HidePlayerVolumeBarKey] ?: defaults.hidePlayerVolumeBar,
                 compactMiniPlayer = prefs[SettingsPreferenceKeys.CompactMiniPlayerKey] ?: defaults.compactMiniPlayer,

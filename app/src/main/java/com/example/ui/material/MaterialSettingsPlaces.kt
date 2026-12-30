@@ -45,8 +45,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
@@ -74,15 +76,11 @@ import com.example.ui.theme.materialGroupColor
 /**
  * Pure Mornye v5.6.1 `SettingsPlacesRoot` (`screens/settings/places`):
  * - Top profile card (`MaterialSettingsProfileCard`) with live avatar & track/playlist summary.
- * - Interactive search bar with **live inline switches & sliders** directly inside search results.
- * - Visual Bento / Mosaic `PlaceGrid` (8dp gap, 22dp corners, wide leader tiles over 2-column pairs):
- *   1. Appearance (wide leader) — live miniature theme preview + Sun/Moon quick toggle firing
- *      Mornye's 9-wave radial [ThemeRevealHost] transition from exact button coordinates!
- *   2. Cover Photo + Liquid Glass (pair)
- *   3. Playback & Queue (wide leader)
- *   4. Player & Audio + Local Library (pair)
- *   5. Storage & Cache + Privacy & Data (pair)
- *   6. Backup & Restore + About Geet (pair)
+ * - Interactive search bar with **live inline switches** directly inside search results.
+ * - Visual Bento / Mosaic `PlaceGrid` (8dp gap, 22dp corners, wide leader tiles over 2-column pairs)
+ *   registering exact root bounds for `SettingsPlaceHeroHost` flying transitions.
+ * - Appearance tile carries a `SoftShape.COOKIE12` Sun/Moon button overlapping the right edge
+ *   that fires Mornye's 9-wave rotating radial `ThemeRevealHost` transition!
  */
 @Composable
 fun MaterialSettingsPlacesRoot(
@@ -93,10 +91,12 @@ fun MaterialSettingsPlacesRoot(
     trackViewModel: TrackViewModel?,
     onNavigateBack: () -> Unit,
     onNavigateTo: (SettingsRoute) -> Unit,
+    onRegisterTileBounds: (SettingsRoute, Rect) -> Unit = { _, _ -> },
 ) {
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
     val themeReveal = LocalThemeRevealController.current
+    val placeMotion = LocalPlaceMotion.current
 
     val profiles by profileViewModel.profiles.collectAsStateWithLifecycle()
     val activeProfileId by profileViewModel.activeProfileId.collectAsStateWithLifecycle()
@@ -110,6 +110,7 @@ fun MaterialSettingsPlacesRoot(
     val settings by settingsRepository.settings.collectAsStateWithLifecycle()
     val tracks = trackViewModel?.tracks?.collectAsStateWithLifecycle()?.value.orEmpty()
     val playlists = trackViewModel?.playlists?.collectAsStateWithLifecycle()?.value.orEmpty()
+    val currentTrack = trackViewModel?.currentTrack?.collectAsStateWithLifecycle()?.value
     val eqState = trackViewModel?.equalizerState?.collectAsStateWithLifecycle()?.value
 
     val versionName = remember(context) {
@@ -130,6 +131,7 @@ fun MaterialSettingsPlacesRoot(
             listOf(0f, 0f, 0f, 0f, 0f)
         }
     }
+    val sampleRateHz = currentTrack?.sampleRate
 
     val appearanceSummary = buildString {
         append("Material · ")
@@ -291,53 +293,64 @@ fun MaterialSettingsPlacesRoot(
                     // 3. Bento PlaceGrid (8dp gap, 22dp corners, wide leaders over 2-col pairs)
                     item(key = "places-grid") {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            // Wide Leader: Appearance w/ interactive Sun/Moon radial ThemeReveal toggle
-                            PlaceTileCard(
-                                title = "Appearance",
-                                fact = appearanceSummary,
-                                height = 178.dp,
-                                route = SettingsRoute.APPEARANCE,
-                                settings = settings,
-                                themeMode = themeMode,
-                                eqEnabled = eqState?.isEnabled == true,
-                                eqGains = eqGains,
-                                coverEnabled = coverEnabled,
-                                trackCount = tracks.size,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("settings_category_appearance"),
-                                onClick = { onNavigateTo(SettingsRoute.APPEARANCE) },
-                                topOverlay = {
-                                    FilledTonalIconButton(
-                                        onClick = {
-                                            val targetMode = if (isDarkNow) ThemeMode.LIGHT else ThemeMode.DARK
-                                            if (themeReveal != null) {
-                                                themeReveal.reveal(sunMoonCenter) {
-                                                    themeViewModel.setThemeMode(targetMode)
-                                                }
-                                            } else {
+                            // Wide Leader: Appearance w/ COOKIE12 Sun/Moon radial ThemeReveal toggle overlapping right edge
+                            Box(modifier = Modifier.fillMaxWidth()) {
+                                PlaceTileCard(
+                                    title = "Appearance",
+                                    fact = appearanceSummary,
+                                    height = 178.dp,
+                                    route = SettingsRoute.APPEARANCE,
+                                    settings = settings,
+                                    themeMode = themeMode,
+                                    eqEnabled = eqState?.isEnabled == true,
+                                    eqGains = eqGains,
+                                    coverEnabled = coverEnabled,
+                                    trackCount = tracks.size,
+                                    sampleRateHz = sampleRateHz,
+                                    versionName = versionName,
+                                    onRegisterBounds = onRegisterTileBounds,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("settings_category_appearance"),
+                                    onClick = {
+                                        placeMotion?.wake()
+                                        onNavigateTo(SettingsRoute.APPEARANCE)
+                                    },
+                                )
+                                Surface(
+                                    onClick = {
+                                        placeMotion?.wake()
+                                        val targetMode = if (isDarkNow) ThemeMode.LIGHT else ThemeMode.DARK
+                                        if (themeReveal != null) {
+                                            themeReveal.reveal(sunMoonCenter) {
                                                 themeViewModel.setThemeMode(targetMode)
                                             }
+                                        } else {
+                                            themeViewModel.setThemeMode(targetMode)
+                                        }
+                                    },
+                                    shape = SoftShapeOutline(SoftShape.COOKIE12),
+                                    color = scheme.primary,
+                                    contentColor = scheme.onPrimary,
+                                    shadowElevation = 4.dp,
+                                    modifier = Modifier
+                                        .align(Alignment.CenterEnd)
+                                        .padding(end = 10.dp)
+                                        .size(56.dp)
+                                        .onGloballyPositioned { coords ->
+                                            val p = coords.positionInRoot()
+                                            sunMoonCenter = Offset(p.x + coords.size.width * 0.5f, p.y + coords.size.height * 0.5f)
                                         },
-                                        colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                            containerColor = scheme.surfaceContainerHighest.copy(alpha = 0.92f),
-                                            contentColor = scheme.primary,
-                                        ),
-                                        modifier = Modifier
-                                            .size(40.dp)
-                                            .onGloballyPositioned { coords ->
-                                                val p = coords.positionInRoot()
-                                                sunMoonCenter = Offset(p.x + coords.size.width * 0.5f, p.y + coords.size.height * 0.5f)
-                                            },
-                                    ) {
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
                                         Icon(
                                             imageVector = if (isDarkNow) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
                                             contentDescription = "Toggle light / dark theme",
-                                            modifier = Modifier.size(20.dp),
+                                            modifier = Modifier.size(24.dp),
                                         )
                                     }
-                                },
-                            )
+                                }
+                            }
 
                             // Pair: Home Cover Photo + Liquid Glass Studio
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -352,10 +365,13 @@ fun MaterialSettingsPlacesRoot(
                                     eqGains = eqGains,
                                     coverEnabled = coverEnabled,
                                     trackCount = tracks.size,
+                                    sampleRateHz = sampleRateHz,
+                                    versionName = versionName,
+                                    onRegisterBounds = onRegisterTileBounds,
                                     modifier = Modifier
                                         .weight(1f)
                                         .testTag("settings_category_cover_photo"),
-                                    onClick = { onNavigateTo(SettingsRoute.COVER_PHOTO) },
+                                    onClick = { placeMotion?.wake(); onNavigateTo(SettingsRoute.COVER_PHOTO) },
                                 )
                                 PlaceTileCard(
                                     title = "Liquid Glass",
@@ -368,10 +384,13 @@ fun MaterialSettingsPlacesRoot(
                                     eqGains = eqGains,
                                     coverEnabled = coverEnabled,
                                     trackCount = tracks.size,
+                                    sampleRateHz = sampleRateHz,
+                                    versionName = versionName,
+                                    onRegisterBounds = onRegisterTileBounds,
                                     modifier = Modifier
                                         .weight(1f)
                                         .testTag("settings_category_liquid_glass"),
-                                    onClick = { onNavigateTo(SettingsRoute.LIQUID_GLASS) },
+                                    onClick = { placeMotion?.wake(); onNavigateTo(SettingsRoute.LIQUID_GLASS) },
                                 )
                             }
 
@@ -379,7 +398,7 @@ fun MaterialSettingsPlacesRoot(
                             PlaceTileCard(
                                 title = "Queue & playback",
                                 fact = if (settings.rememberShuffleRepeat) "Remembers shuffle & repeat" else "Fresh session queue",
-                                height = 126.dp,
+                                height = 132.dp,
                                 route = SettingsRoute.PLAYBACK_QUEUE,
                                 settings = settings,
                                 themeMode = themeMode,
@@ -387,13 +406,16 @@ fun MaterialSettingsPlacesRoot(
                                 eqGains = eqGains,
                                 coverEnabled = coverEnabled,
                                 trackCount = tracks.size,
+                                sampleRateHz = sampleRateHz,
+                                versionName = versionName,
+                                onRegisterBounds = onRegisterTileBounds,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("settings_category_playback_queue"),
-                                onClick = { onNavigateTo(SettingsRoute.PLAYBACK_QUEUE) },
+                                onClick = { placeMotion?.wake(); onNavigateTo(SettingsRoute.PLAYBACK_QUEUE) },
                             )
 
-                            // Pair: Player & Audio (with live EQ curve!) + Local Library
+                            // Pair: Player & Audio (with live EQ bars!) + Local Library
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 PlaceTileCard(
                                     title = "Player & audio",
@@ -406,10 +428,13 @@ fun MaterialSettingsPlacesRoot(
                                     eqGains = eqGains,
                                     coverEnabled = coverEnabled,
                                     trackCount = tracks.size,
+                                    sampleRateHz = sampleRateHz,
+                                    versionName = versionName,
+                                    onRegisterBounds = onRegisterTileBounds,
                                     modifier = Modifier
                                         .weight(1f)
                                         .testTag("settings_category_player_audio"),
-                                    onClick = { onNavigateTo(SettingsRoute.PLAYER_AUDIO) },
+                                    onClick = { placeMotion?.wake(); onNavigateTo(SettingsRoute.PLAYER_AUDIO) },
                                 )
                                 PlaceTileCard(
                                     title = "Local library",
@@ -422,10 +447,13 @@ fun MaterialSettingsPlacesRoot(
                                     eqGains = eqGains,
                                     coverEnabled = coverEnabled,
                                     trackCount = tracks.size,
+                                    sampleRateHz = sampleRateHz,
+                                    versionName = versionName,
+                                    onRegisterBounds = onRegisterTileBounds,
                                     modifier = Modifier
                                         .weight(1f)
                                         .testTag("settings_category_local_library"),
-                                    onClick = { onNavigateTo(SettingsRoute.LOCAL_LIBRARY) },
+                                    onClick = { placeMotion?.wake(); onNavigateTo(SettingsRoute.LOCAL_LIBRARY) },
                                 )
                             }
 
@@ -442,10 +470,13 @@ fun MaterialSettingsPlacesRoot(
                                     eqGains = eqGains,
                                     coverEnabled = coverEnabled,
                                     trackCount = tracks.size,
+                                    sampleRateHz = sampleRateHz,
+                                    versionName = versionName,
+                                    onRegisterBounds = onRegisterTileBounds,
                                     modifier = Modifier
                                         .weight(1f)
                                         .testTag("settings_category_storage_cache"),
-                                    onClick = { onNavigateTo(SettingsRoute.STORAGE_CACHE) },
+                                    onClick = { placeMotion?.wake(); onNavigateTo(SettingsRoute.STORAGE_CACHE) },
                                 )
                                 PlaceTileCard(
                                     title = "Privacy & data",
@@ -458,10 +489,13 @@ fun MaterialSettingsPlacesRoot(
                                     eqGains = eqGains,
                                     coverEnabled = coverEnabled,
                                     trackCount = tracks.size,
+                                    sampleRateHz = sampleRateHz,
+                                    versionName = versionName,
+                                    onRegisterBounds = onRegisterTileBounds,
                                     modifier = Modifier
                                         .weight(1f)
                                         .testTag("settings_category_privacy_data"),
-                                    onClick = { onNavigateTo(SettingsRoute.PRIVACY_DATA) },
+                                    onClick = { placeMotion?.wake(); onNavigateTo(SettingsRoute.PRIVACY_DATA) },
                                 )
                             }
 
@@ -478,10 +512,13 @@ fun MaterialSettingsPlacesRoot(
                                     eqGains = eqGains,
                                     coverEnabled = coverEnabled,
                                     trackCount = tracks.size,
+                                    sampleRateHz = sampleRateHz,
+                                    versionName = versionName,
+                                    onRegisterBounds = onRegisterTileBounds,
                                     modifier = Modifier
                                         .weight(1f)
                                         .testTag("settings_category_backup_restore"),
-                                    onClick = { onNavigateTo(SettingsRoute.BACKUP_RESTORE) },
+                                    onClick = { placeMotion?.wake(); onNavigateTo(SettingsRoute.BACKUP_RESTORE) },
                                 )
                                 PlaceTileCard(
                                     title = "About Geet",
@@ -494,10 +531,13 @@ fun MaterialSettingsPlacesRoot(
                                     eqGains = eqGains,
                                     coverEnabled = coverEnabled,
                                     trackCount = tracks.size,
+                                    sampleRateHz = sampleRateHz,
+                                    versionName = versionName,
+                                    onRegisterBounds = onRegisterTileBounds,
                                     modifier = Modifier
                                         .weight(1f)
                                         .testTag("settings_category_about"),
-                                    onClick = { onNavigateTo(SettingsRoute.ABOUT) },
+                                    onClick = { placeMotion?.wake(); onNavigateTo(SettingsRoute.ABOUT) },
                                 )
                             }
                         }
@@ -520,16 +560,22 @@ private fun PlaceTileCard(
     eqGains: List<Float>,
     coverEnabled: Boolean,
     trackCount: Int,
+    sampleRateHz: Int?,
+    versionName: String,
+    onRegisterBounds: (SettingsRoute, Rect) -> Unit,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    topOverlay: (@Composable () -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(22.dp),
         color = materialGroupColor(scheme),
-        modifier = modifier.height(height),
+        modifier = modifier
+            .height(height)
+            .onGloballyPositioned { coords ->
+                onRegisterBounds(route, coords.boundsInRoot())
+            },
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             MaterialSettingsPlacePicture(
@@ -540,16 +586,9 @@ private fun PlaceTileCard(
                 eqGains = eqGains,
                 coverEnabled = coverEnabled,
                 trackCount = trackCount,
+                sampleRateHz = sampleRateHz,
+                versionName = versionName,
             )
-            if (topOverlay != null) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(12.dp),
-                ) {
-                    topOverlay()
-                }
-            }
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
@@ -594,6 +633,8 @@ private fun LiveSearchResultRow(
     val scheme = MaterialTheme.colorScheme
     val inlineSwitch: Pair<Boolean, (Boolean) -> Unit>? = when (entry.id) {
         "appearance_amoled" -> amoledTheme to { themeViewModel.setAmoledTheme(it) }
+        "appearance_holiday_snow" -> settings.holidaySnowEnabled to { settingsRepository.setHolidaySnowEnabled(it) }
+        "player_auto_fullscreen_lyrics" -> settings.autoFullscreenLyrics to { settingsRepository.setAutoFullscreenLyrics(it) }
         "player_skip_silence" -> settings.skipSilence to { settingsRepository.setSkipSilence(it) }
         "player_hide_volume" -> settings.hidePlayerVolumeBar to { settingsRepository.setHidePlayerVolumeBar(it) }
         "player_keep_screen_on" -> settings.keepScreenOnPlayer to { settingsRepository.setKeepScreenOnPlayer(it) }

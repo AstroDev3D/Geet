@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -11,11 +12,13 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,7 +30,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Pause
@@ -73,18 +75,19 @@ import com.example.ui.theme.ThemePreferences
 import com.example.ui.theme.buildSeededMaterialColorScheme
 import com.example.ui.utils.LocalReduceMotion
 import com.example.ui.utils.Motion
-import com.example.ui.utils.materialPressGive
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 /**
- * Pure Mornye Material 3 Expressive floating mini-player matching `lib/widgets/mini_player.dart`
- * and `lib/widgets/expressive_playback_transport.dart` (mini pair):
- * - Zero Liquid Glass / Pear / iOS / SolarIcons dependencies.
- * - `20.dp` floating card on tonal `surfaceContainerHigh`, `44.dp` artwork (`10.dp` radius).
- * - Morphing `60×44.dp` Play/Pause `primary` button (round paused ↔ rounded-square playing)
- *   paired with `44×44.dp` `secondaryContainer` Next button.
- * - Horizontal swipe skips tracks; tap or swipe-up expands into the full player morph.
+ * Pure Mornye Material 3 Expressive floating mini-player matching `lib/widgets/mini_player.dart`,
+ * `lib/widgets/expressive_playback_transport.dart` (mini pair), and `lib/widgets/holiday_snow.dart`
+ * (`SnowLedge`):
+ * - `20.dp` floating card (`60.dp` height) with artwork-tinted `surfaceContainerHigh`.
+ * - Unclipped `SnowLedge` snowbank resting along the top rim, brushing off on horizontal drag
+ *   and dropping clumps on upward expand swipe.
+ * - `44.dp` artwork (`10.dp` radius), bold single-line title, scrolling marquee artist subtitle.
+ * - Morphing `56x44.dp` Play/Pause primary button (`14.dp` playing <-> `22.dp` paused) with
+ *   `MaterialGlyphSwap` and expressive press squish against `44x44.dp` Next tonal button.
  */
 @Composable
 fun MaterialMiniPlayer(
@@ -137,12 +140,12 @@ fun MaterialMiniPlayer(
         } else {
             cardScheme.surfaceContainerHigh.copy(alpha = 0.94f)
         },
-        animationSpec = tween(260),
+        animationSpec = tween(280),
         label = "matMiniBg",
     )
     val playRadius by animateDpAsState(
         targetValue = if (isPlaying) 14.dp else 22.dp,
-        animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else spring(0.72f, 400f),
+        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.72f, stiffness = 400f),
         label = "matMiniPlayRad",
     )
 
@@ -153,237 +156,264 @@ fun MaterialMiniPlayer(
     val cardInteraction = remember { MutableInteractionSource() }
     val playInteraction = remember { MutableInteractionSource() }
     val nextInteraction = remember { MutableInteractionSource() }
+    val playPressed by playInteraction.collectIsPressedAsState()
+    val nextPressed by nextInteraction.collectIsPressedAsState()
 
-    Box(
+    val basePlayW = if (effectiveCompact) 44.dp else 56.dp
+    val baseNextW = 44.dp
+    val btnH = if (effectiveCompact) 38.dp else 44.dp
+    val squishDp = 7.dp
+    val playWidthTarget = when {
+        effectiveCompact || reduceMotion -> basePlayW
+        playPressed -> basePlayW + squishDp
+        nextPressed -> basePlayW - squishDp
+        else -> basePlayW
+    }
+    val nextWidthTarget = when {
+        effectiveCompact || reduceMotion -> baseNextW
+        nextPressed -> baseNextW + squishDp
+        playPressed -> baseNextW - squishDp
+        else -> baseNextW
+    }
+    val playW by animateDpAsState(playWidthTarget, if (reduceMotion) snap() else spring(0.75f, 520f), label = "miniPlayW")
+    val nextW by animateDpAsState(nextWidthTarget, if (reduceMotion) snap() else spring(0.75f, 520f), label = "miniNextW")
+
+    // SnowLedge wraps outside clip(cardShape) so the undulating bank sits above the top rim unclipped
+    SnowLedge(
+        cornerRadius = cardCorner,
+        open = morphProgress < 0.04f && !effectiveCompact,
         modifier = modifier
             .fillMaxSize()
-            .registerMiniPillBounds(cornerRadius = cardCorner)
-            .graphicsLayer {
-                alpha = pillAlpha
-                shadowElevation = (8f * pillAlpha).dp.toPx()
-                shape = cardShape
-                ambientShadowColor = Color.Black.copy(alpha = 0.16f * pillAlpha)
-                spotShadowColor = Color.Black.copy(alpha = 0.22f * pillAlpha)
-            }
-            .clip(cardShape)
-            .background(containerBg, cardShape)
-            .border(0.75.dp, cardScheme.outlineVariant.copy(alpha = 0.40f), cardShape)
-            .pointerInput(track.id, reduceMotion) {
-                detectHorizontalDragGestures(
-                    onDragEnd = {
-                        val dx = swipe.value
-                        scope.launch {
-                            when {
-                                dx < -swipeThreshold -> {
-                                    runCatching {
-                                        view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
-                                    }
-                                    if (!reduceMotion) swipe.animateTo(-size.width.toFloat() * 0.6f, tween(140))
-                                    trackViewModel.playNext()
-                                    if (!reduceMotion) swipe.snapTo(size.width.toFloat() * 0.4f)
-                                }
-                                dx > swipeThreshold -> {
-                                    runCatching {
-                                        view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
-                                    }
-                                    if (!reduceMotion) swipe.animateTo(size.width.toFloat() * 0.6f, tween(140))
-                                    trackViewModel.playPrevious()
-                                    if (!reduceMotion) swipe.snapTo(-size.width.toFloat() * 0.4f)
-                                }
-                            }
-                            if (reduceMotion) swipe.snapTo(0f)
-                            else swipe.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = 500f))
-                        }
-                    },
-                    onDragCancel = {
-                        scope.launch {
-                            if (reduceMotion) swipe.snapTo(0f)
-                            else swipe.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = 500f))
-                        }
-                    },
-                ) { change, dragAmount ->
-                    change.consume()
-                    scope.launch { swipe.snapTo(swipe.value + dragAmount) }
-                }
-            }
-            .then(
-                if (sheetState != null) {
-                    Modifier.pointerInput(sheetState) {
-                        var accumulatedVelocity = 0f
-                        detectVerticalDragGestures(
-                            onDragEnd = {
-                                sheetState.onDragEnd(
-                                    velocityY = accumulatedVelocity,
-                                    startedExpanded = false,
-                                    onSettledExpanded = { trackViewModel.showPlayerBottomSheet() },
-                                    onSettledCollapsed = { trackViewModel.dismissPlayerBottomSheet() },
-                                )
-                                accumulatedVelocity = 0f
-                            },
-                            onDragCancel = {
-                                sheetState.collapseSoft()
-                                accumulatedVelocity = 0f
-                            },
-                            onVerticalDrag = { change, dragAmount ->
-                                if (dragAmount < -10f && sheetState.progress == 0f) {
-                                    change.consume()
-                                    accumulatedVelocity = dragAmount * 45f
-                                    sheetState.onDragDelta(dragAmount, totalTravelPx = 1400f)
-                                } else if (dragAmount < 0f || sheetState.progress > 0f) {
-                                    change.consume()
-                                    accumulatedVelocity = dragAmount * 45f
-                                    sheetState.onDragDelta(dragAmount, totalTravelPx = 1400f)
-                                }
-                            },
-                        )
-                    }
-                } else {
-                    Modifier.pointerInput(Unit) {
-                        detectVerticalDragGestures { _, dragAmount ->
-                            if (dragAmount < -10f) onExpandPlayer()
-                        }
-                    }
-                }
-            )
-            .semantics {
-                contentDescription = "Now playing ${track.title} by ${track.artist}. Tap or swipe up to open full player."
-            }
-            .testTag("mini_player_container")
-            .clickable(
-                interactionSource = cardInteraction,
-                indication = null,
-                onClick = onExpandPlayer,
-            ),
+            .graphicsLayer { alpha = pillAlpha },
     ) {
-        MaterialMiniProgressHairline(
-            trackViewModel = trackViewModel,
-            trackColor = cardScheme.secondaryContainer,
-            progressColor = cardScheme.primary,
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 2.dp)
-                .height(2.5.dp)
-                .graphicsLayer { alpha = pillContentAlpha },
-        )
-
-        Row(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(start = 8.dp, end = 8.dp)
+                .registerMiniPillBounds(cornerRadius = cardCorner)
                 .graphicsLayer {
-                    translationX = swipe.value
-                    val w = size.width.coerceAtLeast(1f)
-                    alpha = pillContentAlpha * (1f - (abs(swipe.value) / w).coerceIn(0f, 0.7f))
-                },
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(artSize)
-                    .registerMiniArtworkBounds(cornerRadius = artCorner)
-                    .graphicsLayer { alpha = if (hideInlineThumb) 0f else 1f }
-                    .clip(RoundedCornerShape(artCorner))
-                    .background(cardScheme.surfaceContainerHighest),
-            ) {
-                AnimatedContent(
-                    targetState = track.coverUrl,
-                    transitionSpec = {
-                        val dur = if (reduceMotion) Motion.ReducedMotionFadeMs else Motion.AppearDurationMs
-                        fadeIn(tween(dur)) togetherWith fadeOut(tween(dur))
-                    },
-                    label = "matMiniArtCrossfade",
-                ) { cover ->
-                    TrackCover(
-                        coverUrl = cover,
-                        contentDescription = "${track.title} album art",
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                    shadowElevation = (8f * pillAlpha).dp.toPx()
+                    shape = cardShape
+                    ambientShadowColor = Color.Black.copy(alpha = 0.16f * pillAlpha)
+                    spotShadowColor = Color.Black.copy(alpha = 0.22f * pillAlpha)
                 }
-            }
-
-            Spacer(Modifier.width(12.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = track.title,
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = cardScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                .clip(cardShape)
+                .background(containerBg, cardShape)
+                .border(0.75.dp, cardScheme.outlineVariant.copy(alpha = 0.40f), cardShape)
+                .pointerInput(track.id, reduceMotion) {
+                    detectHorizontalDragGestures(
+                        onDragEnd = {
+                            val dx = swipe.value
+                            scope.launch {
+                                when {
+                                    dx < -swipeThreshold -> {
+                                        runCatching {
+                                            view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+                                        }
+                                        if (!reduceMotion) swipe.animateTo(-size.width.toFloat() * 0.6f, tween(140))
+                                        trackViewModel.playNext()
+                                        if (!reduceMotion) swipe.snapTo(size.width.toFloat() * 0.4f)
+                                    }
+                                    dx > swipeThreshold -> {
+                                        runCatching {
+                                            view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+                                        }
+                                        if (!reduceMotion) swipe.animateTo(size.width.toFloat() * 0.6f, tween(140))
+                                        trackViewModel.playPrevious()
+                                        if (!reduceMotion) swipe.snapTo(-size.width.toFloat() * 0.4f)
+                                    }
+                                }
+                                if (reduceMotion) swipe.snapTo(0f)
+                                else swipe.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = 500f))
+                            }
+                        },
+                        onDragCancel = {
+                            scope.launch {
+                                if (reduceMotion) swipe.snapTo(0f)
+                                else swipe.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = 500f))
+                            }
+                        },
+                    ) { change, dragAmount ->
+                        change.consume()
+                        scope.launch { swipe.snapTo(swipe.value + dragAmount) }
+                    }
+                }
+                .then(
+                    if (sheetState != null) {
+                        Modifier.pointerInput(sheetState) {
+                            var accumulatedVelocity = 0f
+                            detectVerticalDragGestures(
+                                onDragEnd = {
+                                    sheetState.onDragEnd(
+                                        velocityY = accumulatedVelocity,
+                                        startedExpanded = false,
+                                        onSettledExpanded = { trackViewModel.showPlayerBottomSheet() },
+                                        onSettledCollapsed = { trackViewModel.dismissPlayerBottomSheet() },
+                                    )
+                                    accumulatedVelocity = 0f
+                                },
+                                onDragCancel = {
+                                    sheetState.collapseSoft()
+                                    accumulatedVelocity = 0f
+                                },
+                                onVerticalDrag = { change, dragAmount ->
+                                    if (dragAmount < -10f && sheetState.progress == 0f) {
+                                        change.consume()
+                                        accumulatedVelocity = dragAmount * 45f
+                                        sheetState.onDragDelta(dragAmount, totalTravelPx = 1400f)
+                                    } else if (dragAmount < 0f || sheetState.progress > 0f) {
+                                        change.consume()
+                                        accumulatedVelocity = dragAmount * 45f
+                                        sheetState.onDragDelta(dragAmount, totalTravelPx = 1400f)
+                                    }
+                                },
+                            )
+                        }
+                    } else {
+                        Modifier.pointerInput(Unit) {
+                            detectVerticalDragGestures { _, dragAmount ->
+                                if (dragAmount < -10f) onExpandPlayer()
+                            }
+                        }
+                    }
                 )
-                if (!effectiveCompact) {
+                .semantics {
+                    contentDescription = "Now playing ${track.title} by ${track.artist}. Tap or swipe up to open full player."
+                }
+                .testTag("mini_player_container")
+                .clickable(
+                    interactionSource = cardInteraction,
+                    indication = null,
+                    onClick = onExpandPlayer,
+                ),
+        ) {
+            MaterialMiniProgressHairline(
+                trackViewModel = trackViewModel,
+                trackColor = cardScheme.secondaryContainer,
+                progressColor = cardScheme.primary,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 2.dp)
+                    .height(2.5.dp)
+                    .graphicsLayer { alpha = pillContentAlpha },
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(start = 8.dp, end = 8.dp)
+                    .graphicsLayer {
+                        translationX = swipe.value
+                        val w = size.width.coerceAtLeast(1f)
+                        alpha = pillContentAlpha * (1f - (abs(swipe.value) / w).coerceIn(0f, 0.7f))
+                    },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(artSize)
+                        .registerMiniArtworkBounds(cornerRadius = artCorner)
+                        .graphicsLayer { alpha = if (hideInlineThumb) 0f else 1f }
+                        .clip(RoundedCornerShape(artCorner))
+                        .background(cardScheme.surfaceContainerHighest),
+                ) {
+                    AnimatedContent(
+                        targetState = track.coverUrl,
+                        transitionSpec = {
+                            val dur = if (reduceMotion) Motion.ReducedMotionFadeMs else Motion.AppearDurationMs
+                            fadeIn(tween(dur)) togetherWith fadeOut(tween(dur))
+                        },
+                        label = "matMiniArtCrossfade",
+                    ) { cover ->
+                        TrackCover(
+                            coverUrl = cover,
+                            contentDescription = "${track.title} album art",
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
+
+                Spacer(Modifier.width(12.dp))
+
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = track.artist.ifBlank { "Local Audio" },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = cardScheme.onSurfaceVariant,
+                        text = track.title,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = cardScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                }
-            }
-
-            Spacer(Modifier.width(8.dp))
-
-            // Mornye ExpressivePlaybackTransport(mini = true): 60×44 primary play + 44×44 next
-            val playW = if (effectiveCompact) 44.dp else 56.dp
-            val btnH = if (effectiveCompact) 38.dp else 44.dp
-            Surface(
-                onClick = {
-                    runCatching {
-                        view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+                    if (!effectiveCompact) {
+                        Text(
+                            text = track.artist.ifBlank { "Local Audio" },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cardScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            modifier = Modifier.basicMarquee(),
+                        )
                     }
-                    trackViewModel.togglePlayPause()
-                },
-                interactionSource = playInteraction,
-                shape = RoundedCornerShape(playRadius),
-                color = cardScheme.primary,
-                contentColor = cardScheme.onPrimary,
-                modifier = Modifier
-                    .size(width = playW, height = btnH)
-                    .materialPressGive(playInteraction, pressedScale = 0.94f)
-                    .testTag("mini_player_play_pause"),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = if (isPlaying) "Pause" else "Play",
-                        modifier = Modifier.size(24.dp),
-                    )
                 }
-            }
 
-            if (!effectiveCompact) {
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(8.dp))
+
+                // ExpressivePlaybackTransport(mini = true): 56x44 primary Play/Pause + 44x44 Next with squish + GlyphSwap
                 Surface(
                     onClick = {
                         runCatching {
                             view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
                         }
-                        scope.launch {
-                            if (!reduceMotion) swipe.animateTo(-280f, tween(110))
-                            trackViewModel.playNext()
-                            if (!reduceMotion) {
-                                swipe.snapTo(180f)
-                                swipe.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = 500f))
-                            }
-                        }
+                        trackViewModel.togglePlayPause()
                     },
-                    interactionSource = nextInteraction,
-                    shape = RoundedCornerShape(14.dp),
-                    color = cardScheme.secondaryContainer,
-                    contentColor = cardScheme.onSecondaryContainer,
+                    interactionSource = playInteraction,
+                    shape = RoundedCornerShape(playRadius),
+                    color = cardScheme.primary,
+                    contentColor = cardScheme.onPrimary,
                     modifier = Modifier
-                        .size(width = 44.dp, height = btnH)
-                        .materialPressGive(nextInteraction, pressedScale = 0.92f)
-                        .testTag("mini_player_next"),
+                        .size(width = playW, height = btnH)
+                        .testTag("mini_player_play_pause"),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.SkipNext,
-                            contentDescription = "Next track",
-                            modifier = Modifier.size(24.dp),
-                        )
+                        MaterialGlyphSwap(targetState = isPlaying) { playing ->
+                            Icon(
+                                imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                contentDescription = if (playing) "Pause" else "Play",
+                                modifier = Modifier.size(24.dp),
+                            )
+                        }
+                    }
+                }
+
+                if (!effectiveCompact) {
+                    Spacer(Modifier.width(6.dp))
+                    Surface(
+                        onClick = {
+                            runCatching {
+                                view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+                            }
+                            scope.launch {
+                                if (!reduceMotion) swipe.animateTo(-280f, tween(110))
+                                trackViewModel.playNext()
+                                if (!reduceMotion) {
+                                    swipe.snapTo(180f)
+                                    swipe.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = 500f))
+                                }
+                            }
+                        },
+                        interactionSource = nextInteraction,
+                        shape = RoundedCornerShape(14.dp),
+                        color = cardScheme.secondaryContainer,
+                        contentColor = cardScheme.onSecondaryContainer,
+                        modifier = Modifier
+                            .size(width = nextW, height = btnH)
+                            .testTag("mini_player_next"),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.SkipNext,
+                                contentDescription = "Next track",
+                                modifier = Modifier.size(24.dp),
+                            )
+                        }
                     }
                 }
             }

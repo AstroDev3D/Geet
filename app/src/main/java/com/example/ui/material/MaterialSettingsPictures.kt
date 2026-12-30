@@ -1,17 +1,19 @@
 package com.example.ui.material
 
+import android.graphics.Paint
+import android.graphics.Typeface
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -20,20 +22,29 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import com.example.data.settings.GeetSettingsState
 import com.example.ui.settings.SettingsRoute
 import com.example.ui.theme.ThemeMode
 import com.example.ui.utils.LocalReduceMotion
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.sin
 
 /**
- * Live themed Compose `Canvas` miniature illustrations for Mornye v5.6.1 `Settings Places`
- * (`screens/settings/places/pictures`). Every picture reads live user settings and tints
- * strictly from `MaterialTheme.colorScheme` so toggling Light/Dark, Dynamic/Seed Color, AMOLED,
- * Equalizer, Skip Silence, or Cover Photo immediately repaints the tile AND the expanded header.
+ * Live continuously animated Compose `Canvas` illustrations matching Mornye v5.6.1
+ * `screens/settings/places/pictures`:
+ * - Reads `LocalPlaceMotion.current?.nowSec` strictly inside `Canvas` draw scope (zero recompositions).
+ * - Morphs cleanly when switching `PlaceTabs` (`activeTabIndex`).
+ * - Reflects REAL `TrackViewModel` facts (`eqEnabled`, `eqGains`, `trackCount`, `sampleRateHz`, `versionName`).
  */
 @Composable
 fun MaterialSettingsPlacePicture(
@@ -45,269 +56,512 @@ fun MaterialSettingsPlacePicture(
     coverEnabled: Boolean,
     trackCount: Int,
     modifier: Modifier = Modifier,
+    activeTabIndex: Int = 0,
+    sampleRateHz: Int? = null,
+    versionName: String = "",
 ) {
     val scheme = MaterialTheme.colorScheme
     val reduceMotion = LocalReduceMotion.current
+    val motion = LocalPlaceMotion.current
 
     val eqAnim = eqGains.mapIndexed { idx, v ->
         animateFloatAsState(
             targetValue = if (eqEnabled) v else 0f,
-            animationSpec = if (reduceMotion) tween(0) else spring(stiffness = 240f, dampingRatio = 0.72f),
+            animationSpec = if (reduceMotion) snap() else spring(stiffness = 240f, dampingRatio = 0.72f),
             label = "tileEq$idx",
         ).value
     }
 
     Canvas(modifier = modifier.fillMaxSize()) {
+        val now = if (reduceMotion) 0f else (motion?.nowSec?.floatValue ?: 0f)
         when (route) {
-            SettingsRoute.APPEARANCE -> drawAppearancePicture(scheme, themeMode)
-            SettingsRoute.COVER_PHOTO -> drawCoverPhotoPicture(scheme, coverEnabled)
-            SettingsRoute.LIQUID_GLASS -> drawGlassNotePicture(scheme)
-            SettingsRoute.PLAYBACK_QUEUE -> drawPlaybackQueuePicture(scheme, settings.rememberShuffleRepeat)
-            SettingsRoute.PLAYER_AUDIO -> drawEqualizerAudioPicture(scheme, eqEnabled, eqAnim, settings.skipSilence)
-            SettingsRoute.LOCAL_LIBRARY -> drawLibraryPicture(scheme, trackCount)
-            SettingsRoute.STORAGE_CACHE -> drawStoragePicture(scheme)
-            SettingsRoute.PRIVACY_DATA -> drawPrivacyPicture(scheme)
-            SettingsRoute.BACKUP_RESTORE -> drawBackupPicture(scheme)
-            SettingsRoute.ABOUT -> drawAboutEmblemPicture(scheme)
-            else -> drawAppearancePicture(scheme, themeMode)
+            SettingsRoute.APPEARANCE -> drawAppearancePicture(scheme, themeMode, now, activeTabIndex)
+            SettingsRoute.COVER_PHOTO -> drawCoverPhotoPicture(scheme, coverEnabled, now)
+            SettingsRoute.LIQUID_GLASS -> drawGlassNotePicture(scheme, now)
+            SettingsRoute.PLAYBACK_QUEUE -> {
+                if (activeTabIndex == 1) drawPlaybackControlsPicture(scheme, settings.seekIntervalSeconds, now)
+                else drawPlaybackUpNextPicture(scheme, settings.rememberShuffleRepeat, now)
+            }
+            SettingsRoute.PLAYER_AUDIO -> {
+                if (activeTabIndex == 1) drawAudioOutputPicture(scheme, sampleRateHz, now)
+                else drawSoundEqualizerPicture(scheme, eqEnabled, eqAnim, settings.skipSilence, now)
+            }
+            SettingsRoute.LOCAL_LIBRARY -> drawLibraryPicture(scheme, trackCount, now)
+            SettingsRoute.STORAGE_CACHE -> drawStoragePicture(scheme, trackCount, now)
+            SettingsRoute.PRIVACY_DATA -> drawPrivacyPicture(scheme, now)
+            SettingsRoute.BACKUP_RESTORE -> drawBackupPicture(scheme, now)
+            SettingsRoute.ABOUT -> drawAboutEmblemPicture(scheme, versionName, now)
+            else -> drawAppearancePicture(scheme, themeMode, now, activeTabIndex)
         }
     }
 }
 
-private fun DrawScope.drawAppearancePicture(scheme: ColorScheme, themeMode: ThemeMode) {
+private fun mornyeBeat(i: Int, time: Float): Float =
+    0.34f + 0.66f * abs(sin(i * 1.7f + time * 2.7f) * sin(i * 0.63f - time * 1.6f + 2f))
+
+private fun DrawScope.drawAppearancePicture(
+    scheme: ColorScheme,
+    themeMode: ThemeMode,
+    now: Float,
+    tab: Int,
+) {
     val w = size.width
     val h = size.height
-    val phoneW = (h * 0.62f).coerceAtMost(w * 0.44f)
-    val phoneH = h * 0.88f
-    val left = w - phoneW - 14.dp.toPx()
+    val phoneW = (h * 0.64f).coerceAtMost(w * 0.44f)
+    val phoneH = h * 0.90f
+    val left = w - phoneW - 58.dp.toPx()
+    val safeLeft = left.coerceAtLeast(w * 0.42f)
     val top = h - phoneH + 10.dp.toPx()
-    val phoneRect = androidx.compose.ui.geometry.Rect(left, top, left + phoneW, top + phoneH)
     val r = 18.dp.toPx()
 
-    // Miniature phone frame showing live scheme surface & bars
     drawRoundRect(
         color = scheme.surfaceContainerHighest,
-        topLeft = phoneRect.topLeft,
-        size = phoneRect.size,
+        topLeft = Offset(safeLeft, top),
+        size = Size(phoneW, phoneH),
         cornerRadius = CornerRadius(r, r),
     )
     val inset = 5.dp.toPx()
-    val screenTL = Offset(left + inset, top + inset)
-    val screenSz = Size(phoneW - inset * 2f, phoneH - inset * 2f)
-    val screenR = CornerRadius(r - 4.dp.toPx(), r - 4.dp.toPx())
-    drawRoundRect(color = scheme.surface, topLeft = screenTL, size = screenSz, cornerRadius = screenR)
+    val sTL = Offset(safeLeft + inset, top + inset)
+    val sSz = Size(phoneW - inset * 2f, phoneH - inset * 2f)
+    val sR = CornerRadius(r - 4.dp.toPx(), r - 4.dp.toPx())
+    drawRoundRect(color = scheme.surface, topLeft = sTL, size = sSz, cornerRadius = sR)
 
-    // Opposite half diagonal split when following System theme (exact Mornye appearance_pictures.dart!)
+    // Opposite half diagonal split when following System theme
     if (themeMode == ThemeMode.SYSTEM) {
         val clipP = Path().apply {
-            moveTo(screenTL.x + screenSz.width * 0.58f, screenTL.y)
-            lineTo(screenTL.x + screenSz.width, screenTL.y)
-            lineTo(screenTL.x + screenSz.width, screenTL.y + screenSz.height)
-            lineTo(screenTL.x + screenSz.width * 0.34f, screenTL.y + screenSz.height)
+            moveTo(sTL.x + sSz.width * 0.58f, sTL.y)
+            lineTo(sTL.x + sSz.width, sTL.y)
+            lineTo(sTL.x + sSz.width, sTL.y + sSz.height)
+            lineTo(sTL.x + sSz.width * 0.34f, sTL.y + sSz.height)
             close()
         }
         clipPath(clipP) {
-            drawRoundRect(color = scheme.inverseSurface, topLeft = screenTL, size = screenSz, cornerRadius = screenR)
+            drawRoundRect(color = scheme.inverseSurface, topLeft = sTL, size = sSz, cornerRadius = sR)
         }
     }
 
-    // Mini hero card + floating pill nav inside phone preview
-    val cardPad = 8.dp.toPx()
-    val heroH = screenSz.height * 0.36f
-    drawRoundRect(
-        color = scheme.primaryContainer,
-        topLeft = Offset(screenTL.x + cardPad, screenTL.y + cardPad * 1.4f),
-        size = Size(screenSz.width - cardPad * 2f, heroH),
-        cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx()),
-    )
-    drawCircle(
-        color = scheme.primary,
-        radius = 8.dp.toPx(),
-        center = Offset(screenTL.x + screenSz.width - cardPad - 10.dp.toPx(), screenTL.y + cardPad * 1.4f + heroH - 4.dp.toPx()),
-    )
-    // Two mini quick-play rows
-    repeat(2) { i ->
-        val ry = screenTL.y + cardPad * 1.4f + heroH + 10.dp.toPx() + i * 16.dp.toPx()
+    val pad = 8.dp.toPx()
+    if (tab == 1) {
+        // Text & Motion tab: animated kinetic type bars + spring dot
+        repeat(3) { i ->
+            val drift = sin(now * 2.2f + i * 0.9f) * 6.dp.toPx()
+            val bw = sSz.width * (0.72f - i * 0.14f)
+            drawRoundRect(
+                color = if (i == 0) scheme.primary else scheme.onSurface.copy(alpha = 0.25f + i * 0.1f),
+                topLeft = Offset(sTL.x + pad + drift.coerceAtLeast(0f), sTL.y + 20.dp.toPx() + i * 16.dp.toPx()),
+                size = Size(bw, 8.dp.toPx()),
+                cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
+            )
+        }
+    } else {
+        // Theme tab: miniature Home Stage card + rotating scalloped Play badge + floating pill bar
+        val heroH = sSz.height * 0.38f
         drawRoundRect(
-            color = scheme.surfaceContainerHigh,
-            topLeft = Offset(screenTL.x + cardPad, ry),
-            size = Size(screenSz.width - cardPad * 2f, 11.dp.toPx()),
-            cornerRadius = CornerRadius(5.dp.toPx(), 5.dp.toPx()),
+            color = scheme.primaryContainer,
+            topLeft = Offset(sTL.x + pad, sTL.y + pad * 1.4f),
+            size = Size(sSz.width - pad * 2f, heroH),
+            cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx()),
+        )
+        val fabCenter = Offset(sTL.x + sSz.width - pad - 10.dp.toPx(), sTL.y + pad * 1.4f + heroH - 4.dp.toPx())
+        drawPath(
+            path = buildSoftShapePath(fabCenter, 9.dp.toPx(), SoftShape.COOKIE12, rotationRad = now * 0.35f),
+            color = scheme.primary,
+        )
+        repeat(2) { i ->
+            val ry = sTL.y + pad * 1.4f + heroH + 10.dp.toPx() + i * 16.dp.toPx()
+            drawRoundRect(
+                color = scheme.surfaceContainerHigh,
+                topLeft = Offset(sTL.x + pad, ry),
+                size = Size(sSz.width - pad * 2f, 11.dp.toPx()),
+                cornerRadius = CornerRadius(5.dp.toPx(), 5.dp.toPx()),
+            )
+        }
+        drawRoundRect(
+            color = scheme.primary,
+            topLeft = Offset(sTL.x + sSz.width * 0.2f, sTL.y + sSz.height - 16.dp.toPx()),
+            size = Size(sSz.width * 0.6f, 9.dp.toPx()),
+            cornerRadius = CornerRadius(9.dp.toPx(), 9.dp.toPx()),
         )
     }
-    // Mini floating pill bar
-    drawRoundRect(
-        color = scheme.primary,
-        topLeft = Offset(screenTL.x + screenSz.width * 0.2f, screenTL.y + screenSz.height - 16.dp.toPx()),
-        size = Size(screenSz.width * 0.6f, 9.dp.toPx()),
-        cornerRadius = CornerRadius(9.dp.toPx(), 9.dp.toPx()),
-    )
 
-    // Floating color swatches beside phone
+    // Floating rotating soft-shaped color swatches
     val swatches = listOf(scheme.primary, scheme.tertiary, scheme.secondaryContainer)
+    val shapes = listOf(SoftShape.COOKIE12, SoftShape.CLOVER, SoftShape.FLOWER)
     swatches.forEachIndexed { idx, col ->
-        val cx = left - 26.dp.toPx() - (idx * 16.dp.toPx())
-        val cy = h * 0.68f - idx * 14.dp.toPx()
-        if (cx > 12.dp.toPx()) {
-            val shape = if (idx == 0) SoftShape.COOKIE12 else if (idx == 1) SoftShape.CLOVER else SoftShape.CIRCLE
-            drawPath(buildSoftShapePath(Offset(cx, cy), (12 - idx * 1.5f).dp.toPx(), shape), col)
+        val cx = safeLeft - 24.dp.toPx() - idx * 20.dp.toPx()
+        val bob = sin(now * 1.6f + idx * 1.4f) * 3.dp.toPx()
+        val cy = h * 0.62f - idx * 16.dp.toPx() + bob
+        if (cx > 14.dp.toPx()) {
+            drawPath(
+                path = buildSoftShapePath(Offset(cx, cy), (12 - idx * 1.5f).dp.toPx(), shapes[idx], rotationRad = now * 0.22f * if (idx % 2 == 0) 1f else -1f),
+                color = col,
+            )
         }
     }
 }
 
-private fun DrawScope.drawCoverPhotoPicture(scheme: ColorScheme, enabled: Boolean) {
+private fun DrawScope.drawCoverPhotoPicture(scheme: ColorScheme, enabled: Boolean, now: Float) {
     val w = size.width
     val h = size.height
-    val cx = w * 0.72f
-    val cy = h * 0.36f
-    val bw = w * 0.66f
-    val bh = h * 0.44f
+    val cols = 3
+    val rows = 2
+    val gap = 6.dp.toPx()
+    val card = ((min(w * 0.62f, h * 0.60f) - gap) / 2f).coerceIn(18.dp.toPx(), 42.dp.toPx())
+    val gridW = cols * card + (cols - 1) * gap
+    val startX = w - gridW - 14.dp.toPx()
+    val startY = (h * 0.14f)
     val alpha = if (enabled) 1f else 0.35f
-    drawRoundRect(
-        brush = Brush.horizontalGradient(
-            colors = listOf(
-                Color.Transparent,
-                scheme.primary.copy(alpha = 0.65f * alpha),
-                scheme.tertiary.copy(alpha = 0.8f * alpha),
-                Color.Transparent,
-            ),
-            startX = cx - bw * 0.6f,
-            endX = cx + bw * 0.6f,
-        ),
-        topLeft = Offset(cx - bw * 0.5f, cy - bh * 0.5f),
-        size = Size(bw, bh),
-        cornerRadius = CornerRadius(14.dp.toPx(), 14.dp.toPx()),
-    )
-    // Soft sun / hills horizon silhouette
-    drawCircle(
-        color = scheme.onPrimaryContainer.copy(alpha = 0.55f * alpha),
-        radius = 10.dp.toPx(),
-        center = Offset(cx - 10.dp.toPx(), cy - 6.dp.toPx()),
-    )
-}
-
-private fun DrawScope.drawGlassNotePicture(scheme: ColorScheme) {
-    val cx = size.width * 0.74f
-    val cy = size.height * 0.34f
-    drawCircle(color = scheme.primary.copy(alpha = 0.25f), radius = 34.dp.toPx(), center = Offset(cx - 12.dp.toPx(), cy + 8.dp.toPx()))
-    drawCircle(color = scheme.tertiary.copy(alpha = 0.35f), radius = 24.dp.toPx(), center = Offset(cx + 12.dp.toPx(), cy - 6.dp.toPx()))
-    drawCircle(color = scheme.surfaceContainerLowest.copy(alpha = 0.65f), radius = 22.dp.toPx(), center = Offset(cx, cy), style = Stroke(width = 2.dp.toPx()))
-}
-
-private fun DrawScope.drawPlaybackQueuePicture(scheme: ColorScheme, rememberState: Boolean) {
-    val startX = size.width * 0.52f
-    val rowW = size.width * 0.44f
-    val rowH = 14.dp.toPx()
-    repeat(3) { idx ->
-        val y = 18.dp.toPx() + idx * 20.dp.toPx()
-        val isTop = idx == 0
-        drawRoundRect(
-            color = if (isTop) scheme.primary else scheme.surfaceContainerHighest,
-            topLeft = Offset(startX + (if (isTop) 0f else 8.dp.toPx()), y),
-            size = Size(rowW - (if (isTop) 0f else 8.dp.toPx()), rowH),
-            cornerRadius = CornerRadius(7.dp.toPx(), 7.dp.toPx()),
-        )
-        drawCircle(
-            color = if (isTop) scheme.onPrimary else scheme.primary.copy(alpha = if (rememberState) 0.9f else 0.45f),
-            radius = 3.5.dp.toPx(),
-            center = Offset(startX + (if (isTop) 9.dp.toPx() else 16.dp.toPx()), y + rowH * 0.5f),
-        )
+    val colors = listOf(scheme.primary, scheme.tertiary, scheme.secondary, scheme.primaryContainer, scheme.secondaryContainer, scheme.tertiaryContainer)
+    val shapes = listOf(SoftShape.ROUND_SQUARE, SoftShape.CLOVER, SoftShape.COOKIE9, SoftShape.FLOWER, SoftShape.PUFF, SoftShape.COOKIE6)
+    for (r in 0 until rows) {
+        for (c in 0 until cols) {
+            val idx = r * cols + c
+            val cx = startX + c * (card + gap) + card * 0.5f
+            val cy = startY + r * (card + gap) + card * 0.5f + sin(now * 1.4f + idx) * 1.8.dp.toPx()
+            drawPath(
+                path = buildSoftShapePath(Offset(cx, cy), card * 0.52f, shapes[idx], rotationRad = now * 0.1f * if (idx % 2 == 0) 1f else -1f),
+                color = colors[idx].copy(alpha = 0.88f * alpha),
+            )
+        }
     }
 }
 
-private fun DrawScope.drawEqualizerAudioPicture(
+private fun DrawScope.drawGlassNotePicture(scheme: ColorScheme, now: Float) {
+    val cx = size.width * 0.72f
+    val cy = size.height * 0.36f
+    val drift = sin(now * 1.4f) * 4.dp.toPx()
+    drawCircle(color = scheme.primary.copy(alpha = 0.28f), radius = 34.dp.toPx(), center = Offset(cx - 12.dp.toPx() + drift, cy + 8.dp.toPx()))
+    drawCircle(color = scheme.tertiary.copy(alpha = 0.38f), radius = 24.dp.toPx(), center = Offset(cx + 12.dp.toPx() - drift, cy - 6.dp.toPx()))
+    drawCircle(color = scheme.surfaceContainerLowest.copy(alpha = 0.70f), radius = 22.dp.toPx(), center = Offset(cx, cy), style = Stroke(width = 2.dp.toPx()))
+}
+
+/**
+ * Mornye `PlaybackPictures.upNext`: 20 animated vertical waveform bars using `beat(i, t)` +
+ * moving vertical playhead cursor + 2 soft-shaped track markers above when tall!
+ */
+private fun DrawScope.drawPlaybackUpNextPicture(
+    scheme: ColorScheme,
+    rememberState: Boolean,
+    now: Float,
+) {
+    val w = size.width
+    val h = size.height
+    val padX = 20.dp.toPx()
+    val availW = (w - padX * 2f).coerceAtLeast(40f)
+    val barW = 5.5.dp.toPx()
+    val step = 9.5.dp.toPx()
+    val count = floor((availW + 3.dp.toPx()) / step).toInt().coerceIn(8, 28)
+    val span = (count - 1) * step + barW
+    val startX = (w - span) * 0.5f
+    val cy = h * (if (h > 160.dp.toPx()) 0.56f else 0.42f)
+    val maxHalf = (h * 0.24f).coerceAtMost(48.dp.toPx())
+    val cycle = (now % 6f) / 6f
+    val cursorX = startX + barW * 0.5f + cycle * (span - barW)
+
+    for (i in 0 until count) {
+        val bx = startX + i * step
+        val centerBar = bx + barW * 0.5f
+        val away = (centerBar - cursorX) / 26.dp.toPx()
+        val near = 1f + kotlin.math.exp(-away * away) * 0.25f
+        val level = mornyeBeat(i, now)
+        val halfH = max(barW * 0.5f, maxHalf * level * near)
+        val isSecondSong = i >= count / 2
+        val color = if (isSecondSong) scheme.tertiary else scheme.primary
+        val alpha = if (rememberState || !isSecondSong) 0.92f else 0.55f
+        drawRoundRect(
+            color = color.copy(alpha = alpha),
+            topLeft = Offset(bx, cy - halfH),
+            size = Size(barW, halfH * 2f),
+            cornerRadius = CornerRadius(barW * 0.5f, barW * 0.5f),
+        )
+    }
+    // Moving playhead cursor
+    drawLine(
+        color = scheme.onSurface.copy(alpha = 0.85f),
+        start = Offset(cursorX, cy - maxHalf - 6.dp.toPx()),
+        end = Offset(cursorX, cy + maxHalf + 6.dp.toPx()),
+        strokeWidth = 2.dp.toPx(),
+        cap = StrokeCap.Round,
+    )
+    drawCircle(scheme.onSurface, radius = 4.dp.toPx(), center = Offset(cursorX, cy - maxHalf - 6.dp.toPx()))
+
+    // Two soft-shaped track markers above when in expanded header
+    if (h > 140.dp.toPx()) {
+        val r = 13.dp.toPx()
+        val markerY = (cy - maxHalf - 28.dp.toPx()).coerceAtLeast(r + 12.dp.toPx())
+        drawPath(buildSoftShapePath(Offset(startX + r + 8.dp.toPx(), markerY), r, SoftShape.COOKIE9, rotationRad = now * 0.25f), scheme.primaryContainer)
+        drawPath(buildSoftShapePath(Offset(w * 0.5f + r + 8.dp.toPx(), markerY), r, SoftShape.CLOVER, rotationRad = -now * 0.25f), scheme.tertiaryContainer)
+    }
+}
+
+/**
+ * Mornye `PlaybackPictures.controls`: centered rotating 9-scallop Play/Pause emblem flanked
+ * by circular `<seekInterval>` rewind/forward skip rings.
+ */
+private fun DrawScope.drawPlaybackControlsPicture(
+    scheme: ColorScheme,
+    seekSeconds: Int,
+    now: Float,
+) {
+    val cx = size.width * 0.5f
+    val cy = size.height * 0.46f
+    val reach = min(size.width * 0.28f, 112.dp.toPx())
+    val btnR = min(size.height * 0.18f, 36.dp.toPx())
+
+    // Flanking circular skip pills with real seekIntervalSeconds
+    drawCircle(scheme.surface.copy(alpha = 0.72f), radius = btnR, center = Offset(cx - reach, cy))
+    drawCircle(scheme.surface.copy(alpha = 0.72f), radius = btnR, center = Offset(cx + reach, cy))
+    drawCenteredText(cx - reach, cy + 5.dp.toPx(), "-${seekSeconds}s", 13.dp.toPx(), scheme.onSurface)
+    drawCenteredText(cx + reach, cy + 5.dp.toPx(), "+${seekSeconds}s", 13.dp.toPx(), scheme.onSurface)
+
+    // Center rotating cookie9 Play/Pause emblem
+    val centerR = btnR * 1.24f
+    drawPath(buildSoftShapePath(Offset(cx, cy), centerR, SoftShape.COOKIE9, rotationRad = now * 0.30f), scheme.primary)
+    // Crisp pause bars inside emblem
+    val barW = centerR * 0.22f
+    val barH = centerR * 0.56f
+    val barGap = centerR * 0.14f
+    drawRoundRect(scheme.onPrimary, Offset(cx - barGap - barW, cy - barH * 0.5f), Size(barW, barH), CornerRadius(barW * 0.5f, barW * 0.5f))
+    drawRoundRect(scheme.onPrimary, Offset(cx + barGap, cy - barH * 0.5f), Size(barW, barH), CornerRadius(barW * 0.5f, barW * 0.5f))
+}
+
+/**
+ * Mornye `PlaybackPictures.sound`: live animated vertical EQ bars driven by REAL `eqGains`.
+ */
+private fun DrawScope.drawSoundEqualizerPicture(
     scheme: ColorScheme,
     eqEnabled: Boolean,
     gains: List<Float>,
     skipSilence: Boolean,
+    now: Float,
 ) {
     val w = size.width
     val h = size.height
-    val startX = 18.dp.toPx()
-    val endX = w - 18.dp.toPx()
-    val midY = h * 0.38f
-    val safe = if (gains.size >= 5) gains else List(5) { if (eqEnabled) (if (it == 0) 4f else if (it == 4) 3f else 0f) else 0f }
-    val pts = safe.mapIndexed { idx, db ->
-        Offset(
-            x = startX + (idx.toFloat() / 4f) * (endX - startX),
-            y = midY - (db / 12f) * (h * 0.22f),
-        )
-    }
-    val path = Path().apply {
-        moveTo(pts[0].x, pts[0].y)
-        for (i in 0 until pts.lastIndex) {
-            val mid = (pts[i].x + pts[i + 1].x) * 0.5f
-            cubicTo(mid, pts[i].y, mid, pts[i + 1].y, pts[i + 1].x, pts[i + 1].y)
+    val count = 11
+    val barW = (w / 22f).coerceIn(5.dp.toPx(), 10.dp.toPx())
+    val step = barW * 1.62f
+    val span = (count - 1) * step + barW
+    val startX = (w - span) * 0.5f
+    val cy = h * (if (h > 160.dp.toPx()) 0.50f else 0.42f)
+    val maxTall = min(h * 0.42f, 96.dp.toPx())
+
+    val safe = if (gains.isNotEmpty()) gains else listOf(0f, 0f, 0f, 0f, 0f)
+    for (i in 0 until count) {
+        val along = i.toFloat() / (count - 1)
+        val bandPos = along * (safe.size - 1)
+        val lo = bandPos.toInt().coerceIn(0, safe.lastIndex)
+        val hi = (lo + 1).coerceIn(0, safe.lastIndex)
+        val gain = safe[lo] + (safe[hi] - safe[lo]) * (bandPos - lo)
+        val gainScale = (1f + (if (eqEnabled) gain else 0f) * 0.065f).coerceIn(0.35f, 1.7f)
+        val liveBeat = if (eqEnabled) mornyeBeat(i, now * 1.15f) else 0.42f + 0.25f * mornyeBeat(i, now * 0.5f)
+        val bh = max(barW, maxTall * gainScale * liveBeat)
+        val col = if (eqEnabled) {
+            if (i in 4..6) scheme.tertiary else scheme.primary
+        } else {
+            scheme.onSurfaceVariant.copy(alpha = 0.50f)
         }
-    }
-    val col = if (eqEnabled) scheme.primary else scheme.onSurfaceVariant.copy(alpha = 0.5f)
-    drawPath(path, col.copy(alpha = 0.2f), style = Stroke(width = 8.dp.toPx(), cap = StrokeCap.Round))
-    drawPath(path, col, style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round))
-    pts.forEach { pt ->
-        drawCircle(col, radius = 3.5.dp.toPx(), center = pt)
+        drawRoundRect(
+            color = col,
+            topLeft = Offset(startX + i * step, cy - bh * 0.5f),
+            size = Size(barW, bh),
+            cornerRadius = CornerRadius(barW * 0.5f, barW * 0.5f),
+        )
     }
     if (skipSilence) {
         drawCircle(scheme.tertiary, radius = 4.dp.toPx(), center = Offset(w - 18.dp.toPx(), 16.dp.toPx()))
     }
 }
 
-private fun DrawScope.drawLibraryPicture(scheme: ColorScheme, trackCount: Int) {
-    val cols = 4
-    val card = 26.dp.toPx()
-    val gap = 6.dp.toPx()
-    val startX = size.width - (cols * card + (cols - 1) * gap) - 16.dp.toPx()
-    val startY = 18.dp.toPx()
-    val palette = listOf(scheme.primary, scheme.tertiary, scheme.secondary, scheme.primaryContainer)
-    for (r in 0..1) {
-        for (c in 0 until cols) {
-            val idx = r * cols + c
-            val x = startX + c * (card + gap)
-            val y = startY + r * (card + gap)
-            if (x > size.width * 0.36f) {
-                val activeAlpha = if (trackCount > 0 || idx < 4) 0.85f else 0.35f
-                drawRoundRect(
-                    color = palette[idx % palette.size].copy(alpha = activeAlpha),
-                    topLeft = Offset(x, y),
-                    size = Size(card, card),
-                    cornerRadius = CornerRadius(7.dp.toPx(), 7.dp.toPx()),
-                )
-            }
+/**
+ * Mornye `PlaybackPictures.output`: live signal-chain diagram
+ * `[clover source] ~~~ [Mixer / Geet] ~~~ [clover headphones]` + real `<sampleRate> kHz` pill.
+ */
+private fun DrawScope.drawAudioOutputPicture(
+    scheme: ColorScheme,
+    sampleRateHz: Int?,
+    now: Float,
+) {
+    val w = size.width
+    val h = size.height
+    val cy = h * 0.44f
+    val r = min(h * 0.19f, w * 0.095f).coerceAtMost(32.dp.toPx())
+    val leftX = w * 0.18f
+    val rightX = w * 0.82f
+    val midX = w * 0.50f
+
+    // Flowing sine signal wire from source to output
+    val wavePath = Path().apply {
+        val steps = 40
+        for (s in 0..steps) {
+            val t = s.toFloat() / steps
+            val x = leftX + t * (rightX - leftX)
+            val edge = min(t / 0.15f, (1f - t) / 0.15f).coerceIn(0f, 1f)
+            val y = cy + sin(x / 18.dp.toPx() - now * 4f) * (r * 0.36f) * edge
+            if (s == 0) moveTo(x, y) else lineTo(x, y)
         }
+    }
+    drawPath(wavePath, scheme.primary, style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round))
+
+    // Left clover source & right clover headphones node
+    drawPath(buildSoftShapePath(Offset(leftX, cy), r, SoftShape.CLOVER, rotationRad = now * 0.25f), scheme.primaryContainer)
+    drawCircle(scheme.primary, radius = r * 0.32f, center = Offset(leftX, cy))
+
+    drawPath(buildSoftShapePath(Offset(rightX, cy), r, SoftShape.CLOVER, rotationRad = -now * 0.20f), scheme.surface)
+    drawCircle(scheme.onSurface, radius = r * 0.28f, center = Offset(rightX, cy), style = Stroke(width = 2.5.dp.toPx()))
+
+    // Center Mixer / Geet pill
+    val pillW = 74.dp.toPx()
+    val pillH = 28.dp.toPx()
+    drawRoundRect(scheme.surface, Offset(midX - pillW * 0.5f, cy - pillH * 0.5f), Size(pillW, pillH), CornerRadius(12.dp.toPx(), 12.dp.toPx()))
+    drawCenteredText(midX, cy + 4.dp.toPx(), "Geet", 12.dp.toPx(), scheme.onSurface)
+
+    // Bottom real sample-rate caption pill
+    val rate = sampleRateHz ?: 48_000
+    val khzLabel = if (rate % 1000 == 0) "${rate / 1000} kHz" else String.format(java.util.Locale.US, "%.1f kHz", rate / 1000.0)
+    drawPlacePillCaption(Offset(w * 0.5f, h * 0.78f), khzLabel, scheme)
+}
+
+private fun DrawScope.drawLibraryPicture(scheme: ColorScheme, trackCount: Int, now: Float) {
+    val w = size.width
+    val h = size.height
+    val gap = 7.dp.toPx()
+    val card = (h / 2.6f).coerceIn(24.dp.toPx(), 56.dp.toPx())
+    val cell = card + gap
+    val cols = (w / cell).toInt() + 2
+    val palette = listOf(scheme.primary, scheme.tertiary, scheme.secondary, scheme.primaryContainer)
+    val shapes = listOf(SoftShape.ROUND_SQUARE, SoftShape.COOKIE9, SoftShape.CLOVER, SoftShape.FLOWER)
+    val driftPx = (now * 10f) % cell
+
+    for (r in 0..1) {
+        val y = 14.dp.toPx() + r * cell
+        val offset = if (r == 0) -driftPx else driftPx - cell
+        for (c in 0 until cols) {
+            val x = c * cell + offset
+            if (x + card < 0f || x > w) continue
+            val idx = r * cols + c
+            val col = palette[abs(idx) % palette.size].copy(alpha = if (trackCount > 0 || idx % 2 == 0) 0.88f else 0.42f)
+            drawPath(
+                path = buildSoftShapePath(Offset(x + card * 0.5f, y + card * 0.5f), card * 0.48f, shapes[abs(idx) % shapes.size]),
+                color = col,
+            )
+        }
+    }
+    drawPlacePillCaption(
+        center = Offset(w - 52.dp.toPx(), 20.dp.toPx()),
+        label = "$trackCount ${if (trackCount == 1) "song" else "songs"}",
+        scheme = scheme,
+    )
+}
+
+private fun DrawScope.drawStoragePicture(scheme: ColorScheme, trackCount: Int, now: Float) {
+    val w = size.width
+    val h = size.height
+    val cx = w * 0.58f
+    val cy = h * 0.42f
+    val r = min(h * 0.30f, w * 0.20f).coerceAtMost(46.dp.toPx())
+
+    // Orbiting soft bubbles (SUN, CLOVER, HEXAGON, FLOWER)
+    val bubbles = listOf(SoftShape.SUN, SoftShape.CLOVER, SoftShape.COOKIE6, SoftShape.FLOWER)
+    val angles = listOf(-2.6f, -0.45f, 2.7f, 0.45f)
+    bubbles.forEachIndexed { idx, shape ->
+        val dist = r * 1.48f
+        val bx = cx + cos(angles[idx]) * dist
+        val by = cy + sin(angles[idx]) * dist * 0.82f + sin(now * 1.4f + idx * 1.8f) * 3.dp.toPx()
+        val br = r * (0.28f - idx * 0.02f)
+        drawPath(
+            path = buildSoftShapePath(Offset(bx, by), br, shape, rotationRad = now * 0.2f * if (idx % 2 == 0) 1f else -1f),
+            color = if (idx % 2 == 0) scheme.primary else scheme.tertiary,
+        )
+    }
+
+    // Center rotating golden 12-scallop star/cookie
+    drawPath(
+        path = buildSoftShapePath(Offset(cx, cy), r, SoftShape.COOKIE12, rotationRad = now * 0.14f),
+        color = SleepFlowerMiddle,
+    )
+    drawCenteredText(cx, cy + 5.dp.toPx(), if (trackCount > 0) "$trackCount" else "♪", 15.dp.toPx(), SleepFlowerOnMiddle)
+}
+
+private fun DrawScope.drawPrivacyPicture(scheme: ColorScheme, now: Float) {
+    val cx = size.width * 0.68f
+    val cy = size.height * 0.38f
+    val pulse = 1f + sin(now * 1.8f) * 0.05f
+    drawPath(buildSoftShapePath(Offset(cx, cy), 30.dp.toPx() * pulse, SoftShape.PUFF, rotationRad = now * 0.1f), scheme.primaryContainer)
+    drawCircle(scheme.primary, radius = 10.dp.toPx(), center = Offset(cx, cy))
+}
+
+private fun DrawScope.drawBackupPicture(scheme: ColorScheme, now: Float) {
+    val cx = size.width * 0.68f
+    val cy = size.height * 0.40f
+    val r = min(size.height * 0.28f, 34.dp.toPx())
+    drawPath(
+        path = buildSoftShapePath(Offset(cx, cy), r, SoftShape.COOKIE9, rotationRad = now * 0.18f),
+        color = scheme.primary,
+    )
+    // Minimal upload cloud arrow glyph
+    drawLine(scheme.onPrimary, Offset(cx, cy + r * 0.26f), Offset(cx, cy - r * 0.22f), strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round)
+    drawLine(scheme.onPrimary, Offset(cx - r * 0.20f, cy - r * 0.04f), Offset(cx, cy - r * 0.24f), strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round)
+    drawLine(scheme.onPrimary, Offset(cx + r * 0.20f, cy - r * 0.04f), Offset(cx, cy - r * 0.24f), strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round)
+}
+
+private fun DrawScope.drawAboutEmblemPicture(scheme: ColorScheme, versionName: String, now: Float) {
+    val cx = size.width * 0.66f
+    val cy = size.height * 0.38f
+    val r = min(size.height * 0.30f, 38.dp.toPx())
+    val cycle = listOf(SoftShape.COOKIE9, SoftShape.CLOVER, SoftShape.SUN, SoftShape.FLOWER)
+    val t = now / 2.6f
+    val idx = abs(floor(t).toInt()) % cycle.size
+    val next = (idx + 1) % cycle.size
+    val frac = (t - floor(t)).coerceIn(0f, 1f)
+    val smooth = frac * frac * (3f - 2f * frac)
+    drawPath(
+        path = buildSoftShapePath(Offset(cx, cy), r, cycle[idx], cycle[next], smooth, rotationRad = now * 0.22f),
+        color = scheme.primary,
+    )
+    drawCircle(scheme.onPrimary, radius = r * 0.24f, center = Offset(cx, cy))
+    if (versionName.isNotBlank()) {
+        drawPlacePillCaption(Offset(cx, cy + r + 14.dp.toPx()), "v$versionName", scheme)
     }
 }
 
-private fun DrawScope.drawStoragePicture(scheme: ColorScheme) {
-    val w = size.width
-    val h = size.height
-    val barW = w * 0.72f
-    val startX = (w - barW) * 0.5f
-    val y = h * 0.32f
-    val barH = 12.dp.toPx()
-    drawRoundRect(scheme.surfaceContainerHighest, Offset(startX, y), Size(barW, barH), CornerRadius(6.dp.toPx(), 6.dp.toPx()))
-    drawRoundRect(scheme.primary, Offset(startX, y), Size(barW * 0.48f, barH), CornerRadius(6.dp.toPx(), 6.dp.toPx()))
-    drawRoundRect(scheme.tertiary, Offset(startX + barW * 0.51f, y), Size(barW * 0.22f, barH), CornerRadius(6.dp.toPx(), 6.dp.toPx()))
+private fun DrawScope.drawPlacePillCaption(
+    center: Offset,
+    label: String,
+    scheme: ColorScheme,
+) {
+    val textPx = 11.dp.toPx()
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = scheme.onSurface.toArgb()
+        textSize = textPx
+        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        textAlign = Paint.Align.CENTER
+    }
+    val textW = paint.measureText(label)
+    val pillW = textW + 16.dp.toPx()
+    val pillH = 22.dp.toPx()
+    val x = center.x.coerceIn(pillW * 0.5f + 8.dp.toPx(), size.width - pillW * 0.5f - 8.dp.toPx())
+    val y = center.y.coerceIn(pillH * 0.5f + 8.dp.toPx(), size.height - pillH * 0.5f - 8.dp.toPx())
+    drawRoundRect(
+        color = scheme.surfaceContainerLowest.copy(alpha = 0.88f),
+        topLeft = Offset(x - pillW * 0.5f, y - pillH * 0.5f),
+        size = Size(pillW, pillH),
+        cornerRadius = CornerRadius(pillH * 0.5f, pillH * 0.5f),
+    )
+    drawContext.canvas.nativeCanvas.drawText(label, x, y + textPx * 0.35f, paint)
 }
 
-private fun DrawScope.drawPrivacyPicture(scheme: ColorScheme) {
-    val cx = size.width * 0.74f
-    val cy = size.height * 0.32f
-    val shield = buildSoftShapePath(Offset(cx, cy), 26.dp.toPx(), SoftShape.PUFF)
-    drawPath(shield, scheme.primaryContainer)
-    drawCircle(scheme.primary, radius = 9.dp.toPx(), center = Offset(cx, cy))
-}
-
-private fun DrawScope.drawBackupPicture(scheme: ColorScheme) {
-    val cx = size.width * 0.74f
-    val cy = size.height * 0.34f
-    drawRoundRect(scheme.secondaryContainer, Offset(cx - 24.dp.toPx(), cy - 12.dp.toPx()), Size(48.dp.toPx(), 24.dp.toPx()), CornerRadius(12.dp.toPx(), 12.dp.toPx()))
-    drawCircle(scheme.primary, radius = 6.dp.toPx(), center = Offset(cx - 10.dp.toPx(), cy))
-    drawCircle(scheme.tertiary, radius = 6.dp.toPx(), center = Offset(cx + 10.dp.toPx(), cy))
-}
-
-private fun DrawScope.drawAboutEmblemPicture(scheme: ColorScheme) {
-    val cx = size.width * 0.74f
-    val cy = size.height * 0.32f
-    val path = buildSoftShapePath(Offset(cx, cy), 28.dp.toPx(), SoftShape.COOKIE12)
-    drawPath(path, scheme.primary)
-    drawCircle(scheme.onPrimary, radius = 7.dp.toPx(), center = Offset(cx, cy))
+private fun DrawScope.drawCenteredText(
+    cx: Float,
+    baselineY: Float,
+    text: String,
+    sizePx: Float,
+    color: Color,
+) {
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        this.color = color.toArgb()
+        textSize = sizePx
+        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        textAlign = Paint.Align.CENTER
+    }
+    drawContext.canvas.nativeCanvas.drawText(text, cx, baselineY, paint)
 }

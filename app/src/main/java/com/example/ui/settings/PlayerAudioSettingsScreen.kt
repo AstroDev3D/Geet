@@ -94,6 +94,15 @@ fun PlayerAudioSettingsScreen(
                 onCheckedChange = { themePrefs.setPlayerArtworkColors(it) },
                 testTag = "player_artwork_colors_toggle",
             )
+            SettingsGroupDivider()
+            SwitchPreference(
+                title = "Auto-Fullscreen Lyrics",
+                subtitle = "Fade bottom controls after 5 seconds idle while playing synced lyrics",
+                icon = Icons.Outlined.MusicNote,
+                checked = settings.autoFullscreenLyrics,
+                onCheckedChange = { settingsRepository.setAutoFullscreenLyrics(it) },
+                testTag = "player_auto_fullscreen_lyrics_toggle",
+            )
         }
 
         // 2. Audio Engine & DSP

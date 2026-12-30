@@ -356,9 +356,18 @@ fun ExpandedAppearanceSettingsScreen(
             }
         } else {
             Material3SettingsGroup(
-                title = "Liquid Glass",
-                footer = "Liquid Glass shader tuning is used when Liquid Glass appearance is selected.",
+                title = "Seasonal & Liquid Glass",
+                footer = "Holiday snow gently falls behind Material pages and settles on the mini-player rim. Liquid Glass shader tuning is saved for Liquid Glass appearance.",
             ) {
+                SwitchPreference(
+                    title = "Holiday Snow",
+                    subtitle = "Falling flakes behind pages and brushable snow ledge on the mini-player",
+                    icon = Icons.Default.AutoAwesome,
+                    checked = settings.holidaySnowEnabled,
+                    onCheckedChange = { settingsRepository.setHolidaySnowEnabled(it) },
+                    testTag = "appearance_holiday_snow_toggle",
+                )
+                SettingsGroupDivider()
                 PreferenceEntry(
                     title = "Liquid Glass Studio",
                     subtitle = "Saved for Liquid Glass appearance",

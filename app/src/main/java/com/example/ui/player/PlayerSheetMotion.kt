@@ -27,6 +27,8 @@ object PlayerMorphMath {
     const val MORPH_ACTIVE_MIN = 0.005f
     const val MORPH_ACTIVE_MAX = 0.995f
 
+    const val HAND_OVER = 0.18f
+
     fun isMorphInFlight(progress: Float): Boolean =
         progress > MORPH_ACTIVE_MIN && progress < MORPH_ACTIVE_MAX
 
@@ -39,6 +41,27 @@ object PlayerMorphMath {
             bottom = Motion.lerp(source.bottom, target.bottom, t),
         )
     }
+
+    /**
+     * Mornye `player_morph.dart` artwork curve: bottom edge stays compact until `grown^3`
+     * near landing so the cover never awkwardly slices through the gliding title.
+     */
+    fun lerpArtworkRect(source: Rect, target: Rect, progress: Float): Rect {
+        val t = Motion.smoothStep(progress)
+        val grown = ((progress - HAND_OVER) / (1f - HAND_OVER)).coerceIn(0f, 1f)
+        val bottomT = grown * grown * grown
+        val baseBottom = Motion.lerp(source.bottom, target.bottom, t)
+        val delayedBottom = Motion.lerp(minOf(baseBottom, target.bottom - 18f), target.bottom, bottomT)
+        return Rect(
+            left = Motion.lerp(source.left, target.left, t),
+            top = Motion.lerp(source.top, target.top, t),
+            right = Motion.lerp(source.right, target.right, t),
+            bottom = Motion.lerp(source.bottom, delayedBottom, t.coerceAtLeast(grown)),
+        )
+    }
+
+    fun backgroundRecedeScale(progress: Float): Float =
+        Motion.lerp(1f, 0.94f, Motion.smoothStep(progress.coerceIn(0f, 1f)))
 
     fun containerProgress(progress: Float): Float =
         Motion.smoothStep(Motion.subProgress(progress, 0.0f, 0.88f))
@@ -53,16 +76,16 @@ object PlayerMorphMath {
     }
 
     fun miniContentAlpha(progress: Float): Float =
-        1f - Motion.smoothStep(Motion.subProgress(progress, 0.04f, 0.28f))
+        1f - Motion.smoothStep(Motion.subProgress(progress, 0.04f, HAND_OVER + 0.08f))
 
     fun containerAlpha(progress: Float): Float =
-        Motion.smoothStep(Motion.subProgress(progress, 0.04f, 0.38f))
+        Motion.smoothStep(Motion.subProgress(progress, 0.04f, 0.36f))
 
     fun fullBackdropAlpha(progress: Float): Float =
         Motion.smoothStep(Motion.subProgress(progress, 0.06f, 0.72f))
 
     fun fullChromeAlpha(progress: Float): Float =
-        Motion.smoothStep(Motion.subProgress(progress, 0.44f, 0.94f))
+        Motion.smoothStep(Motion.subProgress(progress, 0.40f, 0.92f))
 
     fun morphOverlayAlpha(progress: Float): Float {
         val fadeInFromMini = Motion.smoothStep(Motion.subProgress(progress, 0.01f, 0.09f))
@@ -138,7 +161,8 @@ class PlayerSheetState(
         scope.launch {
             progressAnim.animateTo(
                 targetValue = 1f,
-                animationSpec = if (reduceMotion) tween(Motion.ReducedMotionFadeMs) else Motion.playerMorphSpring(),
+                animationSpec = if (reduceMotion) tween(Motion.ReducedMotionFadeMs)
+                else androidx.compose.animation.core.spring(dampingRatio = 0.88f, stiffness = 150f),
             )
             onFinished?.invoke()
         }
@@ -149,7 +173,8 @@ class PlayerSheetState(
         scope.launch {
             progressAnim.animateTo(
                 targetValue = 0f,
-                animationSpec = if (reduceMotion) tween(Motion.ReducedMotionFadeMs) else Motion.playerMorphSpring(),
+                animationSpec = if (reduceMotion) tween(Motion.ReducedMotionFadeMs)
+                else androidx.compose.animation.core.spring(dampingRatio = 1.0f, stiffness = 210f),
             )
             onFinished?.invoke()
         }

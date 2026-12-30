@@ -188,14 +188,19 @@ fun MaterialHomeStageScreen(
         )
     }
 
-    LazyColumn(
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(scheme.surface)
-            .windowInsetsPadding(WindowInsets.safeDrawing),
-        contentPadding = PaddingValues(bottom = bottomInset.calculateBottomPadding() + 24.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
+            .background(scheme.surface),
     ) {
+        SnowBackdrop()
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing),
+            contentPadding = PaddingValues(bottom = bottomInset.calculateBottomPadding() + 24.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
         // 1. Top bar: brand mark + liked/recent/settings (preserving CI testTags) + circular profile avatar
         item(key = "stage-topbar") {
             Row(
@@ -604,6 +609,7 @@ fun MaterialHomeStageScreen(
                 }
             }
         }
+    }
     }
 }
 

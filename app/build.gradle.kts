@@ -14,8 +14,8 @@ android {
     applicationId = "com.aistudio.luxtune.kxmpzq"
     minSdk = 24
     targetSdk = 36
-    versionCode = 33
-    versionName = "2.5.0"
+    versionCode = 34
+    versionName = "2.6.0"
 
     val gitSha = runCatching {
       providers.exec {

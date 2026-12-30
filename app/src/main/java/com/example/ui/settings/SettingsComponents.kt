@@ -53,6 +53,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -669,29 +670,14 @@ fun SettingsSubScreenScaffold(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val isMaterial = com.example.ui.theme.isMaterialAppearance
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            TopAppBar(
-                title = {},
-                navigationIcon = {
-                    if (isMaterial) {
-                        androidx.compose.material3.FilledTonalIconButton(
-                            onClick = onNavigateBack,
-                            colors = androidx.compose.material3.IconButtonDefaults.filledTonalIconButtonColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                contentColor = MaterialTheme.colorScheme.onSurface,
-                            ),
-                            modifier = Modifier
-                                .padding(start = 8.dp)
-                                .testTag("settings_subscreen_back"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Back",
-                            )
-                        }
-                    } else {
+    val scheme = MaterialTheme.colorScheme
+    if (!isMaterial) {
+        Scaffold(
+            containerColor = scheme.background,
+            topBar = {
+                TopAppBar(
+                    title = {},
+                    navigationIcon = {
                         IconButton(
                             onClick = onNavigateBack,
                             modifier = Modifier.testTag("settings_subscreen_back"),
@@ -701,12 +687,92 @@ fun SettingsSubScreenScaffold(
                                 contentDescription = "Back",
                             )
                         }
+                    },
+                    actions = { actions() },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = scheme.background,
+                        titleContentColor = scheme.onBackground,
+                    ),
+                )
+            },
+        ) { innerPadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .widthIn(max = 680.dp)
+                        .fillMaxSize()
+                        .let { if (scrollable) it.verticalScroll(rememberScrollState()) else it }
+                        .padding(contentPadding),
+                    verticalArrangement = Arrangement.spacedBy(20.dp),
+                ) {
+                    Text(
+                        text = title,
+                        style = com.example.ui.theme.AppTheme.type.largeTitle,
+                        color = scheme.onBackground,
+                        modifier = Modifier.padding(start = 4.dp, bottom = 2.dp),
+                    )
+                    content()
+                    Spacer(modifier = Modifier.height(28.dp))
+                }
+            }
+        }
+        return
+    }
+
+    // Material mode: Mornye collapsible pinned visual header (226dp -> 128dp) + connected PlaceTabs
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val settingsRepo = androidx.compose.runtime.remember(context) { com.example.data.settings.GeetSettingsRepository.getInstance(context) }
+    val settingsState = settingsRepo.settings.collectAsState().value
+    val themePrefs = androidx.compose.runtime.remember(context) { com.example.ui.theme.ThemePreferences(context) }
+    val themeMode = themePrefs.themeMode.collectAsState().value
+    val facts = com.example.ui.material.LocalSettingsPlaceFacts.current
+    val placeMotion = com.example.ui.material.LocalPlaceMotion.current
+    val route = androidx.compose.runtime.remember(title) { com.example.ui.material.mapSettingsTitleToRoute(title) }
+    val tabs = androidx.compose.runtime.remember(route) { com.example.ui.material.placeTabsForRoute(route) }
+    val tabState = androidx.compose.runtime.remember(route) { androidx.compose.runtime.mutableIntStateOf(0) }
+    val scrollState = rememberScrollState()
+    val maxTravelPx = with(androidx.compose.ui.platform.LocalDensity.current) { 98.dp.toPx() }
+    val collapseT = if (scrollable) (scrollState.value / maxTravelPx).coerceIn(0f, 1f) else 0f
+    val headerH = (226f - 98f * collapseT).dp
+
+    Scaffold(
+        containerColor = scheme.background,
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                navigationIcon = {
+                    androidx.compose.material3.FilledTonalIconButton(
+                        onClick = onNavigateBack,
+                        colors = androidx.compose.material3.IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = scheme.surfaceContainerHigh,
+                            contentColor = scheme.onSurface,
+                        ),
+                        modifier = Modifier
+                            .padding(start = 8.dp)
+                            .testTag("settings_subscreen_back"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back",
+                        )
                     }
                 },
                 actions = { actions() },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    titleContentColor = MaterialTheme.colorScheme.onBackground,
+                    containerColor = scheme.background,
+                    titleContentColor = scheme.onBackground,
                 ),
             )
         },
@@ -720,20 +786,86 @@ fun SettingsSubScreenScaffold(
             Column(
                 modifier = Modifier
                     .widthIn(max = 680.dp)
-                    .fillMaxSize()
-                    .let { if (scrollable) it.verticalScroll(rememberScrollState()) else it }
-                    .padding(contentPadding),
-                verticalArrangement = Arrangement.spacedBy(20.dp),
+                    .fillMaxSize(),
             ) {
-                Text(
-                    text = title,
-                    style = if (isMaterial) MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold)
-                    else com.example.ui.theme.AppTheme.type.largeTitle,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.padding(start = 4.dp, bottom = 2.dp),
-                )
-                content()
-                Spacer(modifier = Modifier.height(28.dp))
+                // Pinned collapsible visual hero header
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = com.example.ui.theme.materialGroupColor(scheme),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .padding(top = 2.dp)
+                        .height(headerH),
+                ) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        com.example.ui.material.MaterialSettingsPlacePicture(
+                            route = route,
+                            settings = settingsState,
+                            themeMode = themeMode,
+                            eqEnabled = facts.eqEnabled,
+                            eqGains = facts.eqGains,
+                            coverEnabled = facts.coverEnabled,
+                            trackCount = facts.trackCount,
+                            activeTabIndex = tabState.intValue,
+                            sampleRateHz = facts.sampleRateHz,
+                            versionName = facts.versionName,
+                        )
+                    }
+                }
+
+                // Connected PlaceTabs (44dp height; active = filled primary pill, inactive = tonal pill)
+                if (tabs.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        tabs.forEachIndexed { idx, label ->
+                            val selected = tabState.intValue == idx
+                            val shape = when {
+                                selected -> CircleShape
+                                idx == 0 -> RoundedCornerShape(topStart = 22.dp, bottomStart = 22.dp, topEnd = 6.dp, bottomEnd = 6.dp)
+                                idx == tabs.lastIndex -> RoundedCornerShape(topStart = 6.dp, bottomStart = 6.dp, topEnd = 22.dp, bottomEnd = 22.dp)
+                                else -> RoundedCornerShape(6.dp)
+                            }
+                            Surface(
+                                onClick = {
+                                    tabState.intValue = idx
+                                    placeMotion?.wake()
+                                },
+                                shape = shape,
+                                color = if (selected) scheme.primary else com.example.ui.theme.materialGroupColor(scheme),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(44.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                        color = if (selected) scheme.onPrimary else scheme.onSurface,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Spacer(Modifier.height(6.dp))
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .let { if (scrollable) it.verticalScroll(scrollState) else it }
+                        .padding(contentPadding),
+                    verticalArrangement = Arrangement.spacedBy(20.dp),
+                ) {
+                    content()
+                    Spacer(modifier = Modifier.height(28.dp))
+                }
             }
         }
     }

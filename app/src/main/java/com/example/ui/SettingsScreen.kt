@@ -26,12 +26,16 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.ui.unit.IntOffset
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -356,37 +360,26 @@ internal fun SettingsDetailScaffold(
                     val sState by sRepo.settings.collectAsStateWithLifecycle()
                     val tPrefs = remember(context) { ThemePreferences(context) }
                     val tMode by tPrefs.themeMode.collectAsStateWithLifecycle()
-                    val mappedRoute = remember(title) {
-                        when {
-                            title.contains("Appearance", true) -> SettingsRoute.APPEARANCE
-                            title.contains("Cover", true) -> SettingsRoute.COVER_PHOTO
-                            title.contains("Glass", true) -> SettingsRoute.LIQUID_GLASS
-                            title.contains("Player", true) || title.contains("Audio", true) -> SettingsRoute.PLAYER_AUDIO
-                            title.contains("Queue", true) -> SettingsRoute.PLAYBACK_QUEUE
-                            title.contains("Local", true) || title.contains("Library", true) -> SettingsRoute.LOCAL_LIBRARY
-                            title.contains("Storage", true) || title.contains("Cache", true) -> SettingsRoute.STORAGE_CACHE
-                            title.contains("Privacy", true) || title.contains("History", true) -> SettingsRoute.PRIVACY_DATA
-                            title.contains("Backup", true) -> SettingsRoute.BACKUP_RESTORE
-                            title.contains("About", true) -> SettingsRoute.ABOUT
-                            else -> SettingsRoute.APPEARANCE
-                        }
-                    }
+                    val facts = com.example.ui.material.LocalSettingsPlaceFacts.current
+                    val mappedRoute = remember(title) { com.example.ui.material.mapSettingsTitleToRoute(title) }
                     Surface(
                         shape = RoundedCornerShape(24.dp),
                         color = com.example.ui.theme.materialGroupColor(MaterialTheme.colorScheme),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(144.dp),
+                            .height(164.dp),
                     ) {
                         Box(Modifier.fillMaxSize()) {
                             com.example.ui.material.MaterialSettingsPlacePicture(
                                 route = mappedRoute,
                                 settings = sState,
                                 themeMode = tMode,
-                                eqEnabled = false,
-                                eqGains = listOf(0f, 0f, 0f, 0f, 0f),
-                                coverEnabled = true,
-                                trackCount = 1,
+                                eqEnabled = facts.eqEnabled,
+                                eqGains = facts.eqGains,
+                                coverEnabled = facts.coverEnabled,
+                                trackCount = facts.trackCount,
+                                sampleRateHz = facts.sampleRateHz,
+                                versionName = facts.versionName,
                             )
                             Text(
                                 text = title,
@@ -433,9 +426,72 @@ fun SettingsScreen(
     val currentRoute = backStack.lastOrNull() ?: SettingsRoute.HOME
     var isPopping by remember { mutableStateOf(false) }
 
+    val reduceMotion = com.example.ui.utils.LocalReduceMotion.current
+    val animSpeed = com.example.ui.utils.LocalAnimationSpeed.current
+    val isMaterial = com.example.ui.theme.isMaterialAppearance
+
+    // Live facts fed to every Material Settings Place tile, hero flight, and collapsible header
+    val sState by settingsRepository.settings.collectAsStateWithLifecycle()
+    val tMode by themeViewModel.themeMode.collectAsStateWithLifecycle()
+    val coverEnabled by themeViewModel.coverBannerEnabled.collectAsStateWithLifecycle()
+    val tracks = trackViewModel?.tracks?.collectAsStateWithLifecycle()?.value.orEmpty()
+    val eqState = trackViewModel?.equalizerState?.collectAsStateWithLifecycle()?.value
+    val currentTrack = trackViewModel?.currentTrack?.collectAsStateWithLifecycle()?.value
+    val versionName = remember(context) {
+        runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        }.getOrNull() ?: BuildConfig.VERSION_NAME
+    }
+    val eqGains = remember(eqState) {
+        if (eqState != null) {
+            listOf(eqState.band60Hz, eqState.band230Hz, eqState.band910Hz, eqState.band36kHz, eqState.band14kHz)
+        } else {
+            listOf(0f, 0f, 0f, 0f, 0f)
+        }
+    }
+    val placeFacts = remember(eqState?.isEnabled, eqGains, coverEnabled, tracks.size, currentTrack?.sampleRate, versionName) {
+        com.example.ui.material.SettingsPlaceFacts(
+            eqEnabled = eqState?.isEnabled == true,
+            eqGains = eqGains,
+            coverEnabled = coverEnabled,
+            trackCount = tracks.size,
+            sampleRateHz = currentTrack?.sampleRate,
+            versionName = versionName,
+        )
+    }
+
+    // SettingsPlaceHeroHost state (tile root Rect -> flying picture card -> collapsible header)
+    val tileBounds = remember { androidx.compose.runtime.mutableStateMapOf<SettingsRoute, androidx.compose.ui.geometry.Rect>() }
+    val heroAnim = remember { androidx.compose.animation.core.Animatable(0f) }
+    var heroRoute by remember { mutableStateOf<SettingsRoute?>(null) }
+    var heroSourceRect by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+    var heroOpening by remember { mutableStateOf(true) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+
+    fun launchHero(route: SettingsRoute, opening: Boolean) {
+        if (!isMaterial || reduceMotion) return
+        val rect = tileBounds[route] ?: return
+        heroRoute = route
+        heroSourceRect = rect
+        heroOpening = opening
+        scope.launch {
+            if (opening) {
+                heroAnim.snapTo(0f)
+                heroAnim.animateTo(1f, spring(dampingRatio = 0.88f, stiffness = 150f))
+            } else {
+                heroAnim.snapTo(1f)
+                heroAnim.animateTo(0f, spring(dampingRatio = 1.0f, stiffness = 210f))
+            }
+            heroRoute = null
+        }
+    }
+
     fun navigateTo(route: SettingsRoute) {
         if (backStack.lastOrNull() != route) {
             isPopping = false
+            if (backStack.lastOrNull() == SettingsRoute.HOME) {
+                launchHero(route, opening = true)
+            }
             backStack.add(route)
         }
     }
@@ -443,7 +499,10 @@ fun SettingsScreen(
     fun popRoute() {
         if (backStack.size > 1) {
             isPopping = true
-            backStack.removeAt(backStack.lastIndex)
+            val departing = backStack.removeAt(backStack.lastIndex)
+            if (backStack.lastOrNull() == SettingsRoute.HOME) {
+                launchHero(departing, opening = false)
+            }
         } else {
             onNavigateBack()
         }
@@ -453,39 +512,42 @@ fun SettingsScreen(
         popRoute()
     }
 
-    val reduceMotion = com.example.ui.utils.LocalReduceMotion.current
-    val animSpeed = com.example.ui.utils.LocalAnimationSpeed.current
-    val isMaterial = com.example.ui.theme.isMaterialAppearance
-    AnimatedContent(
-        targetState = currentRoute,
-        transitionSpec = {
-            if (isMaterial) Motion.materialPageTransform(forward = !isPopping, reduceMotion = reduceMotion, speed = animSpeed)
-            else Motion.pearPageTransform(forward = !isPopping, reduceMotion = reduceMotion, speed = animSpeed)
-        },
-        label = "geetSettingsNavigation",
-    ) { route ->
-        when (route) {
-            SettingsRoute.HOME -> if (isMaterial) {
-                com.example.ui.material.MaterialSettingsPlacesRoot(
-                    themeViewModel = themeViewModel,
-                    profileViewModel = profileViewModel,
-                    settingsRepository = settingsRepository,
-                    themePreferences = themePreferences,
-                    trackViewModel = trackViewModel,
-                    onNavigateBack = onNavigateBack,
-                    onNavigateTo = { navigateTo(it) },
-                )
-            } else {
-                SettingsHomeScreen(
-                    themeViewModel = themeViewModel,
-                    profileViewModel = profileViewModel,
-                    settingsRepository = settingsRepository,
-                    themePreferences = themePreferences,
-                    trackViewModel = trackViewModel,
-                    onNavigateBack = onNavigateBack,
-                    onNavigateTo = { navigateTo(it) },
-                )
-            }
+    com.example.ui.material.PlaceMotionHost {
+        androidx.compose.runtime.CompositionLocalProvider(
+            com.example.ui.material.LocalSettingsPlaceFacts provides placeFacts,
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                AnimatedContent(
+                    targetState = currentRoute,
+                    transitionSpec = {
+                        if (isMaterial) Motion.materialPageTransform(forward = !isPopping, reduceMotion = reduceMotion, speed = animSpeed)
+                        else Motion.pearPageTransform(forward = !isPopping, reduceMotion = reduceMotion, speed = animSpeed)
+                    },
+                    label = "geetSettingsNavigation",
+                ) { route ->
+                    when (route) {
+                        SettingsRoute.HOME -> if (isMaterial) {
+                            com.example.ui.material.MaterialSettingsPlacesRoot(
+                                themeViewModel = themeViewModel,
+                                profileViewModel = profileViewModel,
+                                settingsRepository = settingsRepository,
+                                themePreferences = themePreferences,
+                                trackViewModel = trackViewModel,
+                                onNavigateBack = onNavigateBack,
+                                onNavigateTo = { navigateTo(it) },
+                                onRegisterTileBounds = { r, rect -> tileBounds[r] = rect },
+                            )
+                        } else {
+                            SettingsHomeScreen(
+                                themeViewModel = themeViewModel,
+                                profileViewModel = profileViewModel,
+                                settingsRepository = settingsRepository,
+                                themePreferences = themePreferences,
+                                trackViewModel = trackViewModel,
+                                onNavigateBack = onNavigateBack,
+                                onNavigateTo = { navigateTo(it) },
+                            )
+                        }
 
             SettingsRoute.PROFILE -> ProfileSettingsScreen(
                 profileViewModel = profileViewModel,
@@ -557,6 +619,58 @@ fun SettingsScreen(
             SettingsRoute.ABOUT -> ExpandedAboutSettingsScreen(
                 onNavigateBack = { popRoute() },
             )
+        }
+    }
+
+                // Flying SettingsPlaceHeroOverlay (22dp tile -> 24dp collapsible header slot)
+                val flyingRoute = heroRoute
+                val fromRect = heroSourceRect
+                if (isMaterial && flyingRoute != null && fromRect != null) {
+                    val density = androidx.compose.ui.platform.LocalDensity.current
+                    val config = androidx.compose.ui.platform.LocalConfiguration.current
+                    val statusTopPx = with(density) {
+                        androidx.compose.foundation.layout.WindowInsets.statusBars.getTop(density).toFloat()
+                    }
+                    val targetRect = with(density) {
+                        val margin = 16.dp.toPx()
+                        val width = config.screenWidthDp.dp.toPx() - margin * 2f
+                        val top = statusTopPx + 64.dp.toPx()
+                        val height = 226.dp.toPx()
+                        androidx.compose.ui.geometry.Rect(margin, top, margin + width, top + height)
+                    }
+                    val t = heroAnim.value.coerceIn(0f, 1f)
+                    val curLeft = fromRect.left + (targetRect.left - fromRect.left) * t
+                    val curTop = fromRect.top + (targetRect.top - fromRect.top) * t
+                    val curW = fromRect.width + (targetRect.width - fromRect.width) * t
+                    val curH = fromRect.height + (targetRect.height - fromRect.height) * t
+                    val curCorner = (22f + 2f * t).dp
+                    val fadeAlpha = if (heroOpening) (1f - ((t - 0.85f) / 0.15f).coerceIn(0f, 1f)) else ((t / 0.18f).coerceIn(0f, 1f))
+                    val wDp = with(density) { curW.coerceAtLeast(1f).toDp() }
+                    val hDp = with(density) { curH.coerceAtLeast(1f).toDp() }
+
+                    Surface(
+                        shape = RoundedCornerShape(curCorner),
+                        color = com.example.ui.theme.materialGroupColor(MaterialTheme.colorScheme),
+                        shadowElevation = (10f * fadeAlpha).dp,
+                        modifier = Modifier
+                            .offset { IntOffset(curLeft.roundToInt(), curTop.roundToInt()) }
+                            .size(width = wDp, height = hDp)
+                            .clip(RoundedCornerShape(curCorner)),
+                    ) {
+                        com.example.ui.material.MaterialSettingsPlacePicture(
+                            route = flyingRoute,
+                            settings = sState,
+                            themeMode = tMode,
+                            eqEnabled = placeFacts.eqEnabled,
+                            eqGains = placeFacts.eqGains,
+                            coverEnabled = placeFacts.coverEnabled,
+                            trackCount = placeFacts.trackCount,
+                            sampleRateHz = placeFacts.sampleRateHz,
+                            versionName = placeFacts.versionName,
+                        )
+                    }
+                }
+            }
         }
     }
 }

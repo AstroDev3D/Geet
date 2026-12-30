@@ -396,16 +396,28 @@ class MainActivity : ComponentActivity() {
                                 selectTab(0)
                             }
 
+                            com.example.ui.material.SnowfallHost(
+                                enabled = isMaterialMode && geetSettings.holidaySnowEnabled,
+                            ) {
                             InstallPlayerMorphLayers(
                                 sheetState = playerSheetState,
                                 registry = playerLayoutRegistry,
                                 coverUrl = currentTrack?.coverUrl,
                                 trackTitle = currentTrack?.title,
                             ) {
+                                val bgRecedeScale = if (isMaterialMode && playerSheetState.progress > 0.001f) {
+                                    com.example.ui.player.PlayerMorphMath.backgroundRecedeScale(playerSheetState.progress)
+                                } else {
+                                    1f
+                                }
                                 Box(Modifier.fillMaxSize()) {
                                     Box(
                                         Modifier
                                             .fillMaxSize()
+                                            .graphicsLayer {
+                                                scaleX = bgRecedeScale
+                                                scaleY = bgRecedeScale
+                                            }
                                             .glassSource(
                                                 backdrop = rootMenuBackdrop,
                                                 background = baseBg,
@@ -713,6 +725,7 @@ class MainActivity : ComponentActivity() {
                                         )
                                     }
                                 }
+                            }
                             }
                         }
 

@@ -228,6 +228,15 @@ enum class MornyeAccent(
 }
 
 /**
+ * Returns true during Mornye's winter holiday snowfall window (Dec 15 through Dec 31).
+ */
+fun isHolidaySnowSeason(): Boolean {
+    val cal = java.util.Calendar.getInstance()
+    return cal.get(java.util.Calendar.MONTH) == java.util.Calendar.DECEMBER &&
+        cal.get(java.util.Calendar.DAY_OF_MONTH) >= 15
+}
+
+/**
  * Immutable snapshot of all DataStore-persisted GEET settings.
  */
 @Immutable
@@ -270,6 +279,8 @@ data class GeetSettingsState(
     val displayDensity: DisplayDensity = DisplayDensity.COMFORTABLE,
     val defaultStartTab: DefaultStartTab = DefaultStartTab.HOME,
     val lyricsAlignment: LyricsAlignment = LyricsAlignment.CENTER,
+    val holidaySnowEnabled: Boolean = isHolidaySnowSeason(),
+    val autoFullscreenLyrics: Boolean = true,
 
     // Player & Audio
     val hidePlayerVolumeBar: Boolean = false,

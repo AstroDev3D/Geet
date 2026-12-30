@@ -125,6 +125,7 @@ enum class SongMenuPage {
     TEMPO,
     SLEEP_TIMER,
     ADD_TO_PLAYLIST,
+    LYRICS_SETTINGS,
 }
 
 /**
@@ -514,6 +515,7 @@ fun MaterialSongMenuSheet(
                         SongMenuPage.TEMPO -> "Speed & pitch"
                         SongMenuPage.SLEEP_TIMER -> "Sleep timer"
                         SongMenuPage.ADD_TO_PLAYLIST -> "Add to playlist"
+                        SongMenuPage.LYRICS_SETTINGS -> "Lyrics options"
                         SongMenuPage.MAIN -> ""
                     }
                     Row(
@@ -562,6 +564,7 @@ fun MaterialSongMenuSheet(
                             trackViewModel = trackViewModel,
                             onDone = ::popPage,
                         )
+                        SongMenuPage.LYRICS_SETTINGS -> LyricsSettingsSubPage()
                         SongMenuPage.MAIN -> Unit
                     }
                 }
@@ -1236,3 +1239,68 @@ private fun openInExternalPlayer(context: Context, track: Track) {
         Toast.makeText(context, "No external audio player found", Toast.LENGTH_SHORT).show()
     }
 }
+
+@Composable
+private fun LyricsSettingsSubPage() {
+    val context = LocalContext.current
+    val scheme = MaterialTheme.colorScheme
+    val repo = remember(context) { GeetSettingsRepository.getInstance(context) }
+    val settings by repo.settings.collectAsStateWithLifecycle()
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(
+            text = "Alignment",
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = scheme.primary,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            val options = com.example.data.settings.LyricsAlignment.entries
+            options.forEachIndexed { idx, align ->
+                val selected = settings.lyricsAlignment == align
+                val shape = when {
+                    selected -> CircleShape
+                    idx == 0 -> RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp, topEnd = 6.dp, bottomEnd = 6.dp)
+                    idx == options.lastIndex -> RoundedCornerShape(topStart = 6.dp, bottomStart = 6.dp, topEnd = 20.dp, bottomEnd = 20.dp)
+                    else -> RoundedCornerShape(6.dp)
+                }
+                Surface(
+                    onClick = { repo.setLyricsAlignment(align) },
+                    shape = shape,
+                    color = if (selected) scheme.primary else materialGroupColor(scheme, onSheet = true),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = align.label,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (selected) scheme.onPrimary else scheme.onSurface,
+                        )
+                    }
+                }
+            }
+        }
+        MaterialConnectedGroup {
+            MaterialListActionRow(
+                title = "Auto-fullscreen lyrics",
+                subtitle = "Hide controls after 5 seconds idle while playing",
+                index = 0,
+                count = 1,
+                onSheet = true,
+                showChevron = false,
+                trailing = {
+                    MaterialSwitch(
+                        checked = settings.autoFullscreenLyrics,
+                        onCheckedChange = { repo.setAutoFullscreenLyrics(it) },
+                    )
+                },
+                onClick = { repo.setAutoFullscreenLyrics(!settings.autoFullscreenLyrics) },
+            )
+        }
+    }
+}
+
