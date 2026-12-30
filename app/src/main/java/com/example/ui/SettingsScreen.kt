@@ -146,7 +146,10 @@ internal fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(if (isMaterial) com.example.ui.theme.MaterialTokens.radiusCard else 16.dp))
-            .background(if (isMaterial) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainer),
+            .then(
+                if (isMaterial) Modifier
+                else Modifier.background(MaterialTheme.colorScheme.surfaceContainer)
+            ),
         content = content,
     )
 }
@@ -161,11 +164,19 @@ internal fun SettingsRow(
     titleColor: Color = MaterialTheme.colorScheme.onBackground,
     showChevron: Boolean = false,
 ) {
+    val isMaterial = com.example.ui.theme.isMaterialAppearance
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .then(
+                if (isMaterial) {
+                    Modifier
+                        .clip(RoundedCornerShape(com.example.ui.theme.MaterialTokens.connectedRowInnerRadius))
+                        .background(com.example.ui.theme.materialGroupColor(MaterialTheme.colorScheme))
+                } else Modifier
+            )
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = if (isMaterial) 20.dp else 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -200,11 +211,19 @@ internal fun SettingsToggleRow(
     onToggle: (Boolean) -> Unit,
     tint: Color = MaterialTheme.colorScheme.onBackground,
 ) {
+    val isMaterial = com.example.ui.theme.isMaterialAppearance
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .then(
+                if (isMaterial) {
+                    Modifier
+                        .clip(RoundedCornerShape(com.example.ui.theme.MaterialTokens.connectedRowInnerRadius))
+                        .background(com.example.ui.theme.materialGroupColor(MaterialTheme.colorScheme))
+                } else Modifier
+            )
             .clickable { onToggle(!enabled) }
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = if (isMaterial) 20.dp else 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -229,13 +248,17 @@ internal fun SettingsToggleRow(
 
 @Composable
 internal fun SettingsDivider() {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 52.dp)
-            .height(0.5.dp)
-            .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
-    )
+    if (com.example.ui.theme.isMaterialAppearance) {
+        Spacer(modifier = Modifier.height(com.example.ui.theme.MaterialTokens.connectedRowGap))
+    } else {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 52.dp)
+                .height(0.5.dp)
+                .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+        )
+    }
 }
 
 @Composable
@@ -246,11 +269,19 @@ internal fun SettingsHubRow(
     onClick: () -> Unit,
     tint: Color = MaterialTheme.colorScheme.onBackground,
 ) {
+    val isMaterial = com.example.ui.theme.isMaterialAppearance
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .then(
+                if (isMaterial) {
+                    Modifier
+                        .clip(RoundedCornerShape(com.example.ui.theme.MaterialTokens.connectedRowInnerRadius))
+                        .background(com.example.ui.theme.materialGroupColor(MaterialTheme.colorScheme))
+                } else Modifier
+            )
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = if (isMaterial) 20.dp else 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -281,6 +312,7 @@ internal fun SettingsDetailScaffold(
     onBack: () -> Unit,
     content: LazyListScope.() -> Unit,
 ) {
+    val isMaterial = com.example.ui.theme.isMaterialAppearance
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -289,11 +321,24 @@ internal fun SettingsDetailScaffold(
         TopAppBar(
             title = {},
             navigationIcon = {
-                IconButton(
-                    onClick = onBack,
-                    modifier = Modifier.padding(start = 6.dp),
-                ) {
-                    Icon(imageVector = Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                if (isMaterial) {
+                    androidx.compose.material3.FilledTonalIconButton(
+                        onClick = onBack,
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                        ),
+                        modifier = Modifier.padding(start = 8.dp),
+                    ) {
+                        Icon(imageVector = Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                    }
+                } else {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier.padding(start = 6.dp),
+                    ) {
+                        Icon(imageVector = Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                    }
                 }
             },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
@@ -510,20 +555,39 @@ private fun SettingsHomeScreen(
         else -> settings.glassStyle.name.lowercase().replaceFirstChar { it.uppercase() }
     }
 
+    val isMatHome = com.example.ui.theme.isMaterialAppearance
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
                 title = {},
                 navigationIcon = {
-                    IconButton(
-                        onClick = onNavigateBack,
-                        modifier = Modifier.testTag("settings_home_back"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Back",
-                        )
+                    if (isMatHome) {
+                        androidx.compose.material3.FilledTonalIconButton(
+                            onClick = onNavigateBack,
+                            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                contentColor = MaterialTheme.colorScheme.onSurface,
+                            ),
+                            modifier = Modifier
+                                .padding(start = 8.dp)
+                                .testTag("settings_home_back"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = "Back",
+                            )
+                        }
+                    } else {
+                        IconButton(
+                            onClick = onNavigateBack,
+                            modifier = Modifier.testTag("settings_home_back"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = "Back",
+                            )
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -546,11 +610,15 @@ private fun SettingsHomeScreen(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
-                // Large BitChord-style heading
+                // Large heading
                 item(key = "settings_large_title") {
                     Text(
                         text = "Settings",
-                        style = com.example.ui.theme.AppTheme.type.largeTitle,
+                        style = if (isMatHome) {
+                            MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold)
+                        } else {
+                            com.example.ui.theme.AppTheme.type.largeTitle
+                        },
                         color = MaterialTheme.colorScheme.onBackground,
                         modifier = Modifier.padding(start = 4.dp),
                     )
@@ -558,12 +626,21 @@ private fun SettingsHomeScreen(
 
                 // 1. Clean capsule Search Field indexed via SettingsSearchCatalog
                 item(key = "settings_search_bar") {
-                    com.example.ui.components.PearSearchField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        placeholder = "Search settings",
-                        modifier = Modifier.testTag("settings_search_input"),
-                    )
+                    if (isMatHome) {
+                        com.example.ui.material.MaterialSearchBar(
+                            query = searchQuery,
+                            onQueryChange = { searchQuery = it },
+                            placeholder = "Search settings",
+                            modifier = Modifier.testTag("settings_search_input"),
+                        )
+                    } else {
+                        com.example.ui.components.PearSearchField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            placeholder = "Search settings",
+                            modifier = Modifier.testTag("settings_search_input"),
+                        )
+                    }
                 }
 
                 if (searchQuery.isNotBlank()) {

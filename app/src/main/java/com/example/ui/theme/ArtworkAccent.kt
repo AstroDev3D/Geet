@@ -61,3 +61,72 @@ fun rememberArtworkAccent(url: String?): Color {
     val animated by animateColorAsState(picked, tween(600), label = "pearArtAccent")
     return animated
 }
+
+/**
+ * Derives a calibrated `(container, onContainer, subtleAccent)` triple from [url] for
+ * Material 3 Expressive tinted genre/collection cards (matching Mornye's `GenreCard`).
+ */
+@Composable
+fun rememberArtworkCardColors(
+    url: String?,
+    fallbackContainer: Color,
+    fallbackContent: Color,
+    isDark: Boolean,
+): Triple<Color, Color, Color> {
+    val context = LocalContext.current
+    val raw by produceState(Triple(fallbackContainer, fallbackContent, fallbackContent), url, isDark, fallbackContainer, fallbackContent) {
+        if (url.isNullOrBlank()) {
+            value = Triple(fallbackContainer, fallbackContent, fallbackContent)
+            return@produceState
+        }
+        value = withContext(Dispatchers.Default) {
+            runCatching {
+                val request = ImageRequest.Builder(context)
+                    .data(url)
+                    .size(96)
+                    .allowHardware(false)
+                    .build()
+                val result = Coil.imageLoader(context).execute(request) as? SuccessResult
+                val bitmap = (result?.drawable as? BitmapDrawable)?.bitmap
+                    ?: return@runCatching Triple(fallbackContainer, fallbackContent, fallbackContent)
+                val palette = Palette.from(bitmap).maximumColorCount(12).generate()
+                val swatch = listOfNotNull(
+                    palette.dominantSwatch,
+                    palette.vibrantSwatch,
+                    palette.mutedSwatch,
+                    palette.darkMutedSwatch,
+                    palette.lightMutedSwatch,
+                ).firstOrNull() ?: return@runCatching Triple(fallbackContainer, fallbackContent, fallbackContent)
+                val hsl = swatch.hsl.copyOf()
+                if (hsl[1] < 0.08f) {
+                    return@runCatching Triple(fallbackContainer, fallbackContent, fallbackContent)
+                }
+                val bgHsl = floatArrayOf(
+                    hsl[0],
+                    hsl[1].coerceIn(0.24f, 0.58f),
+                    if (isDark) 0.22f else 0.86f,
+                )
+                val fgHsl = floatArrayOf(
+                    hsl[0],
+                    hsl[1].coerceIn(0.18f, 0.42f),
+                    if (isDark) 0.94f else 0.14f,
+                )
+                val subHsl = floatArrayOf(
+                    hsl[0],
+                    hsl[1].coerceIn(0.18f, 0.42f),
+                    if (isDark) 0.78f else 0.28f,
+                )
+                Triple(
+                    Color(ColorUtils.HSLToColor(bgHsl)),
+                    Color(ColorUtils.HSLToColor(fgHsl)),
+                    Color(ColorUtils.HSLToColor(subHsl)),
+                )
+            }.getOrDefault(Triple(fallbackContainer, fallbackContent, fallbackContent))
+        }
+    }
+    val container by animateColorAsState(raw.first, tween(420), label = "cardColorBg")
+    val content by animateColorAsState(raw.second, tween(420), label = "cardColorFg")
+    val subtle by animateColorAsState(raw.third, tween(420), label = "cardColorSub")
+    return Triple(container, content, subtle)
+}
+

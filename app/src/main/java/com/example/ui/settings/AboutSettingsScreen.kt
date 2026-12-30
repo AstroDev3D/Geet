@@ -48,6 +48,10 @@ import com.example.R
 fun ExpandedAboutSettingsScreen(
     onNavigateBack: () -> Unit,
 ) {
+    if (com.example.ui.theme.isMaterialAppearance) {
+        com.example.ui.material.MaterialAboutScreen(onNavigateBack = onNavigateBack)
+        return
+    }
     val context = LocalContext.current
     val appName = stringResource(id = R.string.app_name)
     val packageInfo = remember(context) {

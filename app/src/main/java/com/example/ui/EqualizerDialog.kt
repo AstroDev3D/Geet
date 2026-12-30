@@ -29,6 +29,13 @@ fun EqualizerDialog(
     trackViewModel: TrackViewModel,
     onDismissRequest: () -> Unit
 ) {
+    if (com.example.ui.theme.isMaterialAppearance) {
+        com.example.ui.material.MaterialEqualizerDialog(
+            trackViewModel = trackViewModel,
+            onDismissRequest = onDismissRequest,
+        )
+        return
+    }
     val eqState by trackViewModel.equalizerState.collectAsStateWithLifecycle()
     val view = LocalView.current
     

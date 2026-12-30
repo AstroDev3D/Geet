@@ -120,6 +120,19 @@ fun DownloadedScreen(
     groupNavRequest: LibraryGroupNavRequest? = null,
     onGroupNavConsumed: () -> Unit = {},
 ) {
+    if (com.example.ui.theme.isMaterialAppearance) {
+        com.example.ui.material.MaterialLibraryScreen(
+            onNavigateBack = onNavigateBack,
+            onNavigateToSettings = onNavigateToSettings,
+            trackViewModel = trackViewModel,
+            bottomInset = bottomInset,
+            searchTriggerId = searchTriggerId,
+            resetTriggerId = resetTriggerId,
+            groupNavRequest = groupNavRequest,
+            onGroupNavConsumed = onGroupNavConsumed,
+        )
+        return
+    }
     val c = AppTheme.colors
     val tracks by trackViewModel.tracks.collectAsStateWithLifecycle(initialValue = emptyList())
     val favoriteTracks by trackViewModel.favoriteTracks.collectAsStateWithLifecycle()

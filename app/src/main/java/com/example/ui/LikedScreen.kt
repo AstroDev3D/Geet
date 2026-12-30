@@ -41,6 +41,14 @@ fun LikedScreen(
     trackViewModel: TrackViewModel,
     bottomInset: PaddingValues,
 ) {
+    if (com.example.ui.theme.isMaterialAppearance) {
+        com.example.ui.material.MaterialLikedScreen(
+            onNavigateBack = onNavigateBack,
+            trackViewModel = trackViewModel,
+            bottomInset = bottomInset,
+        )
+        return
+    }
     val favoriteTracks by trackViewModel.favoriteTracks.collectAsStateWithLifecycle()
     val currentTrack by trackViewModel.currentTrack.collectAsStateWithLifecycle()
     val isPlaying by trackViewModel.isPlaying.collectAsStateWithLifecycle()

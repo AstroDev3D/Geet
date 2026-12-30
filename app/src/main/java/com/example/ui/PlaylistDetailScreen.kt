@@ -118,6 +118,15 @@ fun PlaylistDetailScreen(
     trackViewModel: TrackViewModel,
     bottomInset: PaddingValues = PaddingValues(0.dp),
 ) {
+    if (com.example.ui.theme.isMaterialAppearance) {
+        com.example.ui.material.MaterialPlaylistDetailScreen(
+            playlistId = playlistId,
+            onNavigateBack = onNavigateBack,
+            trackViewModel = trackViewModel,
+            bottomInset = bottomInset,
+        )
+        return
+    }
     val c = AppTheme.colors
     val playlists by trackViewModel.playlists.collectAsStateWithLifecycle(initialValue = emptyList())
     val allLibraryTracks by trackViewModel.tracks.collectAsStateWithLifecycle(initialValue = emptyList())

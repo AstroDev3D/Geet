@@ -115,7 +115,7 @@ fun ExpressiveNavigationBar(
     val barBg = if (isReducedTransparency) {
         scheme.surfaceContainerHigh
     } else {
-        scheme.surfaceContainerHigh.copy(alpha = 0.90f)
+        scheme.surfaceContainerHigh.copy(alpha = 0.88f)
     }
     val (pillBg, pillFg) = remember(scheme) { materialNavPillColors(scheme) }
 

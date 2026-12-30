@@ -61,6 +61,13 @@ fun CreatePlaylistDialog(
     onDismissRequest: () -> Unit,
     onCreatePlaylist: (String, String?) -> Unit
 ) {
+    if (com.example.ui.theme.isMaterialAppearance) {
+        com.example.ui.material.MaterialCreatePlaylistDialog(
+            onDismissRequest = onDismissRequest,
+            onCreatePlaylist = onCreatePlaylist,
+        )
+        return
+    }
     var text by remember { mutableStateOf("") }
     var selectedArtworkUri by remember { mutableStateOf<Uri?>(null) }
     var isSaving by remember { mutableStateOf(false) }
@@ -152,6 +159,15 @@ fun EditPlaylistDialog(
     onDismissRequest: () -> Unit,
     onSave: (String, String?) -> Unit
 ) {
+    if (com.example.ui.theme.isMaterialAppearance) {
+        com.example.ui.material.MaterialEditPlaylistDialog(
+            initialName = initialName,
+            initialArtwork = initialArtwork,
+            onDismissRequest = onDismissRequest,
+            onSave = onSave,
+        )
+        return
+    }
     var text by remember { mutableStateOf(initialName) }
     var selectedArtworkUri by remember { mutableStateOf<Uri?>(initialArtwork?.takeIf { it.isNotBlank() }?.let { Uri.parse(it) }) }
     var pickedNewArtwork by remember { mutableStateOf(false) }
@@ -251,6 +267,14 @@ fun AddToPlaylistDialog(
     trackViewModel: TrackViewModel,
     onDismissRequest: () -> Unit
 ) {
+    if (com.example.ui.theme.isMaterialAppearance) {
+        com.example.ui.material.MaterialAddToPlaylistDialog(
+            track = track,
+            trackViewModel = trackViewModel,
+            onDismissRequest = onDismissRequest,
+        )
+        return
+    }
     val playlists by trackViewModel.playlists.collectAsStateWithLifecycle()
     var showCreateDialog by remember { mutableStateOf(false) }
     val view = LocalView.current
@@ -369,6 +393,14 @@ fun PlaylistDetailDialog(
     trackViewModel: TrackViewModel,
     onDismissRequest: () -> Unit
 ) {
+    if (com.example.ui.theme.isMaterialAppearance) {
+        com.example.ui.material.MaterialPlaylistDetailDialog(
+            playlist = playlist,
+            trackViewModel = trackViewModel,
+            onDismissRequest = onDismissRequest,
+        )
+        return
+    }
     val tracksState = remember(playlist.id) {
         trackViewModel.getTracksForPlaylist(playlist.id)
     }.collectAsStateWithLifecycle(initialValue = emptyList())

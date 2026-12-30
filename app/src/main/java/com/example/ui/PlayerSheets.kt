@@ -56,6 +56,10 @@ import com.example.data.Track
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SleepTimerDialog(onDismiss: () -> Unit, trackViewModel: TrackViewModel) {
+    if (com.example.ui.theme.isMaterialAppearance) {
+        com.example.ui.material.MaterialSleepTimerDialog(onDismiss = onDismiss, trackViewModel = trackViewModel)
+        return
+    }
     val sleepTimer by trackViewModel.sleepTimerMinutesLeft.collectAsStateWithLifecycle()
     var customMins by remember { mutableStateOf("") }
 
@@ -131,6 +135,10 @@ fun SleepTimerDialog(onDismiss: () -> Unit, trackViewModel: TrackViewModel) {
 
 @Composable
 fun OutputDevicesDialog(onDismiss: () -> Unit) {
+    if (com.example.ui.theme.isMaterialAppearance) {
+        com.example.ui.material.MaterialOutputDevicesDialog(onDismiss = onDismiss)
+        return
+    }
     val context = LocalContext.current
     val audioManager = remember(context) {
         context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -202,6 +210,13 @@ fun QuickEqualizerDialog(
     trackViewModel: TrackViewModel,
     onDismiss: () -> Unit
 ) {
+    if (com.example.ui.theme.isMaterialAppearance) {
+        com.example.ui.material.MaterialQuickEqualizerDialog(
+            trackViewModel = trackViewModel,
+            onDismiss = onDismiss,
+        )
+        return
+    }
     val eqState by trackViewModel.equalizerState.collectAsStateWithLifecycle()
     val presets = listOf("Normal", "Bass Boost", "Vocal", "Rock", "Pop", "Jazz")
 
@@ -263,6 +278,14 @@ fun MoreOptionsBottomSheet(
     currentTrack: Track?,
     trackViewModel: TrackViewModel
 ) {
+    if (com.example.ui.theme.isMaterialAppearance) {
+        com.example.ui.material.MaterialMoreOptionsSheet(
+            onDismiss = onDismiss,
+            currentTrack = currentTrack,
+            trackViewModel = trackViewModel,
+        )
+        return
+    }
     val context = LocalContext.current
     val playbackSpeed by trackViewModel.playbackSpeed.collectAsStateWithLifecycle(initialValue = 1f)
     val sleepTimer by trackViewModel.sleepTimerMinutesLeft.collectAsStateWithLifecycle(initialValue = null)

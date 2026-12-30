@@ -98,6 +98,16 @@ fun FloatingMiniPlayer(
     compact: Boolean = false,
     backdropFrozen: () -> Boolean = { false },
 ) {
+    if (com.example.ui.theme.isMaterialAppearance) {
+        com.example.ui.material.MaterialMiniPlayer(
+            trackViewModel = trackViewModel,
+            onExpandPlayer = onExpandPlayer,
+            modifier = modifier,
+            sheetState = sheetState,
+            compact = compact,
+        )
+        return
+    }
     val currentTrack by trackViewModel.currentTrack.collectAsStateWithLifecycle()
     val track = currentTrack ?: return
 

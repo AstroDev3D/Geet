@@ -21,6 +21,19 @@ fun PlayerSlider(
     trackTint: Color = Color.White,
 ) {
     val pct = (value.coerceIn(0f, 1f) * 100f).toInt()
+    if (com.example.ui.theme.isMaterialAppearance) {
+        com.example.ui.material.MaterialWavySlider(
+            value = value,
+            onValueChange = onValueChange,
+            onValueChangeFinished = onValueChangeFinished,
+            isPlaying = true,
+            modifier = modifier,
+            activeColor = androidx.compose.material3.MaterialTheme.colorScheme.primary,
+            inactiveColor = androidx.compose.material3.MaterialTheme.colorScheme.secondaryContainer,
+            contentDescriptionLabel = "Playback progress",
+        )
+        return
+    }
     MornyeSlider(
         value = value,
         onValueChange = onValueChange,

@@ -17,6 +17,10 @@ import com.example.data.Track
 
 @Composable
 fun TrackDetailsDialog(track: Track, onDismiss: () -> Unit) {
+    if (com.example.ui.theme.isMaterialAppearance) {
+        com.example.ui.material.MaterialTrackDetailsDialog(track = track, onDismiss = onDismiss)
+        return
+    }
     val totalSecs = (track.durationMs / 1000L).coerceAtLeast(0L)
     val durationFormatted = String.format("%d:%02d", totalSecs / 60, totalSecs % 60)
 

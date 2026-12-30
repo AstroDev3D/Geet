@@ -89,7 +89,6 @@ fun Material3SettingsGroup(
 ) {
     val isMaterial = com.example.ui.theme.isMaterialAppearance
     val groupShape = if (isMaterial) RoundedCornerShape(com.example.ui.theme.MaterialTokens.radiusCard) else MornyeGroupShape
-    val containerColor = if (isMaterial) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainer
     Column(modifier = modifier.fillMaxWidth()) {
         if (!title.isNullOrBlank()) {
             Text(
@@ -110,7 +109,10 @@ fun Material3SettingsGroup(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(groupShape)
-                .background(containerColor),
+                .then(
+                    if (isMaterial) Modifier
+                    else Modifier.background(MaterialTheme.colorScheme.surfaceContainer)
+                ),
             content = content,
         )
         if (!footer.isNullOrBlank()) {
@@ -126,11 +128,15 @@ fun Material3SettingsGroup(
 
 @Composable
 fun SettingsGroupDivider() {
-    HorizontalDivider(
-        modifier = Modifier.padding(start = BitChordTextInset),
-        thickness = 0.5.dp,
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
-    )
+    if (com.example.ui.theme.isMaterialAppearance) {
+        Spacer(modifier = Modifier.height(com.example.ui.theme.MaterialTokens.connectedRowGap))
+    } else {
+        HorizontalDivider(
+            modifier = Modifier.padding(start = BitChordTextInset),
+            thickness = 0.5.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
+        )
+    }
 }
 
 /**
@@ -164,16 +170,24 @@ fun PreferenceEntry(
         else -> iconTint
     }
 
+    val isMaterial = com.example.ui.theme.isMaterialAppearance
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .then(
+                if (isMaterial) {
+                    Modifier
+                        .clip(RoundedCornerShape(com.example.ui.theme.MaterialTokens.connectedRowInnerRadius))
+                        .background(com.example.ui.theme.materialGroupColor(MaterialTheme.colorScheme))
+                } else Modifier
+            )
             .defaultMinSize(minHeight = (52f * densityScale).coerceAtLeast(48f).dp)
             .let { base -> if (testTag != null) base.testTag(testTag) else base }
             .let { base ->
                 if (onClick != null) base.clickable(enabled = enabled, onClick = onClick) else base
             }
             .alpha(if (enabled) 1f else 0.45f)
-            .padding(horizontal = BitChordRowInset, vertical = (12f * densityScale).dp),
+            .padding(horizontal = if (isMaterial) 20.dp else BitChordRowInset, vertical = (12f * densityScale).dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
@@ -281,12 +295,20 @@ fun SliderPreference(
     icon: ImageVector? = null,
     testTag: String? = null,
 ) {
+    val isMaterial = com.example.ui.theme.isMaterialAppearance
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .then(
+                if (isMaterial) {
+                    Modifier
+                        .clip(RoundedCornerShape(com.example.ui.theme.MaterialTokens.connectedRowInnerRadius))
+                        .background(com.example.ui.theme.materialGroupColor(MaterialTheme.colorScheme))
+                } else Modifier
+            )
             .let { if (testTag != null) it.testTag(testTag) else it }
             .alpha(if (enabled) 1f else 0.45f)
-            .padding(start = BitChordRowInset, end = BitChordRowInset, top = 12.dp, bottom = 6.dp),
+            .padding(start = if (isMaterial) 20.dp else BitChordRowInset, end = if (isMaterial) 20.dp else BitChordRowInset, top = 12.dp, bottom = 6.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -350,11 +372,19 @@ fun <T> SegmentedPreference(
     testTagPrefix: String? = null,
 ) {
     val selectedIdx = options.indexOfFirst { it.first == selected }.coerceAtLeast(0)
+    val isMaterial = com.example.ui.theme.isMaterialAppearance
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .then(
+                if (isMaterial) {
+                    Modifier
+                        .clip(RoundedCornerShape(com.example.ui.theme.MaterialTokens.connectedRowInnerRadius))
+                        .background(com.example.ui.theme.materialGroupColor(MaterialTheme.colorScheme))
+                } else Modifier
+            )
             .alpha(if (enabled) 1f else 0.45f)
-            .padding(horizontal = BitChordRowInset, vertical = 12.dp),
+            .padding(horizontal = if (isMaterial) 20.dp else BitChordRowInset, vertical = 12.dp),
     ) {
         Text(
             text = title,
@@ -370,14 +400,25 @@ fun <T> SegmentedPreference(
             )
         }
         Spacer(modifier = Modifier.height(10.dp))
-        com.example.ui.components.MornyeSegmentedControl(
-            labels = options.map { it.second },
-            selectedIndex = selectedIdx,
-            enabled = enabled,
-            onSelected = { idx ->
-                options.getOrNull(idx)?.let { onSelect(it.first) }
-            },
-        )
+        if (isMaterial) {
+            com.example.ui.material.MaterialSegmentedBar(
+                labels = options.map { it.second },
+                selectedIndex = selectedIdx,
+                enabled = enabled,
+                onSelected = { idx ->
+                    options.getOrNull(idx)?.let { onSelect(it.first) }
+                },
+            )
+        } else {
+            com.example.ui.components.MornyeSegmentedControl(
+                labels = options.map { it.second },
+                selectedIndex = selectedIdx,
+                enabled = enabled,
+                onSelected = { idx ->
+                    options.getOrNull(idx)?.let { onSelect(it.first) }
+                },
+            )
+        }
     }
 }
 
@@ -396,11 +437,19 @@ fun ColorSwatchPickerPreference(
     enabled: Boolean = true,
 ) {
     val densityScale = LocalGeetSettings.current.displayDensity.verticalPaddingScale
+    val isMaterial = com.example.ui.theme.isMaterialAppearance
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .then(
+                if (isMaterial) {
+                    Modifier
+                        .clip(RoundedCornerShape(com.example.ui.theme.MaterialTokens.connectedRowInnerRadius))
+                        .background(com.example.ui.theme.materialGroupColor(MaterialTheme.colorScheme))
+                } else Modifier
+            )
             .alpha(if (enabled) 1f else 0.5f)
-            .padding(horizontal = 16.dp, vertical = (13f * densityScale).dp),
+            .padding(horizontal = if (isMaterial) 20.dp else 16.dp, vertical = (13f * densityScale).dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),

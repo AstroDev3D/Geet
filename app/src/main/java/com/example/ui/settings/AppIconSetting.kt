@@ -124,9 +124,17 @@ fun AppIconSettingSection(
             },
         )
         SettingsGroupDivider()
+        val isMaterial = com.example.ui.theme.isMaterialAppearance
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
+                .then(
+                    if (isMaterial) {
+                        Modifier
+                            .clip(RoundedCornerShape(com.example.ui.theme.MaterialTokens.connectedRowInnerRadius))
+                            .background(com.example.ui.theme.materialGroupColor(MaterialTheme.colorScheme))
+                    } else Modifier
+                )
                 .padding(horizontal = 14.dp, vertical = 14.dp),
         ) {
             val columns = if (maxWidth < 290.dp) 3 else 4
@@ -178,6 +186,7 @@ private fun AppIconPreviewTile(
     } else {
         R.drawable.ic_launcher_foreground
     }
+    val isMaterial = com.example.ui.theme.isMaterialAppearance
     Column(
         modifier = modifier
             .testTag("app_icon_tile_${spec.id}")
@@ -185,7 +194,10 @@ private fun AppIconPreviewTile(
                 contentDescription = "${spec.label} app icon"
                 selected = isSelected
             }
-            .bounceClick(pressedScale = 0.92f, enabled = enabled, onClick = onClick),
+            .then(
+                if (isMaterial) Modifier.clip(tileShape).clickable(enabled = enabled, onClick = onClick)
+                else Modifier.bounceClick(pressedScale = 0.92f, enabled = enabled, onClick = onClick)
+            ),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(

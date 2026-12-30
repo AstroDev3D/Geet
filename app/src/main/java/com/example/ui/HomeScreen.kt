@@ -92,6 +92,20 @@ fun HomeScreen(
     themeViewModel: ThemeViewModel? = null,
     bottomInset: PaddingValues = PaddingValues(0.dp),
 ) {
+    if (com.example.ui.theme.isMaterialAppearance) {
+        com.example.ui.material.MaterialHomeScreen(
+            onNavigateToSettings = onNavigateToSettings,
+            onNavigateToDownloaded = onNavigateToDownloaded,
+            onNavigateToPlaylists = onNavigateToPlaylists,
+            onNavigateToLiked = onNavigateToLiked,
+            onNavigateToRecent = onNavigateToRecent,
+            onNavigateToPlaylist = onNavigateToPlaylist,
+            trackViewModel = trackViewModel,
+            themeViewModel = themeViewModel,
+            bottomInset = bottomInset,
+        )
+        return
+    }
     val c = AppTheme.colors
     val tracks by trackViewModel.tracks.collectAsStateWithLifecycle(initialValue = emptyList())
     val playlists by trackViewModel.playlists.collectAsStateWithLifecycle(initialValue = emptyList())

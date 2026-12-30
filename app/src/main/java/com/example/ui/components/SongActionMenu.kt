@@ -73,6 +73,23 @@ fun SongActionMenu(
     onToggleLock: (() -> Unit)? = null,
     anchor: Offset? = null,
 ) {
+    if (com.example.ui.theme.isMaterialAppearance) {
+        com.example.ui.material.MaterialSongActionSheet(
+            track = track,
+            trackViewModel = trackViewModel,
+            onDismiss = onDismiss,
+            showSpeedDial = showSpeedDial,
+            showLibrary = showLibrary,
+            onDetails = onDetails,
+            onAddToPlaylist = onAddToPlaylist,
+            onRemoveFromQueue = onRemoveFromQueue,
+            onDeleteTrack = onDeleteTrack,
+            deleteActionLabel = deleteActionLabel,
+            isLocked = isLocked,
+            onToggleLock = onToggleLock,
+        )
+        return
+    }
     val menuController = LocalPearMenuController.current
     val context = LocalContext.current
 

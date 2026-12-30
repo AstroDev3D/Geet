@@ -61,17 +61,32 @@ object MaterialTokens {
     // Artwork sizes
     val coverMini = 44.dp
     val coverCompact = 48.dp
+    val materialRowCoverSize = 52.dp
     val coverList = 56.dp
+
+    // Connected row & floating card metrics (Mornye app_tokens.dart & settings_group.dart)
+    val connectedRowInnerRadius = 4.dp
+    val connectedRowGap = 2.dp
+    val rowCoverRadius = 10.dp
+    val floatingCardRadius = 20.dp
+    val floatingCoverRadius = 10.dp
+    val tileCoverRadius = 16.dp
+    val genreCardRadius = 26.dp
 
     // Touch target & header metrics
     val minTouchTarget = 48.dp
     val headerExpandedHeight = 120.dp
     val headerCollapsedTitleSize = 20.sp
     val headerExpandedTitleSize = 28.sp
+    val phoneRootTitleSize = 34.sp
 
     // Floating navigation & mini-player chrome
     val navBarHeight = 64.dp
+    val navInnerInset = 8.dp
     val navPillHeight = 48.dp
+    val navPillHPadding = 16.dp
+    val navLabelGap = 8.dp
+    val navIconSize = 24.dp
     val navSideMargin = 12.dp
     val navBottomMargin = 8.dp
     val miniBarGap = 8.dp
@@ -295,6 +310,52 @@ fun materialNavPillColors(scheme: ColorScheme): Pair<Color, Color> {
         val blended = androidx.compose.ui.graphics.lerp(scheme.secondaryContainer, scheme.primary, 0.14f)
         blended to scheme.onSecondaryContainer
     }
+}
+
+/**
+ * Exact Mornye `settingsGroupColor` formula (from `lib/widgets/settings_group.dart`):
+ * - Light mode on a modal sheet: `surfaceContainerHigh`.
+ * - Dark mode non-AMOLED on a page: `5%` white blended over `surface`.
+ * - Dark mode AMOLED or on a sheet: `8%` white blended over `surface`.
+ * - Light mode on a page: `4%` black blended over `surface`.
+ */
+fun materialGroupColor(
+    scheme: ColorScheme,
+    onSheet: Boolean = false,
+): Color {
+    val isDark = scheme.surface.luminance() < 0.5f
+    if (!isDark && onSheet) return scheme.surfaceContainerHigh
+    val overlay = when {
+        isDark && scheme.surface != Color.Black && !onSheet -> Color.White.copy(alpha = 0.05f)
+        isDark -> Color.White.copy(alpha = 0.08f)
+        else -> Color.Black.copy(alpha = 0.04f)
+    }
+    return overlay.let {
+        with(androidx.compose.ui.graphics.Color.Companion) {
+            androidx.compose.ui.graphics.Color(
+                androidx.core.graphics.ColorUtils.compositeColors(it.toArgb(), scheme.surface.toArgb())
+            )
+        }
+    }
+}
+
+/**
+ * Exact Mornye `connectedRowRadius` shape (`20.dp` outer corners, `4.dp` inner corners).
+ */
+fun connectedRowShape(
+    index: Int,
+    count: Int,
+    outerRadius: androidx.compose.ui.unit.Dp = MaterialTokens.radiusCard,
+    innerRadius: androidx.compose.ui.unit.Dp = MaterialTokens.connectedRowInnerRadius,
+): RoundedCornerShape {
+    val first = index <= 0
+    val last = index >= count - 1
+    return RoundedCornerShape(
+        topStart = if (first) outerRadius else innerRadius,
+        topEnd = if (first) outerRadius else innerRadius,
+        bottomStart = if (last) outerRadius else innerRadius,
+        bottomEnd = if (last) outerRadius else innerRadius,
+    )
 }
 
 /**

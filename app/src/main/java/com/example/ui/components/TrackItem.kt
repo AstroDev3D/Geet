@@ -17,6 +17,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -215,16 +219,31 @@ fun TrackItem(
                     onClick = onLikeToggle,
                     modifier = Modifier.size(40.dp),
                 ) {
-                    Icon(
-                        painter = painterResource(
-                            if (track.isFavorite) SolarIcons.HeartBold else SolarIcons.HeartLinear
-                        ),
-                        contentDescription = if (track.isFavorite) "Remove from liked" else "Like track",
-                        tint = heartTint,
-                        modifier = Modifier
-                            .size(20.dp)
-                            .springPop(active = track.isFavorite),
-                    )
+                    if (isMaterial) {
+                        Icon(
+                            imageVector = if (track.isFavorite) {
+                                androidx.compose.material.icons.Icons.Rounded.Favorite
+                            } else {
+                                androidx.compose.material.icons.Icons.Rounded.FavoriteBorder
+                            },
+                            contentDescription = if (track.isFavorite) "Remove from liked" else "Like track",
+                            tint = heartTint,
+                            modifier = Modifier
+                                .size(20.dp)
+                                .springPop(active = track.isFavorite),
+                        )
+                    } else {
+                        Icon(
+                            painter = painterResource(
+                                if (track.isFavorite) SolarIcons.HeartBold else SolarIcons.HeartLinear
+                            ),
+                            contentDescription = if (track.isFavorite) "Remove from liked" else "Like track",
+                            tint = heartTint,
+                            modifier = Modifier
+                                .size(20.dp)
+                                .springPop(active = track.isFavorite),
+                        )
+                    }
                 }
             }
 
@@ -234,16 +253,25 @@ fun TrackItem(
                     .size(40.dp)
                     .onGloballyPositioned { moreCoords = it },
             ) {
-                Icon(
-                    painter = painterResource(SolarIcons.MoreDots),
-                    contentDescription = "Track options",
-                    tint = secondaryTextColor.copy(alpha = 0.8f),
-                    modifier = Modifier.size(20.dp),
-                )
+                if (isMaterial) {
+                    Icon(
+                        imageVector = androidx.compose.material.icons.Icons.Rounded.MoreVert,
+                        contentDescription = "Track options",
+                        tint = secondaryTextColor.copy(alpha = 0.8f),
+                        modifier = Modifier.size(20.dp),
+                    )
+                } else {
+                    Icon(
+                        painter = painterResource(SolarIcons.MoreDots),
+                        contentDescription = "Track options",
+                        tint = secondaryTextColor.copy(alpha = 0.8f),
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             }
         }
 
-        if (showDivider) {
+        if (showDivider && !isMaterial) {
             HorizontalDivider(
                 modifier = Modifier.padding(start = 85.dp, end = 20.dp),
                 thickness = 0.5.dp,

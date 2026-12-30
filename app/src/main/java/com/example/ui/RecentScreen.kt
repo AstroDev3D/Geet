@@ -41,6 +41,14 @@ fun RecentScreen(
     trackViewModel: TrackViewModel,
     bottomInset: PaddingValues,
 ) {
+    if (com.example.ui.theme.isMaterialAppearance) {
+        com.example.ui.material.MaterialRecentScreen(
+            onNavigateBack = onNavigateBack,
+            trackViewModel = trackViewModel,
+            bottomInset = bottomInset,
+        )
+        return
+    }
     val recentTracks by trackViewModel.recentTracks.collectAsStateWithLifecycle()
     val currentTrack by trackViewModel.currentTrack.collectAsStateWithLifecycle()
     val isPlaying by trackViewModel.isPlaying.collectAsStateWithLifecycle()

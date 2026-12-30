@@ -132,10 +132,18 @@ fun ExpandedAppearanceSettingsScreen(
                 "Regular preserves Geet's smoked liquid-glass design. Switch to Material anytime for Mornye's Material 3 Expressive redesign."
             },
         ) {
+            val isMatTile = com.example.ui.theme.isMaterialAppearance
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                    .then(
+                        if (isMatTile) {
+                            Modifier
+                                .clip(RoundedCornerShape(com.example.ui.theme.MaterialTokens.connectedRowInnerRadius))
+                                .background(com.example.ui.theme.materialGroupColor(MaterialTheme.colorScheme))
+                        } else Modifier
+                    )
+                    .padding(horizontal = if (isMatTile) 20.dp else 16.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Row(
@@ -372,7 +380,19 @@ fun ExpandedAppearanceSettingsScreen(
 
         // 5. Curated Theme Presets
         Material3SettingsGroup(title = "Theme Presets") {
-            Column(modifier = Modifier.padding(vertical = 14.dp)) {
+            val isMatPreset = com.example.ui.theme.isMaterialAppearance
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (isMatPreset) {
+                            Modifier
+                                .clip(RoundedCornerShape(com.example.ui.theme.MaterialTokens.connectedRowInnerRadius))
+                                .background(com.example.ui.theme.materialGroupColor(MaterialTheme.colorScheme))
+                        } else Modifier
+                    )
+                    .padding(vertical = 14.dp),
+            ) {
                 Text(
                     text = "One-tap visual themes (only updates theme, palette, and glass)",
                     style = MaterialTheme.typography.bodySmall,
@@ -683,10 +703,18 @@ private fun MornyeAccentPickerRow(
     isDark: Boolean,
     onSelect: (MornyeAccent) -> Unit,
 ) {
+    val isMaterial = com.example.ui.theme.isMaterialAppearance
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .then(
+                if (isMaterial) {
+                    Modifier
+                        .clip(RoundedCornerShape(com.example.ui.theme.MaterialTokens.connectedRowInnerRadius))
+                        .background(com.example.ui.theme.materialGroupColor(MaterialTheme.colorScheme))
+                } else Modifier
+            )
+            .padding(horizontal = if (isMaterial) 20.dp else 16.dp, vertical = 14.dp),
     ) {
         val count = MornyeAccent.entries.size
         val size = ((maxWidth - 6.dp * (count - 1)) / count).coerceIn(32.dp, 46.dp)
@@ -704,8 +732,11 @@ private fun MornyeAccentPickerRow(
                         .size(size)
                         .testTag("mornye_accent_${accent.id}")
                         .semantics { this.selected = isSelected }
-                        .bounceClick(pressedScale = 0.88f) { onSelect(accent) }
                         .clip(CircleShape)
+                        .then(
+                            if (isMaterial) Modifier.clickable { onSelect(accent) }
+                            else Modifier.bounceClick(pressedScale = 0.88f) { onSelect(accent) }
+                        )
                         .background(color)
                         .border(
                             width = if (isSelected) 2.dp else 0.5.dp,
@@ -851,10 +882,18 @@ private fun MornyeAnimationSpeedRow(
     onSpeedChange: (Float) -> Unit,
 ) {
     val pct = (speed * 100f).roundToInt()
+    val isMaterial = com.example.ui.theme.isMaterialAppearance
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .then(
+                if (isMaterial) {
+                    Modifier
+                        .clip(RoundedCornerShape(com.example.ui.theme.MaterialTokens.connectedRowInnerRadius))
+                        .background(com.example.ui.theme.materialGroupColor(MaterialTheme.colorScheme))
+                } else Modifier
+            )
+            .padding(horizontal = if (isMaterial) 20.dp else 16.dp, vertical = 12.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -885,15 +924,27 @@ private fun MornyeAnimationSpeedRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        MornyeSlider(
-            value = speed.coerceIn(MornyeMotion.MinAnimationSpeed, MornyeMotion.MaxAnimationSpeed),
-            onValueChange = onSpeedChange,
-            valueRange = MornyeMotion.MinAnimationSpeed..MornyeMotion.MaxAnimationSpeed,
-            steps = 5,
-            enabled = enabled,
-            contentDescriptionLabel = "Animation speed $pct percent",
-            modifier = Modifier.padding(start = 36.dp),
-        )
+        if (isMaterial) {
+            com.example.ui.material.MaterialStandardSlider(
+                value = speed.coerceIn(MornyeMotion.MinAnimationSpeed, MornyeMotion.MaxAnimationSpeed),
+                onValueChange = onSpeedChange,
+                valueRange = MornyeMotion.MinAnimationSpeed..MornyeMotion.MaxAnimationSpeed,
+                steps = 5,
+                enabled = enabled,
+                contentDescriptionLabel = "Animation speed $pct percent",
+                modifier = Modifier.padding(start = 36.dp),
+            )
+        } else {
+            MornyeSlider(
+                value = speed.coerceIn(MornyeMotion.MinAnimationSpeed, MornyeMotion.MaxAnimationSpeed),
+                onValueChange = onSpeedChange,
+                valueRange = MornyeMotion.MinAnimationSpeed..MornyeMotion.MaxAnimationSpeed,
+                steps = 5,
+                enabled = enabled,
+                contentDescriptionLabel = "Animation speed $pct percent",
+                modifier = Modifier.padding(start = 36.dp),
+            )
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()

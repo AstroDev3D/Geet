@@ -134,3 +134,31 @@ fun Modifier.springPop(
         scaleY = scale.value
     }
 }
+
+/**
+ * Subtle tactile press give modeled on Mornye's `ExpressivePressable.defaultPressedGive`
+ * and `ConnectedRowPress`. Uses draw-phase `graphicsLayer` scale with zero relayouts
+ * and snaps cleanly when Reduce Motion is enabled.
+ */
+fun Modifier.materialPressGive(
+    interactionSource: InteractionSource,
+    pressedScale: Float = 0.975f,
+    enabled: Boolean = true,
+): Modifier = composed {
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val reduceMotion = LocalReduceMotion.current
+    val scale by animateFloatAsState(
+        targetValue = if (enabled && isPressed && !reduceMotion) pressedScale else 1f,
+        animationSpec = if (reduceMotion) {
+            androidx.compose.animation.core.snap()
+        } else {
+            androidx.compose.animation.core.spring(dampingRatio = 0.78f, stiffness = 560f)
+        },
+        label = "materialPressGive",
+    )
+    this.graphicsLayer {
+        scaleX = scale
+        scaleY = scale
+    }
+}
+

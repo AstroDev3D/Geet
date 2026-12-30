@@ -68,6 +68,10 @@ import kotlinx.coroutines.launch
  */
 @Composable
 fun OnboardingScreen(onNavigateNext: () -> Unit) {
+    if (com.example.ui.theme.isMaterialAppearance) {
+        com.example.ui.material.MaterialOnboardingScreen(onNavigateNext = onNavigateNext)
+        return
+    }
     val pages = 4
     val pager = rememberPagerState { pages }
     val scope = rememberCoroutineScope()
