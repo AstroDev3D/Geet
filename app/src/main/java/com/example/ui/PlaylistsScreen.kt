@@ -52,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -240,7 +241,10 @@ fun PlaylistsScreen(
                     color = c.accent,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(onClick = { createPlaylistPicker.launch(arrayOf("audio/*")) }) {
+                TextButton(
+                    onClick = { createPlaylistPicker.launch(arrayOf("audio/*")) },
+                    modifier = Modifier.testTag("playlist_from_files_button"),
+                ) {
                     Text("From Files", style = AppTheme.type.footnote, color = c.secondaryLabel)
                 }
             }

@@ -67,4 +67,7 @@ interface TrackDao {
 
     @Query("SELECT * FROM tracks WHERE isPinned = 1 ORDER BY title ASC")
     fun getPinnedTracks(): Flow<List<Track>>
+
+    @Query("UPDATE tracks SET lastPlayedAt = 0, playCount = 0 WHERE playCount > 0 AND lastPlayedAt > 0 AND lastPlayedAt < :cutoffMs")
+    suspend fun pruneHistoryOlderThan(cutoffMs: Long): Int
 }

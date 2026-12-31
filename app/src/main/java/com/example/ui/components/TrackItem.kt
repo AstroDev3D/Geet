@@ -121,7 +121,10 @@ fun TrackItem(
                     onClick = onClick,
                     onLongClick = triggerOptions,
                 )
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+                .padding(
+                    horizontal = 10.dp,
+                    vertical = (8f * com.example.data.settings.LocalGeetSettings.current.displayDensity.verticalPaddingScale).dp,
+                ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box {

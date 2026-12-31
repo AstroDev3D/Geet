@@ -118,162 +118,171 @@ fun LocalLibrarySettingsScreen(
         title = "Local Music Library",
         onNavigateBack = onNavigateBack,
     ) {
-        // 1. Live OpenUI Library Snapshot (moved from HomeScreen for content-first Home IA)
-        val losslessCount = remember(allTracks) {
-            allTracks.count { t ->
-                val codec = t.codec ?: t.mimeType?.substringAfter("audio/")
-                codec?.contains("FLAC", ignoreCase = true) == true ||
-                    codec?.contains("ALAC", ignoreCase = true) == true ||
-                    codec?.contains("WAV", ignoreCase = true) == true
+        val isMat = com.example.ui.theme.isMaterialAppearance
+        val activeTab = LocalSettingsActiveTab.current
+        val showFolders = !isMat || activeTab == 0
+        val showDisplay = !isMat || activeTab == 1
+
+        if (showDisplay) {
+            // 1. Live OpenUI Library Snapshot (moved from HomeScreen for content-first Home IA)
+            val losslessCount = remember(allTracks) {
+                allTracks.count { t ->
+                    val codec = t.codec ?: t.mimeType?.substringAfter("audio/")
+                    codec?.contains("FLAC", ignoreCase = true) == true ||
+                        codec?.contains("ALAC", ignoreCase = true) == true ||
+                        codec?.contains("WAV", ignoreCase = true) == true
+                }
             }
-        }
-        val likedCount = remember(allTracks) { allTracks.count { it.isFavorite } }
-        val totalDurationLabel = remember(allTracks) {
-            val totalMinutes = allTracks.sumOf { it.durationMs.coerceAtLeast(0L) } / 60_000L
-            when {
-                totalMinutes >= 60 -> "${totalMinutes / 60}h ${totalMinutes % 60}m"
-                totalMinutes > 0 -> "$totalMinutes min"
-                else -> "Ready offline"
+            val likedCount = remember(allTracks) { allTracks.count { it.isFavorite } }
+            val totalDurationLabel = remember(allTracks) {
+                val totalMinutes = allTracks.sumOf { it.durationMs.coerceAtLeast(0L) } / 60_000L
+                when {
+                    totalMinutes >= 60 -> "${totalMinutes / 60}h ${totalMinutes % 60}m"
+                    totalMinutes > 0 -> "$totalMinutes min"
+                    else -> "Ready offline"
+                }
             }
-        }
-        val playlistsCount = trackViewModel?.playlists?.collectAsStateWithLifecycle(initialValue = emptyList())?.value?.size ?: 0
-        val snapshotScript = remember(allTracks.size, likedCount, playlistsCount, losslessCount, totalDurationLabel) {
-            com.example.ui.openui.GeetOpenUISchema.librarySnapshotScript(
-                trackCount = allTracks.size,
-                likedCount = likedCount,
-                playlistCount = playlistsCount,
-                losslessCount = losslessCount,
-                totalDurationLabel = totalDurationLabel,
-            )
-        }
-        com.example.ui.openui.OpenUIView(source = snapshotScript)
+            val playlistsCount = trackViewModel?.playlists?.collectAsStateWithLifecycle(initialValue = emptyList())?.value?.size ?: 0
+            val snapshotScript = remember(allTracks.size, likedCount, playlistsCount, losslessCount, totalDurationLabel) {
+                com.example.ui.openui.GeetOpenUISchema.librarySnapshotScript(
+                    trackCount = allTracks.size,
+                    likedCount = likedCount,
+                    playlistCount = playlistsCount,
+                    losslessCount = losslessCount,
+                    totalDurationLabel = totalDurationLabel,
+                )
+            }
+            com.example.ui.openui.OpenUIView(source = snapshotScript)
 
-        // 2. Library Summary
-        Material3SettingsGroup(title = "Library Status") {
-            PreferenceEntry(
-                title = "Offline Library Index",
-                subtitle = "$musicCount songs · $podcastCount podcasts stored locally in GEET",
-                icon = Icons.Outlined.LibraryMusic,
-                trailingText = "${allTracks.size} total",
-                showChevron = false,
-            )
-            SettingsGroupDivider()
-            PreferenceEntry(
-                title = "Last Scan / Import",
-                subtitle = lastScanLabel,
-                icon = Icons.Outlined.Refresh,
-                showChevron = false,
-            )
-        }
-
-        // 2. Scan & Import Actions
-        Material3SettingsGroup(title = "Import & Rescan") {
-            PreferenceEntry(
-                title = "Import Local Audio Files",
-                subtitle = "Select songs using Android's secure document picker (respects excluded folders)",
-                icon = Icons.Outlined.AudioFile,
-                enabled = trackViewModel != null,
-                testTag = "library_import_audio_row",
-                onClick = {
-                    importAudioLauncher.launch(arrayOf("audio/*"))
-                },
-            )
-            SettingsGroupDivider()
-            PreferenceEntry(
-                title = "Rescan Embedded Artwork & Metadata",
-                subtitle = "Refresh missing cover art and verify local files across your library",
-                icon = Icons.Outlined.Refresh,
-                enabled = trackViewModel != null,
-                testTag = "library_rescan_metadata_row",
-                onClick = {
-                    trackViewModel?.rescanLibraryMetadata()
-                    settingsRepository.recordLibraryScanTimestamp()
-                    Toast.makeText(context, "Rescanning local library metadata...", Toast.LENGTH_SHORT).show()
-                },
-            )
-        }
-
-        // 3. Excluded Folders (SAF)
-        Material3SettingsGroup(title = "Excluded Folders") {
-            PreferenceEntry(
-                title = "Add Excluded Folder",
-                subtitle = "Files inside excluded folders are automatically skipped during imports",
-                icon = Icons.Outlined.CreateNewFolder,
-                trailingText = "${settings.excludedFolderUris.size}",
-                testTag = "library_add_excluded_folder_row",
-                onClick = { excludeFolderLauncher.launch(null) },
-            )
-
-            if (settings.excludedFolderUris.isEmpty()) {
-                SettingsGroupDivider()
+            // 2. Library Summary
+            Material3SettingsGroup(title = "Library Status") {
                 PreferenceEntry(
-                    title = "No Excluded Folders",
-                    subtitle = "All folders you select in the audio picker will be imported normally.",
-                    icon = Icons.Outlined.FolderOff,
+                    title = "Offline Library Index",
+                    subtitle = "$musicCount songs · $podcastCount podcasts stored locally in GEET",
+                    icon = Icons.Outlined.LibraryMusic,
+                    trailingText = "${allTracks.size} total",
                     showChevron = false,
                 )
-            } else {
-                settings.excludedFolderUris.sorted().forEach { uriString ->
+                SettingsGroupDivider()
+                PreferenceEntry(
+                    title = "Last Scan / Import",
+                    subtitle = lastScanLabel,
+                    icon = Icons.Outlined.Refresh,
+                    showChevron = false,
+                )
+            }
+        }
+
+        if (showFolders) {
+            // 3. Scan & Import Actions
+            Material3SettingsGroup(title = "Import & Rescan") {
+                PreferenceEntry(
+                    title = "Import Local Audio Files",
+                    subtitle = "Select songs using Android's secure document picker (respects excluded folders)",
+                    icon = Icons.Outlined.AudioFile,
+                    enabled = trackViewModel != null,
+                    testTag = "library_import_audio_row",
+                    onClick = {
+                        importAudioLauncher.launch(arrayOf("audio/*"))
+                    },
+                )
+                SettingsGroupDivider()
+                PreferenceEntry(
+                    title = "Rescan Embedded Artwork & Metadata",
+                    subtitle = "Refresh missing cover art and verify local files across your library",
+                    icon = Icons.Outlined.Refresh,
+                    enabled = trackViewModel != null,
+                    testTag = "library_rescan_metadata_row",
+                    onClick = {
+                        trackViewModel?.rescanLibraryMetadata()
+                        settingsRepository.recordLibraryScanTimestamp()
+                        Toast.makeText(context, "Rescanning local library metadata...", Toast.LENGTH_SHORT).show()
+                    },
+                )
+            }
+
+            // 4. Excluded Folders (SAF)
+            Material3SettingsGroup(title = "Excluded Folders") {
+                PreferenceEntry(
+                    title = "Add Excluded Folder",
+                    subtitle = "Files inside excluded folders are automatically skipped during imports",
+                    icon = Icons.Outlined.CreateNewFolder,
+                    trailingText = "${settings.excludedFolderUris.size}",
+                    testTag = "library_add_excluded_folder_row",
+                    onClick = { excludeFolderLauncher.launch(null) },
+                )
+
+                if (settings.excludedFolderUris.isEmpty()) {
                     SettingsGroupDivider()
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
+                    PreferenceEntry(
+                        title = "No Excluded Folders",
+                        subtitle = "All folders you select in the audio picker will be imported normally.",
+                        icon = Icons.Outlined.FolderOff,
+                        showChevron = false,
+                    )
+                } else {
+                    settings.excludedFolderUris.sorted().forEach { uriString ->
+                        SettingsGroupDivider()
                         Row(
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.FolderOff,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp),
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = ExcludedFolderMatcher.formatFolderDisplayName(uriString),
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.FolderOff,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp),
                                 )
-                                Text(
-                                    text = "Skipped during audio import",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = ExcludedFolderMatcher.formatFolderDisplayName(uriString),
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = "Skipped during audio import",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            IconButton(
+                                onClick = { settingsRepository.removeExcludedFolderUri(uriString) },
+                                modifier = Modifier.testTag("remove_excluded_folder"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.DeleteOutline,
+                                    contentDescription = "Remove excluded folder",
+                                    tint = MaterialTheme.colorScheme.error,
                                 )
                             }
                         }
-                        IconButton(
-                            onClick = { settingsRepository.removeExcludedFolderUri(uriString) },
-                            modifier = Modifier.testTag("remove_excluded_folder"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.DeleteOutline,
-                                contentDescription = "Remove excluded folder",
-                                tint = MaterialTheme.colorScheme.error,
-                            )
-                        }
                     }
+                    SettingsGroupDivider()
+                    PreferenceEntry(
+                        title = "Clear All Excluded Folders",
+                        subtitle = "Allow importing from all previously excluded directories",
+                        isDestructive = true,
+                        showChevron = false,
+                        onClick = { showClearExcludedConfirm = true },
+                    )
                 }
-                SettingsGroupDivider()
-                PreferenceEntry(
-                    title = "Clear All Excluded Folders",
-                    subtitle = "Allow importing from all previously excluded directories",
-                    isDestructive = true,
-                    showChevron = false,
-                    onClick = { showClearExcludedConfirm = true },
-                )
             }
-        }
 
-        SettingsInfoBanner(
-            title = "Privacy-First Storage Access",
-            body = "GEET uses Android's Storage Access Framework (SAF) so you choose exact audio files and excluded folders without granting broad file-system permissions.",
-        )
+            SettingsInfoBanner(
+                title = "Privacy-First Storage Access",
+                body = "GEET uses Android's Storage Access Framework (SAF) so you choose exact audio files and excluded folders without granting broad file-system permissions.",
+            )
+        }
     }
 }

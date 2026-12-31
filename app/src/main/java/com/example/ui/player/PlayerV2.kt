@@ -399,6 +399,7 @@ fun PlayerV2(
                             .size(width = 40.dp, height = 5.dp)
                             .clip(CircleShape)
                             .background(palette.tint.copy(alpha = 0.55f))
+                            .testTag("player_collapse_button")
                             .clickable { onCollapse() },
                     )
 

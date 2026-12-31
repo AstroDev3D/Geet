@@ -125,8 +125,8 @@ fun MaterialSettingsPlacesRoot(
     var sunMoonCenter by remember { mutableStateOf<Offset?>(null) }
 
     val eqGains = remember(eqState) {
-        if (eqState != null) {
-            listOf(eqState.band60Hz, eqState.band230Hz, eqState.band910Hz, eqState.band36kHz, eqState.band14kHz)
+        if (eqState != null && eqState.activeBands.isNotEmpty()) {
+            eqState.activeBands
         } else {
             listOf(0f, 0f, 0f, 0f, 0f)
         }
@@ -636,6 +636,8 @@ private fun LiveSearchResultRow(
         "appearance_holiday_snow" -> settings.holidaySnowEnabled to { settingsRepository.setHolidaySnowEnabled(it) }
         "player_auto_fullscreen_lyrics" -> settings.autoFullscreenLyrics to { settingsRepository.setAutoFullscreenLyrics(it) }
         "player_skip_silence" -> settings.skipSilence to { settingsRepository.setSkipSilence(it) }
+        "player_confirm_loud_volume" -> settings.confirmLoudVolume to { settingsRepository.setConfirmLoudVolume(it) }
+        "player_fine_volume" -> settings.finePlayerVolume to { settingsRepository.setFinePlayerVolume(it) }
         "player_hide_volume" -> settings.hidePlayerVolumeBar to { settingsRepository.setHidePlayerVolumeBar(it) }
         "player_keep_screen_on" -> settings.keepScreenOnPlayer to { settingsRepository.setKeepScreenOnPlayer(it) }
         "queue_remember_modes" -> settings.rememberShuffleRepeat to { settingsRepository.setRememberShuffleRepeat(it) }

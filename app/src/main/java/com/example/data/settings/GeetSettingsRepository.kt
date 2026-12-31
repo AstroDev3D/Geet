@@ -330,6 +330,18 @@ class GeetSettingsRepository private constructor(
         it[SettingsPreferenceKeys.SeekIntervalSecondsKey] = seconds.coerceIn(5, 60)
     }
 
+    fun setConfirmLoudVolume(enabled: Boolean) = update {
+        it[SettingsPreferenceKeys.ConfirmLoudVolumeKey] = enabled
+    }
+
+    fun setLoudVolumeThreshold(percent: Int) = update {
+        it[SettingsPreferenceKeys.LoudVolumeThresholdKey] = percent.coerceIn(50, 95)
+    }
+
+    fun setFinePlayerVolume(enabled: Boolean) = update {
+        it[SettingsPreferenceKeys.FinePlayerVolumeKey] = enabled
+    }
+
     // --- Playback & Queue ---
     fun setRememberShuffleRepeat(remember: Boolean) = update {
         it[SettingsPreferenceKeys.RememberShuffleRepeatKey] = remember
@@ -438,6 +450,9 @@ class GeetSettingsRepository private constructor(
                 skipSilence = prefs[SettingsPreferenceKeys.SkipSilenceKey] ?: defaults.skipSilence,
                 defaultPlaybackSpeed = prefs[SettingsPreferenceKeys.DefaultPlaybackSpeedKey] ?: defaults.defaultPlaybackSpeed,
                 seekIntervalSeconds = prefs[SettingsPreferenceKeys.SeekIntervalSecondsKey] ?: defaults.seekIntervalSeconds,
+                confirmLoudVolume = prefs[SettingsPreferenceKeys.ConfirmLoudVolumeKey] ?: defaults.confirmLoudVolume,
+                loudVolumeThreshold = (prefs[SettingsPreferenceKeys.LoudVolumeThresholdKey] ?: defaults.loudVolumeThreshold).coerceIn(50, 95),
+                finePlayerVolume = prefs[SettingsPreferenceKeys.FinePlayerVolumeKey] ?: defaults.finePlayerVolume,
 
                 rememberShuffleRepeat = prefs[SettingsPreferenceKeys.RememberShuffleRepeatKey] ?: defaults.rememberShuffleRepeat,
                 savedShuffleEnabled = prefs[SettingsPreferenceKeys.SavedShuffleEnabledKey] ?: defaults.savedShuffleEnabled,

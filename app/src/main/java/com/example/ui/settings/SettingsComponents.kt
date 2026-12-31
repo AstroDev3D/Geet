@@ -856,17 +856,29 @@ fun SettingsSubScreenScaffold(
                     Spacer(Modifier.height(6.dp))
                 }
 
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .let { if (scrollable) it.verticalScroll(scrollState) else it }
-                        .padding(contentPadding),
-                    verticalArrangement = Arrangement.spacedBy(20.dp),
-                ) {
-                    content()
-                    Spacer(modifier = Modifier.height(28.dp))
+                androidx.compose.animation.AnimatedContent(
+                    targetState = tabState.intValue,
+                    label = "settingsPlaceTabContent",
+                    modifier = Modifier.fillMaxSize(),
+                ) { activeTab ->
+                    androidx.compose.runtime.CompositionLocalProvider(
+                        LocalSettingsActiveTab provides activeTab,
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .let { if (scrollable) it.verticalScroll(scrollState) else it }
+                                .padding(contentPadding),
+                            verticalArrangement = Arrangement.spacedBy(20.dp),
+                        ) {
+                            content()
+                            Spacer(modifier = Modifier.height(28.dp))
+                        }
+                    }
                 }
             }
         }
     }
 }
+
+val LocalSettingsActiveTab = androidx.compose.runtime.compositionLocalOf { 0 }

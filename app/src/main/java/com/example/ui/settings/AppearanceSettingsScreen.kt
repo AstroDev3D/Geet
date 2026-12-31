@@ -115,7 +115,12 @@ fun ExpandedAppearanceSettingsScreen(
         onNavigateBack = onNavigateBack,
     ) {
         val isMaterialSelected = settings.appAppearance == com.example.data.settings.AppAppearance.MATERIAL
+        val isMatUi = com.example.ui.theme.isMaterialAppearance
+        val activeTab = LocalSettingsActiveTab.current
+        val showThemeTab = !isMatUi || activeTab == 0
+        val showMotionTab = !isMatUi || activeTab == 1
 
+        if (showThemeTab) {
         // 0. Live Appearance Preview Card (Regular liquid-glass vs Mornye Material 3 Expressive)
         if (isMaterialSelected) {
             MaterialExpressivePreviewCard(appName = stringResource(id = R.string.app_name))
@@ -433,7 +438,9 @@ fun ExpandedAppearanceSettingsScreen(
                 }
             }
         }
+        } // end showThemeTab
 
+        if (showMotionTab) {
         // 6. Motion & Animation Speed
         Material3SettingsGroup(title = "Motion") {
             MornyeAnimationSpeedRow(
@@ -550,6 +557,7 @@ fun ExpandedAppearanceSettingsScreen(
                 testTagPrefix = "appearance_lyrics_align",
             )
         }
+        } // end showMotionTab
     }
 }
 

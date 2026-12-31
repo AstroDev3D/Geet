@@ -71,13 +71,44 @@ val PEAR_EQ_PRESETS = listOf(
 data class EqualizerState(
     val isEnabled: Boolean = false,
     val preset: String = "Off",
+    val bandCount: Int = 5,
+    val activeBands: List<Float> = List(5) { 0f },
+    val bandFrequenciesHz: List<Int> = com.example.service.EqBandTables.BAND_5,
+    val parametricMode: Boolean = false,
+    val parametricFilters: List<com.example.service.ParametricFilter> = com.example.service.EqBandTables.DEFAULT_PARAMETRIC_FILTERS,
     val band60Hz: Float = 0f,   // -12dB to +12dB
     val band230Hz: Float = 0f,
     val band910Hz: Float = 0f,
     val band36kHz: Float = 0f,
     val band14kHz: Float = 0f,
     val customPresets: Map<String, List<Float>> = emptyMap()
-)
+) {
+    companion object {
+        fun fromDsp(
+            cfg: com.example.service.DspConfig,
+            customPresets: Map<String, List<Float>>,
+        ): EqualizerState {
+            val normalizedCount = com.example.service.EqBandTables.normalizeCount(cfg.bandCount)
+            val resized = com.example.service.EqBandTables.interpolateGains(cfg.bandGains, normalizedCount)
+            val compat5 = com.example.service.EqBandTables.interpolateGains(resized, 5)
+            return EqualizerState(
+                isEnabled = cfg.enabled,
+                preset = cfg.presetName,
+                bandCount = normalizedCount,
+                activeBands = resized,
+                bandFrequenciesHz = com.example.service.EqBandTables.frequenciesForCount(normalizedCount),
+                parametricMode = cfg.parametricMode,
+                parametricFilters = cfg.parametricFilters,
+                band60Hz = compat5.getOrElse(0) { 0f },
+                band230Hz = compat5.getOrElse(1) { 0f },
+                band910Hz = compat5.getOrElse(2) { 0f },
+                band36kHz = compat5.getOrElse(3) { 0f },
+                band14kHz = compat5.getOrElse(4) { 0f },
+                customPresets = customPresets,
+            )
+        }
+    }
+}
 
 
     data class ImportResult(
@@ -101,7 +132,7 @@ enum class SortOrder {
     TITLE_ASC, TITLE_DESC, ARTIST_ASC, ARTIST_DESC, DATE_ADDED_ASC, DATE_ADDED_DESC
 }
 
-@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+@kotlin.OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class TrackViewModel(
     application: android.app.Application,
     private val repository: com.example.data.TrackRepository
@@ -109,6 +140,7 @@ class TrackViewModel(
 
     private val diagnosticsExceptionHandler = com.example.util.GlobalExceptionHandler.getCoroutineExceptionHandler(application)
     private val settingsRepository = com.example.data.settings.GeetSettingsRepository.getInstance(application)
+    private val dspController = com.example.service.GeetDspController.getInstance(application)
 
     private var mediaControllerFuture: ListenableFuture<MediaController>? = null
     
@@ -125,11 +157,8 @@ class TrackViewModel(
     private var mediaController: MediaController? = null
 
     private var progressJob: kotlinx.coroutines.Job? = null
-    private var sleepTimerJob: kotlinx.coroutines.Job? = null
 
-    private val _sleepTimerMinutesLeft = MutableStateFlow<Int?>(null)
-
-    private val playbackPrefs = com.example.data.PlaybackPreferences(application)
+    private val playbackPrefs = dspController.prefs
     val useCrossfade: StateFlow<Boolean> = playbackPrefs.crossfadeEnabled
     private val _queue = MutableStateFlow<List<Track>>(emptyList())
     val queue: StateFlow<List<Track>> = _queue.asStateFlow()
@@ -146,15 +175,18 @@ class TrackViewModel(
         }
         _lockedQueueItems.value = current
     }
-    
 
+    val sleepTimerEndOfSong: StateFlow<Boolean> = dspController.sleepTimerState
+        .map { it.endOfSong }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
-    
-    private val _sleepTimerEndOfSong = MutableStateFlow(false)
-    val sleepTimerEndOfSong: StateFlow<Boolean> = _sleepTimerEndOfSong.asStateFlow()
+    val sleepTimerStopsAtMs: StateFlow<Long?> = dspController.sleepTimerState
+        .map { it.stopsAtWallMs }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    private val _sleepTimerStopsAtMs = MutableStateFlow<Long?>(null)
-    val sleepTimerStopsAtMs: StateFlow<Long?> = _sleepTimerStopsAtMs.asStateFlow()
+    val sleepTimerIsFadingOut: StateFlow<Boolean> = dspController.sleepTimerState
+        .map { it.isFadingOut }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     private val _isBuffering = MutableStateFlow(false)
     val isBuffering: StateFlow<Boolean> = _isBuffering.asStateFlow()
@@ -162,43 +194,20 @@ class TrackViewModel(
     val soundCheckEnabled: StateFlow<Boolean> = playbackPrefs.soundCheckEnabled
 
     fun startSleepTimer(minutes: Int) {
-        val safeMinutes = minutes.coerceIn(1, 120)
-        sleepTimerJob?.cancel()
-        _sleepTimerEndOfSong.value = false
-        _sleepTimerMinutesLeft.value = safeMinutes
-        _sleepTimerStopsAtMs.value = System.currentTimeMillis() + safeMinutes * 60_000L
-        sleepTimerJob = viewModelScope.launch {
-            var minsLeft = safeMinutes
-            while (minsLeft > 0) {
-                delay(60_000L)
-                minsLeft--
-                _sleepTimerMinutesLeft.value = minsLeft
-            }
-            mediaController?.pause()
-            _isPlaying.value = false
-            _sleepTimerMinutesLeft.value = null
-            _sleepTimerStopsAtMs.value = null
-        }
+        dspController.startSleepTimer(minutes)
     }
 
     fun startSleepTimerEndOfSong() {
-        sleepTimerJob?.cancel()
-        _sleepTimerMinutesLeft.value = null
-        _sleepTimerStopsAtMs.value = null
-        _sleepTimerEndOfSong.value = true
+        dspController.startSleepTimerEndOfSong()
     }
 
     fun cancelSleepTimer() {
-        sleepTimerJob?.cancel()
-        _sleepTimerMinutesLeft.value = null
-        _sleepTimerStopsAtMs.value = null
-        _sleepTimerEndOfSong.value = false
+        dspController.cancelSleepTimer()
     }
 
     fun toggleSoundCheck() {
         val next = !playbackPrefs.soundCheckEnabled.value
-        playbackPrefs.setSoundCheckEnabled(next)
-        applySoundCheckSettings(next)
+        dspController.setNormalizationEnabled(next)
     }
 
     fun toggleCrossfade() { playbackPrefs.setCrossfadeEnabled(!useCrossfade.value) }
@@ -208,9 +217,11 @@ class TrackViewModel(
     
     fun toggleDynamicColors() {
         _useDynamicColors.value = !_useDynamicColors.value
-        // We could persist this to SharedPreferences, but for now just keep in VM
     }
-    val sleepTimerMinutesLeft: StateFlow<Int?> = _sleepTimerMinutesLeft
+
+    val sleepTimerMinutesLeft: StateFlow<Int?> = dspController.sleepTimerState
+        .map { it.minutesLeft }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     private val _showPlayerBottomSheet = MutableStateFlow(false)
     val showPlayerBottomSheet: StateFlow<Boolean> = _showPlayerBottomSheet.asStateFlow()
@@ -260,13 +271,17 @@ class TrackViewModel(
     val bassBoostStrength: StateFlow<Int> = playbackPrefs.bassBoostStrength
     val virtualizerStrength: StateFlow<Int> = playbackPrefs.virtualizerStrength
     val eqPreampDb: StateFlow<Float> = playbackPrefs.eqPreampDb
+    val globalGainDb: StateFlow<Float> = playbackPrefs.globalGainDb
     val eqBandCount: StateFlow<Int> = playbackPrefs.eqBandCount
 
-    private val _eqBypassedTemporarily = MutableStateFlow(false)
-    val eqBypassedTemporarily: StateFlow<Boolean> = _eqBypassedTemporarily.asStateFlow()
+    val eqBypassedTemporarily: StateFlow<Boolean> = dspController.config
+        .map { it.bypassHold }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
-    private val _activeOutputDeviceName = MutableStateFlow("Phone speaker")
-    val activeOutputDeviceName: StateFlow<String> = _activeOutputDeviceName.asStateFlow()
+    val outputDeviceInfo: StateFlow<com.example.service.OutputDeviceInfo> = dspController.outputDevice
+    val activeOutputDeviceName: StateFlow<String> = dspController.outputDevice
+        .map { it.label }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, dspController.outputDevice.value.label)
 
     private val _isShuffleEnabled = MutableStateFlow(false)
     val isShuffleEnabled: StateFlow<Boolean> = _isShuffleEnabled
@@ -277,10 +292,16 @@ class TrackViewModel(
     private val _libraryGrouping = MutableStateFlow(LibraryGrouping.TRACKS)
     val libraryGrouping: StateFlow<LibraryGrouping> = _libraryGrouping
 
-    private val _equalizerState = MutableStateFlow(
-        EqualizerState(customPresets = playbackPrefs.getCustomEqPresets())
+    val equalizerState: StateFlow<EqualizerState> = kotlinx.coroutines.flow.combine(
+        dspController.config,
+        dspController.customPresets,
+    ) { cfg, presets ->
+        EqualizerState.fromDsp(cfg, presets)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = EqualizerState.fromDsp(dspController.config.value, dspController.customPresets.value),
     )
-    val equalizerState: StateFlow<EqualizerState> = _equalizerState
 
     val playlists: StateFlow<List<Playlist>> = repository.allPlaylists
         .stateIn(
@@ -350,6 +371,11 @@ class TrackViewModel(
             }
         }
 
+        // Prune expired listening history non-destructively when HistoryRetention is configured
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO + diagnosticsExceptionHandler) {
+            pruneExpiredHistoryIfNeeded()
+        }
+
         try {
             val sessionToken = SessionToken(
                 getApplication(),
@@ -387,13 +413,6 @@ class TrackViewModel(
                         Player.REPEAT_MODE_ONE -> RepeatMode.ONE
                         else -> RepeatMode.OFF
                     }
-                    val savedEqPreset = playbackPrefs.eqPreset.value
-                    if (savedEqPreset != "Off") {
-                        applyEqualizerPreset(savedEqPreset)
-                    }
-                    if (playbackPrefs.soundCheckEnabled.value) {
-                        applySoundCheckSettings(true)
-                    }
                     _isPlaying.value = controller.isPlaying
                 } catch (e: Throwable) {
                     android.util.Log.w("TrackViewModel", "Initial controller state read error: ${e.message}")
@@ -406,6 +425,7 @@ class TrackViewModel(
                             val track = tracksList.find { it.id == id }
                             if (track != null) {
                                 _currentTrack.value = track
+                                loadPerSongDspState(track.id)
                                 com.example.util.AppDiagnostics.currentTrackName = track.title
                             }
                         }
@@ -424,8 +444,7 @@ class TrackViewModel(
                     override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
                         super.onMediaItemTransition(mediaItem, reason)
                         android.util.Log.i("GeetPlayback", "onMediaItemTransition: reason=$reason, mediaId=${mediaItem?.mediaId}")
-                        if (_sleepTimerEndOfSong.value && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
-                            _sleepTimerEndOfSong.value = false
+                        if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && dspController.consumeEndOfSongTimer()) {
                             controller.pause()
                             controller.seekTo(0)
                             _isPlaying.value = false
@@ -438,7 +457,10 @@ class TrackViewModel(
                                     _currentTrack.value = track
                                     loadPerSongDspState(track.id)
                                     com.example.util.AppDiagnostics.currentTrackName = track.title
-                                    if (playbackPrefs.saveMusicHistory.value) { repository.updateLastPlayed(track.id, System.currentTimeMillis()) }
+                                    if (playbackPrefs.saveMusicHistory.value) {
+                                        repository.updateLastPlayed(track.id, System.currentTimeMillis())
+                                        pruneExpiredHistoryIfNeeded()
+                                    }
                                 }
                             }
                         }
@@ -446,8 +468,7 @@ class TrackViewModel(
 
                     override fun onPlaybackStateChanged(state: Int) {
                         _isBuffering.value = state == Player.STATE_BUFFERING
-                        if (state == Player.STATE_ENDED && _sleepTimerEndOfSong.value) {
-                            _sleepTimerEndOfSong.value = false
+                        if (state == Player.STATE_ENDED && dspController.consumeEndOfSongTimer()) {
                             _isPlaying.value = false
                         }
                     }
@@ -483,7 +504,7 @@ class TrackViewModel(
 
                 _currentTrack.value?.let { track ->
                     if (_isPlaying.value && controller.currentMediaItem == null) {
-                        playMedia(track)
+                        playTrack(track)
                     }
                 }
             } catch (e: Throwable) {
@@ -496,6 +517,41 @@ class TrackViewModel(
             _controllerState.value = ControllerState.FAILED
         }
     }
+
+    private suspend fun pruneExpiredHistoryIfNeeded() {
+        val days = settingsRepository.settings.value.historyRetention.days ?: return
+        val cutoffMs = System.currentTimeMillis() - days.toLong() * 86_400_000L
+        runCatching { repository.pruneHistoryOlderThan(cutoffMs) }
+    }
+
+    private fun buildMediaItem(track: Track): MediaItem {
+        val metadataBuilder = androidx.media3.common.MediaMetadata.Builder()
+            .setTitle(track.title)
+            .setArtist(track.artist)
+            .setAlbumTitle(track.album)
+            .setGenre(track.genre)
+        if (track.coverUrl.isNotBlank()) {
+            runCatching { Uri.parse(track.coverUrl) }.getOrNull()?.let {
+                metadataBuilder.setArtworkUri(it)
+            }
+        }
+        return MediaItem.Builder()
+            .setMediaId(track.id.toString())
+            .setUri(Uri.fromFile(java.io.File(track.localFilePath)))
+            .setMediaMetadata(metadataBuilder.build())
+            .build()
+    }
+
+    private fun isPlayerQueueSynced(controller: MediaController, targetQueue: List<Track>): Boolean {
+        if (controller.mediaItemCount != targetQueue.size) return false
+        for (i in targetQueue.indices) {
+            if (controller.getMediaItemAt(i).mediaId != targetQueue[i].id.toString()) {
+                return false
+            }
+        }
+        return true
+    }
+
 fun updateSearchQuery(query: String) {
         _searchQuery.value = query
     }
@@ -543,8 +599,41 @@ fun updateSearchQuery(query: String) {
         loadPerSongDspState(track.id)
 
         val controller = mediaController
-        if (controller != null) {
-            if (controller.mediaItemCount != currentList.size) {
+        if (controller == null) {
+            android.util.Log.e("GeetPlayback", "PLAY_FAILED Controller not connected")
+            return
+        }
+
+        crossfadeJob?.cancel()
+        val shouldCrossfade = useCrossfade.value && controller.isPlaying
+        if (!shouldCrossfade) {
+            if (!isPlayerQueueSynced(controller, currentList)) {
+                syncQueueToPlayer()
+            }
+            if (index != -1) {
+                controller.seekToDefaultPosition(index)
+            }
+            applyPlaybackParameters()
+            controller.volume = 1f
+            controller.prepare()
+            controller.play()
+            startProgressUpdater()
+            return
+        }
+
+        // Equal-power sin/cos crossfade integrated with queue-preserving transitions
+        crossfadeJob = viewModelScope.launch {
+            val fadeMs = (playbackPrefs.crossfadeDurationMs.value / 2).toLong().coerceIn(80L, 2500L)
+            val startOut = android.os.SystemClock.uptimeMillis()
+            while (isActive) {
+                val t = ((android.os.SystemClock.uptimeMillis() - startOut).toFloat() / fadeMs).coerceIn(0f, 1f)
+                controller.volume = kotlin.math.cos(t * (Math.PI.toFloat() * 0.5f)).coerceIn(0f, 1f)
+                if (t >= 1f) break
+                delay(16L)
+            }
+            controller.volume = 0f
+
+            if (!isPlayerQueueSynced(controller, currentList)) {
                 syncQueueToPlayer()
             }
             if (index != -1) {
@@ -554,8 +643,15 @@ fun updateSearchQuery(query: String) {
             controller.prepare()
             controller.play()
             startProgressUpdater()
-        } else {
-            android.util.Log.e("GeetPlayback", "PLAY_FAILED Controller not connected")
+
+            val startIn = android.os.SystemClock.uptimeMillis()
+            while (isActive) {
+                val t = ((android.os.SystemClock.uptimeMillis() - startIn).toFloat() / fadeMs).coerceIn(0f, 1f)
+                controller.volume = kotlin.math.sin(t * (Math.PI.toFloat() * 0.5f)).coerceIn(0f, 1f)
+                if (t >= 1f) break
+                delay(16L)
+            }
+            controller.volume = 1f
         }
     }
 
@@ -563,92 +659,12 @@ fun updateSearchQuery(query: String) {
         val controller = mediaController ?: return
         val currentList = if (_queue.value.isNotEmpty()) _queue.value else tracks.value
         android.util.Log.i("GeetPlayback", "Syncing queue to ExoPlayer, size=${currentList.size}")
-        val mediaItems = currentList.map { track ->
-            androidx.media3.common.MediaItem.Builder()
-                .setMediaId(track.id.toString())
-                .setUri(android.net.Uri.fromFile(java.io.File(track.localFilePath)))
-                .build()
-        }
+        val mediaItems = currentList.map { buildMediaItem(it) }
         controller.setMediaItems(mediaItems)
     }
 
     private var crossfadeJob: kotlinx.coroutines.Job? = null
 
-    private fun playMedia(track: Track) {
-        crossfadeJob?.cancel()
-        
-        if (_controllerState.value != ControllerState.CONNECTED) {
-            android.util.Log.e("GeetPlayback", "PLAY_FAILED Controller not connected")
-            _isPlaying.value = false
-            return
-        }
-        
-        crossfadeJob = viewModelScope.launch {
-            val controller = mediaController ?: return@launch
-            
-            // Smooth equal-power fade-out (adapted from CrossfadeController sin/cos law)
-            if (controller.isPlaying) {
-                if (useCrossfade.value) {
-                    val fadeMs = playbackPrefs.crossfadeDurationMs.value.toLong().coerceIn(80L, 4000L)
-                    val startMs = android.os.SystemClock.uptimeMillis()
-                    while (isActive) {
-                        val t = ((android.os.SystemClock.uptimeMillis() - startMs).toFloat() / fadeMs).coerceIn(0f, 1f)
-                        controller.volume = kotlin.math.cos(t * (Math.PI.toFloat() * 0.5f)).coerceIn(0f, 1f)
-                        if (t >= 1f) break
-                        delay(16L)
-                    }
-                    controller.volume = 0f
-                } else {
-                    controller.stop()
-                }
-            }
-            
-            try {
-                val file = java.io.File(track.localFilePath)
-                if (!file.exists() || !file.canRead() || file.length() <= 0L) {
-                    android.util.Log.e("GeetPlayback", "PLAY_FAILED File not found: ${track.localFilePath}")
-                    controller.stop()
-                    _isPlaying.value = false
-                    // Update state to handle missing file
-                    return@launch
-                }
-                val uri = android.net.Uri.fromFile(file)
-
-                val mediaItem = MediaItem.fromUri(uri)
-                
-                controller.volume = if (useCrossfade.value) 0f else 1f
-                
-                controller.setMediaItem(mediaItem)
-                controller.setPlaybackParameters(PlaybackParameters(_playbackSpeed.value))
-                controller.prepare()
-                controller.play()
-                android.util.Log.i("GeetPlayback", "PLAY_START uri=${track.localFilePath}")
-                
-                startProgressUpdater()
-                
-                // Smooth equal-power fade-in (~60Hz, clickless, dip-free)
-                if (useCrossfade.value) {
-                    val fadeMs = playbackPrefs.crossfadeDurationMs.value.toLong().coerceIn(80L, 4000L)
-                    val startMs = android.os.SystemClock.uptimeMillis()
-                    while (isActive) {
-                        val t = ((android.os.SystemClock.uptimeMillis() - startMs).toFloat() / fadeMs).coerceIn(0f, 1f)
-                        controller.volume = kotlin.math.sin(t * (Math.PI.toFloat() * 0.5f)).coerceIn(0f, 1f)
-                        if (t >= 1f) break
-                        delay(16L)
-                    }
-                    controller.volume = 1f
-                }
-            } catch (e: Exception) {
-                android.util.Log.e("GeetPlayback", "PLAY_FAILED Exception during playback", e)
-                controller.volume = 1f
-                _isPlaying.value = false
-                launch(kotlinx.coroutines.Dispatchers.Main) {
-                    android.widget.Toast.makeText(getApplication(), "Failed to play track.", android.widget.Toast.LENGTH_SHORT).show()
-                }
-            }
-        }
-    }
-    
     private fun startProgressUpdater() {
         progressJob?.cancel()
         progressJob = viewModelScope.launch {
@@ -754,117 +770,88 @@ fun updateSearchQuery(query: String) {
     }
 
     fun toggleEqualizer(enabled: Boolean) {
-        val current = _equalizerState.value
-        val nextPreset = if (!enabled) "Off" else if (current.preset == "Off") "Bass Booster" else current.preset
-        _equalizerState.value = current.copy(isEnabled = enabled, preset = nextPreset)
-        playbackPrefs.setEqPreset(if (enabled) nextPreset else "Off")
-        applyEqualizerSettings()
+        dspController.setEnabled(enabled)
     }
 
     fun updateEqualizerBand(bandIndex: Int, value: Float) {
-        val current = _equalizerState.value
-        val updated = when (bandIndex) {
-            0 -> current.copy(band60Hz = value, preset = "Custom", isEnabled = true)
-            1 -> current.copy(band230Hz = value, preset = "Custom", isEnabled = true)
-            2 -> current.copy(band910Hz = value, preset = "Custom", isEnabled = true)
-            3 -> current.copy(band36kHz = value, preset = "Custom", isEnabled = true)
-            4 -> current.copy(band14kHz = value, preset = "Custom", isEnabled = true)
-            else -> current
-        }
-        _equalizerState.value = updated
-        applyEqualizerSettings()
+        dspController.setBandGain(bandIndex, value)
     }
 
     fun applyEqualizerPreset(presetName: String) {
-        val current = _equalizerState.value
         val pearMatch = PEAR_EQ_PRESETS.firstOrNull {
             it.label.equals(presetName, ignoreCase = true) || it.id.equals(presetName, ignoreCase = true)
         }
-        val bands = current.customPresets[presetName]
-        val updated = when {
-            pearMatch != null && pearMatch.id == "off" -> current.copy(
-                isEnabled = false,
-                preset = "Off",
-                band60Hz = 0f,
-                band230Hz = 0f,
-                band910Hz = 0f,
-                band36kHz = 0f,
-                band14kHz = 0f,
-            )
-            pearMatch != null -> current.copy(
-                isEnabled = true,
-                preset = pearMatch.label,
-                band60Hz = pearMatch.gains[0],
-                band230Hz = pearMatch.gains[1],
-                band910Hz = pearMatch.gains[2],
-                band36kHz = pearMatch.gains[3],
-                band14kHz = pearMatch.gains[4],
-            )
-            bands != null -> current.copy(
-                isEnabled = true,
-                preset = presetName,
-                band60Hz = bands[0],
-                band230Hz = bands[1],
-                band910Hz = bands[2],
-                band36kHz = bands[3],
-                band14kHz = bands[4],
-            )
+        val customMatch = dspController.customPresets.value[presetName]
+        when {
+            pearMatch != null && pearMatch.id == "off" -> {
+                dspController.setAllBands(List(5) { 0f }, "Off", enabled = false)
+            }
+            pearMatch != null -> {
+                dspController.setAllBands(pearMatch.gains, pearMatch.label, enabled = true)
+            }
+            customMatch != null -> {
+                dspController.setAllBands(customMatch, presetName, enabled = true)
+            }
             else -> when (presetName) {
-                "Bass Boost" -> current.copy(isEnabled = true, preset = "Bass Booster", band60Hz = 6f, band230Hz = 3f, band910Hz = 0f, band36kHz = 0f, band14kHz = 0f)
-                "Rock" -> current.copy(isEnabled = true, preset = "Rock", band60Hz = 6f, band230Hz = 3f, band910Hz = -1f, band36kHz = 4f, band14kHz = 7f)
-                "Pop" -> current.copy(isEnabled = true, preset = "Pop", band60Hz = 2f, band230Hz = 4f, band910Hz = 6f, band36kHz = 3f, band14kHz = 1f)
-                "Jazz" -> current.copy(isEnabled = true, preset = "Jazz", band60Hz = 4f, band230Hz = 2f, band910Hz = -2f, band36kHz = 3f, band14kHz = 5f)
-                else -> current.copy(isEnabled = false, preset = "Off", band60Hz = 0f, band230Hz = 0f, band910Hz = 0f, band36kHz = 0f, band14kHz = 0f)
+                "Bass Boost" -> dspController.setAllBands(listOf(6f, 3f, 0f, 0f, 0f), "Bass Booster", enabled = true)
+                "Rock" -> dspController.setAllBands(listOf(6f, 3f, -1f, 4f, 7f), "Rock", enabled = true)
+                "Pop" -> dspController.setAllBands(listOf(2f, 4f, 6f, 3f, 1f), "Pop", enabled = true)
+                "Jazz" -> dspController.setAllBands(listOf(4f, 2f, -2f, 3f, 5f), "Jazz", enabled = true)
+                else -> dspController.setAllBands(List(5) { 0f }, "Off", enabled = false)
             }
         }
-        _equalizerState.value = updated
-        playbackPrefs.setEqPreset(updated.preset)
-        applyEqualizerSettings()
     }
 
     fun saveCustomEqualizerPreset(name: String) {
-        val cleanName = name.trim().ifBlank { return }
-        val current = _equalizerState.value
-        val bands = listOf(current.band60Hz, current.band230Hz, current.band910Hz, current.band36kHz, current.band14kHz)
-        val updatedCustomPresets = current.customPresets + (cleanName to bands)
-        playbackPrefs.saveCustomEqPresets(updatedCustomPresets)
-        _equalizerState.value = current.copy(customPresets = updatedCustomPresets, preset = cleanName, isEnabled = true)
+        dspController.saveCustomPreset(name)
     }
 
     fun deleteCustomEqualizerPreset(name: String) {
-        val current = _equalizerState.value
-        val updatedCustomPresets = current.customPresets - name
-        playbackPrefs.saveCustomEqPresets(updatedCustomPresets)
-        _equalizerState.value = current.copy(
-            customPresets = updatedCustomPresets,
-            preset = if (current.preset == name) "Custom" else current.preset,
-        )
+        dspController.deleteCustomPreset(name)
     }
 
     fun setEqPreampDb(db: Float) {
-        playbackPrefs.setEqPreampDb(db)
-        applyCombinedGain()
+        dspController.setPreampDb(db)
+    }
+
+    fun setGlobalGainDb(db: Float) {
+        dspController.setGlobalGainDb(db)
     }
 
     fun setBassBoostStrength(strength: Int) {
-        playbackPrefs.setBassBoostStrength(strength)
-        applyBassBoostAndVirtualizer()
+        dspController.setBassBoostStrength(strength)
     }
 
     fun setVirtualizerStrength(strength: Int) {
-        playbackPrefs.setVirtualizerStrength(strength)
-        applyBassBoostAndVirtualizer()
+        dspController.setVirtualizerStrength(strength)
     }
 
     fun setEqBandCountMode(count: Int) {
-        playbackPrefs.setEqBandCount(count)
+        dspController.setBandCount(count)
+    }
+
+    fun setEqParametricMode(enabled: Boolean) {
+        dspController.setParametricMode(enabled)
+    }
+
+    fun upsertParametricFilter(index: Int, filter: com.example.service.ParametricFilter) {
+        dspController.upsertParametricFilter(index, filter)
+    }
+
+    fun addParametricFilter() {
+        dspController.addParametricFilter()
+    }
+
+    fun removeParametricFilter(index: Int) {
+        dspController.removeParametricFilter(index)
+    }
+
+    fun resetEqualizerFlat() {
+        dspController.resetFlat()
     }
 
     fun setEqBypassHold(holding: Boolean) {
-        _eqBypassedTemporarily.value = holding
-        applyEqualizerSettings()
-        applyBassBoostAndVirtualizer()
-        applyCombinedGain()
+        dspController.setBypassHold(holding)
     }
 
     fun setPlaybackGainDb(db: Float) {
@@ -874,7 +861,7 @@ fun updateSearchQuery(query: String) {
         if (_rememberGainForSong.value && trackId != null) {
             playbackPrefs.setSongGainDb(trackId, clamped)
         }
-        applyCombinedGain()
+        dspController.setTrackGainDb(clamped)
     }
 
     fun setRememberGainForSong(remember: Boolean) {
@@ -925,6 +912,7 @@ fun updateSearchQuery(query: String) {
         val savedGain = playbackPrefs.getSongGainDb(trackId)
         _rememberGainForSong.value = savedGain != null
         _playbackGainDb.value = savedGain ?: 0f
+        dspController.setTrackGainDb(_playbackGainDb.value)
 
         val savedSpeed = playbackPrefs.getSongSpeed(trackId)
         val savedPitch = playbackPrefs.getSongPitchSemitones(trackId)
@@ -934,7 +922,6 @@ fun updateSearchQuery(query: String) {
         _songBpm.value = playbackPrefs.getSongBpm(trackId)
 
         applyPlaybackParameters()
-        applyCombinedGain()
     }
 
     fun applyPlaybackParameters() {
@@ -953,99 +940,11 @@ fun updateSearchQuery(query: String) {
     }
 
     fun refreshOutputDevice(context: Context = getApplication()): String {
-        val label = runCatching {
-            val am = context.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
-            val devices = am?.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS).orEmpty()
-            val chosen = devices.firstOrNull {
-                it.type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
-                    it.type == android.media.AudioDeviceInfo.TYPE_BLE_HEADSET ||
-                    it.type == android.media.AudioDeviceInfo.TYPE_BLE_SPEAKER ||
-                    it.type == android.media.AudioDeviceInfo.TYPE_USB_HEADSET ||
-                    it.type == android.media.AudioDeviceInfo.TYPE_USB_DEVICE ||
-                    it.type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
-                    it.type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET
-            } ?: devices.firstOrNull { it.type == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
-            when {
-                chosen == null -> "Phone speaker"
-                !chosen.productName.isNullOrBlank() && chosen.type != android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER ->
-                    chosen.productName.toString()
-                chosen.type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
-                    chosen.type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET -> "Wired headphones"
-                chosen.type == android.media.AudioDeviceInfo.TYPE_USB_HEADSET ||
-                    chosen.type == android.media.AudioDeviceInfo.TYPE_USB_DEVICE -> "USB audio device"
-                chosen.type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
-                    chosen.type == android.media.AudioDeviceInfo.TYPE_BLE_HEADSET -> "Bluetooth audio"
-                else -> "Phone speaker"
-            }
-        }.getOrDefault("Phone speaker")
-        _activeOutputDeviceName.value = label
-        return label
+        return dspController.refreshOutputDevice(context).label
     }
 
     fun getDeviceEqBandFrequenciesHz(): List<Int> {
-        return runCatching {
-            val eq = nativeEqualizer ?: android.media.audiofx.Equalizer(0, 0).also { nativeEqualizer = it }
-            (0 until eq.numberOfBands.toInt()).map { idx ->
-                (eq.getCenterFreq(idx.toShort()) / 1000).coerceAtLeast(20)
-            }
-        }.getOrDefault(listOf(60, 230, 910, 3600, 14000))
-    }
-
-    private var nativeEqualizer: android.media.audiofx.Equalizer? = null
-    private var nativeLoudnessEnhancer: android.media.audiofx.LoudnessEnhancer? = null
-    private var nativeBassBoost: android.media.audiofx.BassBoost? = null
-    private var nativeVirtualizer: android.media.audiofx.Virtualizer? = null
-
-    private fun applySoundCheckSettings(enabled: Boolean) {
-        applyCombinedGain(soundCheckOverride = enabled)
-    }
-
-    private fun applyCombinedGain(soundCheckOverride: Boolean? = null) {
-        val soundCheckOn = soundCheckOverride ?: playbackPrefs.soundCheckEnabled.value
-        val preampDb = if (_equalizerState.value.isEnabled && !_eqBypassedTemporarily.value) {
-            playbackPrefs.eqPreampDb.value
-        } else {
-            0f
-        }
-        val totalDb = (if (soundCheckOn) 3.5f else 0f) + _playbackGainDb.value + preampDb
-        val shouldEnable = kotlin.math.abs(totalDb) > 0.05f
-        runCatching {
-            if (nativeLoudnessEnhancer == null && shouldEnable) {
-                nativeLoudnessEnhancer = android.media.audiofx.LoudnessEnhancer(0)
-            }
-            nativeLoudnessEnhancer?.let { le ->
-                le.setTargetGain((totalDb * 100f).toInt().coerceIn(-1200, 1500))
-                le.enabled = shouldEnable
-            }
-        }.onFailure { e ->
-            android.util.Log.w("TrackViewModel", "LoudnessEnhancer unavailable: ${e.message}")
-        }
-    }
-
-    private fun applyBassBoostAndVirtualizer() {
-        val bypassed = _eqBypassedTemporarily.value || !_equalizerState.value.isEnabled
-        val bass = if (bypassed) 0 else playbackPrefs.bassBoostStrength.value.coerceIn(0, 1000)
-        val virt = if (bypassed) 0 else playbackPrefs.virtualizerStrength.value.coerceIn(0, 1000)
-        runCatching {
-            if (nativeBassBoost == null && bass > 0) {
-                nativeBassBoost = android.media.audiofx.BassBoost(0, 0)
-            }
-            nativeBassBoost?.let {
-                if (it.strengthSupported) it.setStrength(bass.toShort())
-                it.enabled = bass > 0
-            }
-        }.onFailure { android.util.Log.w("TrackViewModel", "BassBoost unavailable: ${it.message}") }
-        runCatching {
-            if (nativeVirtualizer == null && virt > 0) {
-                @Suppress("DEPRECATION")
-                nativeVirtualizer = android.media.audiofx.Virtualizer(0, 0)
-            }
-            nativeVirtualizer?.let {
-                @Suppress("DEPRECATION")
-                if (it.strengthSupported) it.setStrength(virt.toShort())
-                it.enabled = virt > 0
-            }
-        }.onFailure { android.util.Log.w("TrackViewModel", "Virtualizer unavailable: ${it.message}") }
+        return com.example.service.EqBandTables.frequenciesForCount(dspController.config.value.bandCount)
     }
 
     /**
@@ -1069,68 +968,34 @@ fun updateSearchQuery(query: String) {
         playQueue(listOf(seedTrack) + related + remaining, 0)
     }
 
-    private fun applyEqualizerSettings() {
-        try {
-            val active = _equalizerState.value.isEnabled && !_eqBypassedTemporarily.value
-            if (nativeEqualizer == null && active) {
-                nativeEqualizer = android.media.audiofx.Equalizer(0, 0)
-            }
-            val eq = nativeEqualizer ?: return
-            eq.enabled = active
-            if (active && eq.numberOfBands >= 5) {
-                val minEq = eq.bandLevelRange[0]
-                val maxEq = eq.bandLevelRange[1]
-                fun convertToMilliBel(dB: Float): Short {
-                    val ratio = (dB + 12f) / 24f
-                    return (minEq + (maxEq - minEq) * ratio).toInt().toShort()
-                }
-                val bands = listOf(
-                    _equalizerState.value.band60Hz,
-                    _equalizerState.value.band230Hz,
-                    _equalizerState.value.band910Hz,
-                    _equalizerState.value.band36kHz,
-                    _equalizerState.value.band14kHz
-                )
-                for (i in 0 until minOf(5, eq.numberOfBands.toInt())) {
-                    eq.setBandLevel(i.toShort(), convertToMilliBel(bands[i]))
-                }
-            }
-            applyBassBoostAndVirtualizer()
-            applyCombinedGain()
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-    }
-
-
     fun enqueueNext(track: Track) {
-        val currentQueue = if (_queue.value.isNotEmpty()) _queue.value.toMutableList() else tracks.value.toMutableList()
-        if (settingsRepository.settings.value.preventDuplicateQueue && currentQueue.any { it.id == track.id }) {
+        val controller = mediaController
+        val baseQueue = if (_queue.value.isNotEmpty()) _queue.value.toMutableList() else tracks.value.toMutableList()
+        if (settingsRepository.settings.value.preventDuplicateQueue && baseQueue.any { it.id == track.id }) {
             return
         }
-        val currentIndex = currentTrack.value?.let { current -> currentQueue.indexOfFirst { it.id == current.id } } ?: -1
-        val insertIndex = if (currentIndex != -1) currentIndex + 1 else 0
-        currentQueue.add(insertIndex, track)
-        _queue.value = currentQueue
-        val mediaItem = androidx.media3.common.MediaItem.Builder()
-            .setMediaId(track.id.toString())
-            .setUri(android.net.Uri.fromFile(java.io.File(track.localFilePath)))
-            .build()
-        mediaController?.addMediaItem(insertIndex, mediaItem)
+        val activeIdx = if (controller != null && controller.currentMediaItemIndex in baseQueue.indices) {
+            controller.currentMediaItemIndex
+        } else {
+            currentTrack.value?.let { cur -> baseQueue.indexOfFirst { it.id == cur.id } } ?: -1
+        }
+        val insertIndex = if (activeIdx != -1) (activeIdx + 1).coerceAtMost(baseQueue.size) else 0
+        baseQueue.add(insertIndex, track)
+        _queue.value = baseQueue
+        if (controller != null) {
+            val safePlayerIdx = insertIndex.coerceIn(0, controller.mediaItemCount)
+            controller.addMediaItem(safePlayerIdx, buildMediaItem(track))
+        }
     }
 
     fun enqueue(track: Track) {
-        val currentQueue = if (_queue.value.isNotEmpty()) _queue.value.toMutableList() else tracks.value.toMutableList()
-        if (settingsRepository.settings.value.preventDuplicateQueue && currentQueue.any { it.id == track.id }) {
+        val baseQueue = if (_queue.value.isNotEmpty()) _queue.value.toMutableList() else tracks.value.toMutableList()
+        if (settingsRepository.settings.value.preventDuplicateQueue && baseQueue.any { it.id == track.id }) {
             return
         }
-        currentQueue.add(track)
-        _queue.value = currentQueue
-        val mediaItem = androidx.media3.common.MediaItem.Builder()
-            .setMediaId(track.id.toString())
-            .setUri(android.net.Uri.fromFile(java.io.File(track.localFilePath)))
-            .build()
-        mediaController?.addMediaItem(mediaItem)
+        baseQueue.add(track)
+        _queue.value = baseQueue
+        mediaController?.addMediaItem(buildMediaItem(track))
     }
 
     fun playNext() {
@@ -1223,11 +1088,7 @@ fun setQueue(newQueue: List<Track>) {
         val target = index.coerceIn(0, currentQueue.size)
         currentQueue.add(target, track)
         _queue.value = currentQueue
-        val mediaItem = androidx.media3.common.MediaItem.Builder()
-            .setMediaId(track.id.toString())
-            .setUri(android.net.Uri.fromFile(java.io.File(track.localFilePath)))
-            .build()
-        mediaController?.addMediaItem(target, mediaItem)
+        mediaController?.addMediaItem(target, buildMediaItem(track))
     }
 
     fun clearQueue() {
@@ -1275,6 +1136,18 @@ fun setQueue(newQueue: List<Track>) {
             _progress.value = (clamped.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
         }
         controller?.seekTo(clamped)
+    }
+
+    fun seekBackByInterval() {
+        val intervalMs = settingsRepository.settings.value.seekIntervalSeconds.coerceIn(5, 60) * 1000L
+        val pos = mediaController?.currentPosition ?: _playbackPositionMs.value
+        seekToMs(pos - intervalMs)
+    }
+
+    fun seekForwardByInterval() {
+        val intervalMs = settingsRepository.settings.value.seekIntervalSeconds.coerceIn(5, 60) * 1000L
+        val pos = mediaController?.currentPosition ?: _playbackPositionMs.value
+        seekToMs(pos + intervalMs)
     }
 
     fun setPlaybackSpeed(speed: Float) {
@@ -1530,20 +1403,9 @@ fun setQueue(newQueue: List<Track>) {
         super.onCleared()
         progressJob?.cancel()
         crossfadeJob?.cancel()
-        sleepTimerJob?.cancel()
-        runCatching { nativeEqualizer?.release() }
-        nativeEqualizer = null
-        runCatching { nativeLoudnessEnhancer?.release() }
-        nativeLoudnessEnhancer = null
-        runCatching { nativeBassBoost?.release() }
-        nativeBassBoost = null
-        runCatching { nativeVirtualizer?.release() }
-        nativeVirtualizer = null
-        
         mediaController?.release()
         mediaController = null
-        
-        mediaControllerFuture?.let { 
+        mediaControllerFuture?.let {
             androidx.media3.session.MediaController.releaseFuture(it)
         }
     }

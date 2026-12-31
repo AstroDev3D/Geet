@@ -144,6 +144,19 @@ class SettingsUnitTest {
             crossfadeDurationMs = 7000,
             autoLoadQueue = true,
             saveMusicHistory = false,
+            equalizer = com.example.data.settings.BackupEqualizerDto(
+                eqEnabled = true,
+                eqPreset = "Custom",
+                eqBandCount = 10,
+                eqBands = listOf(4f, 3f, 2f, 1f, 0f, -1f, 0f, 2f, 3f, 4f),
+                eqParametricMode = false,
+                eqPreampDb = -2.0f,
+                globalGainDb = 1.5f,
+                bassBoostStrength = 350,
+                virtualizerStrength = 200,
+                soundCheckEnabled = true,
+                customPresets = mapOf("Late Night" to listOf(-2f, 0f, 2f, 1f, -2f)),
+            ),
             settings = GeetSettingsState(
                 glassStyle = GlassStyle.BLUR,
                 glassBlurRadius = 5.5f,
@@ -153,12 +166,18 @@ class SettingsUnitTest {
                 displayDensity = DisplayDensity.SPACIOUS,
                 defaultStartTab = DefaultStartTab.PLAYLISTS,
                 lyricsAlignment = LyricsAlignment.START,
+                animationSpeed = 1.25f,
+                holidaySnowEnabled = true,
+                autoFullscreenLyrics = false,
                 hidePlayerVolumeBar = true,
                 compactMiniPlayer = true,
                 keepScreenOnPlayer = true,
                 skipSilence = true,
                 defaultPlaybackSpeed = 1.25f,
                 seekIntervalSeconds = 15,
+                confirmLoudVolume = true,
+                loudVolumeThreshold = 85,
+                finePlayerVolume = true,
                 rememberShuffleRepeat = false,
                 preventDuplicateQueue = true,
                 autoSkipFailedTracks = false,
@@ -188,10 +207,26 @@ class SettingsUnitTest {
         assertEquals(AppFontFamily.SERIF, parsed.settings.appFontFamily)
         assertEquals(DefaultStartTab.PLAYLISTS, parsed.settings.defaultStartTab)
         assertEquals(LyricsAlignment.START, parsed.settings.lyricsAlignment)
+        assertEquals(1.25f, parsed.settings.animationSpeed, 0.001f)
+        assertTrue(parsed.settings.holidaySnowEnabled)
+        assertFalse(parsed.settings.autoFullscreenLyrics)
         assertTrue(parsed.settings.hidePlayerVolumeBar)
         assertTrue(parsed.settings.skipSilence)
+        assertTrue(parsed.settings.confirmLoudVolume)
+        assertEquals(85, parsed.settings.loudVolumeThreshold)
+        assertTrue(parsed.settings.finePlayerVolume)
         assertTrue(parsed.settings.stopMusicOnTaskClear)
         assertEquals(HistoryRetention.DAYS_90, parsed.settings.historyRetention)
+        assertTrue(parsed.equalizer.eqEnabled)
+        assertEquals("Custom", parsed.equalizer.eqPreset)
+        assertEquals(10, parsed.equalizer.eqBandCount)
+        assertEquals(10, parsed.equalizer.eqBands.size)
+        assertEquals(-2.0f, parsed.equalizer.eqPreampDb, 0.001f)
+        assertEquals(1.5f, parsed.equalizer.globalGainDb, 0.001f)
+        assertEquals(350, parsed.equalizer.bassBoostStrength)
+        assertEquals(200, parsed.equalizer.virtualizerStrength)
+        assertTrue(parsed.equalizer.soundCheckEnabled)
+        assertTrue(parsed.equalizer.customPresets.containsKey("Late Night"))
         assertEquals(1, parsed.playlists.size)
         assertEquals("Late Night Synth", parsed.playlists.first().name)
         assertEquals(2, parsed.playlists.first().trackSourceUris.size)

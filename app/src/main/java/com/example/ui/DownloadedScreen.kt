@@ -401,6 +401,7 @@ fun DownloadedScreen(
                 Box(
                     Modifier
                         .size(btnSize)
+                        .testTag("library_search_button")
                         .bounceClick(pressedScale = 0.88f) { showSearchField = !showSearchField }
                         .clip(CircleShape)
                         .background(
@@ -483,7 +484,7 @@ fun DownloadedScreen(
                 enter = if (reduceMotion) {
                     androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(com.example.ui.utils.Motion.ReducedMotionFadeMs))
                 } else {
-                    androidx.compose.animation.fadeIn(com.example.ui.utils.Motion.appear()) +
+                    androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(com.example.ui.utils.Motion.AppearDurationMs)) +
                         androidx.compose.animation.expandVertically(
                             animationSpec = androidx.compose.animation.core.tween(
                                 durationMillis = com.example.ui.utils.Motion.AppearDurationMs,
@@ -504,7 +505,10 @@ fun DownloadedScreen(
                     value = localSearchQuery,
                     onValueChange = { localSearchQuery = it },
                     placeholder = "Songs, Artists, Albums, and Genres",
-                    modifier = Modifier.padding(horizontal = PearGutter).padding(bottom = 12.dp),
+                    modifier = Modifier
+                        .padding(horizontal = PearGutter)
+                        .padding(bottom = 12.dp)
+                        .testTag("library_search_input"),
                 )
             }
         }
@@ -514,6 +518,7 @@ fun DownloadedScreen(
             com.example.ui.components.BitChordSegmentedControl(
                 options = LibraryTab.entries.map { it.label },
                 selectedIndex = LibraryTab.entries.indexOf(selectedTab),
+                tagForIndex = { idx -> "library_tab_${LibraryTab.entries[idx].name.lowercase()}" },
                 onSelect = { idx ->
                     selectedTab = LibraryTab.entries[idx]
                     selectedGroupName = null

@@ -54,70 +54,102 @@ fun PlaybackQueueSettingsScreen(
         title = "Playback & Queue",
         onNavigateBack = onNavigateBack,
     ) {
-        Material3SettingsGroup(title = "Queue Persistence & Rules") {
-            SwitchPreference(
-                title = "Auto-Load Saved Queue",
-                subtitle = "Automatically restore your previous listening queue when opening GEET",
-                icon = Icons.AutoMirrored.Outlined.QueueMusic,
-                checked = autoLoadQueue,
-                onCheckedChange = { playbackPrefs.setAutoLoadQueue(it) },
-                testTag = "queue_auto_load_toggle",
-            )
-            SettingsGroupDivider()
-            SwitchPreference(
-                title = "Remember Shuffle & Repeat",
-                subtitle = "Persist shuffle and repeat modes across app restarts",
-                icon = Icons.Outlined.Shuffle,
-                checked = settings.rememberShuffleRepeat,
-                onCheckedChange = { settingsRepository.setRememberShuffleRepeat(it) },
-                testTag = "queue_remember_shuffle_repeat_toggle",
-            )
-            SettingsGroupDivider()
-            SwitchPreference(
-                title = "Prevent Duplicate Tracks",
-                subtitle = "Avoid adding a track again when it already exists in the active queue",
-                icon = Icons.Outlined.FilterNone,
-                checked = settings.preventDuplicateQueue,
-                onCheckedChange = { settingsRepository.setPreventDuplicateQueue(it) },
-                testTag = "queue_prevent_duplicates_toggle",
-            )
-            SettingsGroupDivider()
-            SwitchPreference(
-                title = "Auto-Skip Failed Tracks",
-                subtitle = "Automatically advance to the next song if a file is unreadable or missing",
-                icon = Icons.Outlined.ErrorOutline,
-                checked = settings.autoSkipFailedTracks,
-                onCheckedChange = { settingsRepository.setAutoSkipFailedTracks(it) },
-                testTag = "queue_auto_skip_failed_toggle",
-            )
+        val isMat = com.example.ui.theme.isMaterialAppearance
+        val activeTab = LocalSettingsActiveTab.current
+        val showUpNext = !isMat || activeTab == 0
+        val showControls = !isMat || activeTab == 1
+
+        if (showUpNext) {
+            Material3SettingsGroup(title = "Queue Persistence & Rules") {
+                SwitchPreference(
+                    title = "Auto-Load Saved Queue",
+                    subtitle = "Automatically restore your previous listening queue when opening GEET",
+                    icon = Icons.AutoMirrored.Outlined.QueueMusic,
+                    checked = autoLoadQueue,
+                    onCheckedChange = { playbackPrefs.setAutoLoadQueue(it) },
+                    testTag = "queue_auto_load_toggle",
+                )
+                SettingsGroupDivider()
+                SwitchPreference(
+                    title = "Remember Shuffle & Repeat",
+                    subtitle = "Persist shuffle and repeat modes across app restarts",
+                    icon = Icons.Outlined.Shuffle,
+                    checked = settings.rememberShuffleRepeat,
+                    onCheckedChange = { settingsRepository.setRememberShuffleRepeat(it) },
+                    testTag = "queue_remember_shuffle_repeat_toggle",
+                )
+                SettingsGroupDivider()
+                SwitchPreference(
+                    title = "Prevent Duplicate Tracks",
+                    subtitle = "Avoid adding a track again when it already exists in the active queue",
+                    icon = Icons.Outlined.FilterNone,
+                    checked = settings.preventDuplicateQueue,
+                    onCheckedChange = { settingsRepository.setPreventDuplicateQueue(it) },
+                    testTag = "queue_prevent_duplicates_toggle",
+                )
+                SettingsGroupDivider()
+                SwitchPreference(
+                    title = "Auto-Skip Failed Tracks",
+                    subtitle = "Automatically advance to the next song if a file is unreadable or missing",
+                    icon = Icons.Outlined.ErrorOutline,
+                    checked = settings.autoSkipFailedTracks,
+                    onCheckedChange = { settingsRepository.setAutoSkipFailedTracks(it) },
+                    testTag = "queue_auto_skip_failed_toggle",
+                )
+            }
+
+            if (trackViewModel != null) {
+                Material3SettingsGroup(title = "Active Queue") {
+                    PreferenceEntry(
+                        title = "Clear Current Queue",
+                        subtitle = if (queueSize > 0) {
+                            "$queueSize tracks currently queued"
+                        } else {
+                            "Queue is currently empty"
+                        },
+                        icon = Icons.Outlined.ClearAll,
+                        isDestructive = queueSize > 0,
+                        enabled = queueSize > 0,
+                        showChevron = false,
+                        testTag = "queue_clear_now_row",
+                        onClick = { showClearQueueDialog = true },
+                    )
+                }
+            }
         }
 
-        Material3SettingsGroup(title = "Background Playback Service") {
-            SwitchPreference(
-                title = "Stop Music on Task Clear",
-                subtitle = "Pause playback and stop the Media3 service when GEET is swiped away from Recents",
-                icon = Icons.Outlined.PowerSettingsNew,
-                checked = settings.stopMusicOnTaskClear,
-                onCheckedChange = { settingsRepository.setStopMusicOnTaskClear(it) },
-                testTag = "queue_stop_on_task_clear_toggle",
-            )
-        }
+        if (showControls) {
+            Material3SettingsGroup(title = "Background Playback Service") {
+                SwitchPreference(
+                    title = "Stop Music on Task Clear",
+                    subtitle = "Pause playback and stop the Media3 service when GEET is swiped away from Recents",
+                    icon = Icons.Outlined.PowerSettingsNew,
+                    checked = settings.stopMusicOnTaskClear,
+                    onCheckedChange = { settingsRepository.setStopMusicOnTaskClear(it) },
+                    testTag = "queue_stop_on_task_clear_toggle",
+                )
+            }
 
-        if (trackViewModel != null) {
-            Material3SettingsGroup(title = "Active Queue") {
-                PreferenceEntry(
-                    title = "Clear Current Queue",
-                    subtitle = if (queueSize > 0) {
-                        "$queueSize tracks currently queued"
-                    } else {
-                        "Queue is currently empty"
+            Material3SettingsGroup(title = "Transport & Seeking") {
+                SegmentedPreference(
+                    title = "Quick Seek Interval",
+                    subtitle = "Jump duration used by rewind / fast-forward controls",
+                    options = listOf(5 to "5s", 10 to "10s", 15 to "15s", 30 to "30s"),
+                    selected = settings.seekIntervalSeconds,
+                    onSelect = { settingsRepository.setSeekIntervalSeconds(it) },
+                    testTagPrefix = "queue_seek_interval",
+                )
+                SettingsGroupDivider()
+                SegmentedPreference(
+                    title = "Default Playback Speed",
+                    subtitle = "Starting tempo when beginning new playback sessions",
+                    options = listOf(0.75f to "0.75x", 1.0f to "1.0x", 1.25f to "1.25x", 1.5f to "1.5x", 2.0f to "2.0x"),
+                    selected = settings.defaultPlaybackSpeed,
+                    onSelect = { speed ->
+                        settingsRepository.setDefaultPlaybackSpeed(speed)
+                        trackViewModel?.setPlaybackSpeed(speed)
                     },
-                    icon = Icons.Outlined.ClearAll,
-                    isDestructive = queueSize > 0,
-                    enabled = queueSize > 0,
-                    showChevron = false,
-                    testTag = "queue_clear_now_row",
-                    onClick = { showClearQueueDialog = true },
+                    testTagPrefix = "queue_default_speed",
                 )
             }
         }

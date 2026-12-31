@@ -68,6 +68,21 @@ class PlaybackPreferences(context: Context) {
     }
 
     // --- Per-song & Expressive DSP preferences (no Room schema change) ---
+    private val _eqEnabled = MutableStateFlow(
+        if (prefs.contains("eq_enabled")) {
+            prefs.getBoolean("eq_enabled", false)
+        } else {
+            (prefs.getString("eq_preset", "Off") ?: "Off") != "Off"
+        }
+    )
+    val eqEnabled: StateFlow<Boolean> = _eqEnabled.asStateFlow()
+
+    private val _eqParametricMode = MutableStateFlow(prefs.getBoolean("eq_parametric_mode", false))
+    val eqParametricMode: StateFlow<Boolean> = _eqParametricMode.asStateFlow()
+
+    private val _globalGainDb = MutableStateFlow(prefs.getFloat("global_gain_db", 0f))
+    val globalGainDb: StateFlow<Float> = _globalGainDb.asStateFlow()
+
     private val _keepPitch = MutableStateFlow(prefs.getBoolean("keep_pitch", true))
     val keepPitch: StateFlow<Boolean> = _keepPitch.asStateFlow()
 
@@ -82,6 +97,22 @@ class PlaybackPreferences(context: Context) {
 
     private val _eqBandCount = MutableStateFlow(prefs.getInt("eq_band_count", 5))
     val eqBandCount: StateFlow<Int> = _eqBandCount.asStateFlow()
+
+    fun setEqEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("eq_enabled", enabled).apply()
+        _eqEnabled.value = enabled
+    }
+
+    fun setEqParametricMode(enabled: Boolean) {
+        prefs.edit().putBoolean("eq_parametric_mode", enabled).apply()
+        _eqParametricMode.value = enabled
+    }
+
+    fun setGlobalGainDb(db: Float) {
+        val clamped = db.coerceIn(-12f, 12f)
+        prefs.edit().putFloat("global_gain_db", clamped).apply()
+        _globalGainDb.value = clamped
+    }
 
     fun setKeepPitch(keep: Boolean) {
         prefs.edit().putBoolean("keep_pitch", keep).apply()
@@ -107,8 +138,60 @@ class PlaybackPreferences(context: Context) {
     }
 
     fun setEqBandCount(count: Int) {
-        prefs.edit().putInt("eq_band_count", count.coerceIn(5, 31)).apply()
-        _eqBandCount.value = count.coerceIn(5, 31)
+        val normalized = com.example.service.EqBandTables.normalizeCount(count)
+        prefs.edit().putInt("eq_band_count", normalized).apply()
+        _eqBandCount.value = normalized
+    }
+
+    fun getEqBandGains(count: Int): List<Float> {
+        val normalized = com.example.service.EqBandTables.normalizeCount(count)
+        val raw = prefs.getString("eq_band_gains_$normalized", null)
+        if (!raw.isNullOrBlank()) {
+            val parsed = raw.split(",").mapNotNull { it.toFloatOrNull() }
+            if (parsed.isNotEmpty()) {
+                return com.example.service.EqBandTables.interpolateGains(parsed, normalized)
+            }
+        }
+        val legacy = prefs.getString("eq_band_gains_5", null)
+        if (!legacy.isNullOrBlank()) {
+            val parsed = legacy.split(",").mapNotNull { it.toFloatOrNull() }
+            if (parsed.isNotEmpty()) {
+                return com.example.service.EqBandTables.interpolateGains(parsed, normalized)
+            }
+        }
+        return List(normalized) { 0f }
+    }
+
+    fun setEqBandGains(count: Int, gains: List<Float>) {
+        val normalized = com.example.service.EqBandTables.normalizeCount(count)
+        val safe = com.example.service.EqBandTables.interpolateGains(gains, normalized)
+        prefs.edit().putString("eq_band_gains_$normalized", safe.joinToString(",")).apply()
+    }
+
+    fun getParametricFilters(): List<com.example.service.ParametricFilter> {
+        val raw = prefs.getString("eq_parametric_filters", null) ?: return emptyList()
+        if (raw.isBlank()) return emptyList()
+        return raw.split("|").mapNotNull { entry ->
+            val parts = entry.split(",")
+            if (parts.size != 4) return@mapNotNull null
+            val freq = parts[1].toDoubleOrNull()?.takeIf { it.isFinite() } ?: return@mapNotNull null
+            val gain = parts[2].toDoubleOrNull()?.takeIf { it.isFinite() } ?: return@mapNotNull null
+            val q = parts[3].toDoubleOrNull()?.takeIf { it.isFinite() } ?: return@mapNotNull null
+            com.example.service.ParametricFilter(
+                type = com.example.service.EqFilterType.fromWire(parts[0]),
+                frequency = freq,
+                gainDb = gain,
+                q = q,
+            ).clamped()
+        }.take(com.example.service.ParametricFilter.MAX_FILTERS)
+    }
+
+    fun saveParametricFilters(filters: List<com.example.service.ParametricFilter>) {
+        val encoded = filters.take(com.example.service.ParametricFilter.MAX_FILTERS).joinToString("|") { f ->
+            val safe = f.clamped()
+            "${safe.type.wireName},${safe.frequency},${safe.gainDb},${safe.q}"
+        }
+        prefs.edit().putString("eq_parametric_filters", encoded).apply()
     }
 
     fun getSongGainDb(trackId: Int): Float? =
@@ -154,7 +237,7 @@ class PlaybackPreferences(context: Context) {
                 val parts = entry.split("::")
                 if (parts.size == 2) {
                     val values = parts[1].split(",").mapNotNull { it.toFloatOrNull() }
-                    if (values.size >= 5) put(parts[0], values.take(5))
+                    if (values.size >= 5) put(parts[0], values)
                 }
             }
         }
@@ -166,5 +249,27 @@ class PlaybackPreferences(context: Context) {
             "$safeName::${vals.joinToString(",")}"
         }.toSet()
         prefs.edit().putStringSet("eq_custom_presets", encoded).apply()
+    }
+
+    /** Re-emits all in-memory StateFlows from disk after a backup restore. */
+    fun reloadFromDisk() {
+        _crossfadeEnabled.value = prefs.getBoolean("crossfade_enabled", true)
+        _crossfadeDurationMs.value = prefs.getInt("crossfade_duration", 3000)
+        _autoLoadQueue.value = prefs.getBoolean("auto_load_queue", true)
+        _saveMusicHistory.value = prefs.getBoolean("save_music_history", true)
+        _soundCheckEnabled.value = prefs.getBoolean("sound_check_enabled", false)
+        _eqPreset.value = prefs.getString("eq_preset", "Off") ?: "Off"
+        _eqEnabled.value = if (prefs.contains("eq_enabled")) {
+            prefs.getBoolean("eq_enabled", false)
+        } else {
+            _eqPreset.value != "Off"
+        }
+        _eqParametricMode.value = prefs.getBoolean("eq_parametric_mode", false)
+        _globalGainDb.value = prefs.getFloat("global_gain_db", 0f)
+        _keepPitch.value = prefs.getBoolean("keep_pitch", true)
+        _bassBoostStrength.value = prefs.getInt("bass_boost_strength", 0)
+        _virtualizerStrength.value = prefs.getInt("virtualizer_strength", 0)
+        _eqPreampDb.value = prefs.getFloat("eq_preamp_db", 0f)
+        _eqBandCount.value = com.example.service.EqBandTables.normalizeCount(prefs.getInt("eq_band_count", 5))
     }
 }

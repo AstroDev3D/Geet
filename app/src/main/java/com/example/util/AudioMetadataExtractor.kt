@@ -84,11 +84,11 @@ object AudioMetadataExtractor {
         }
 
         // 2. MediaExtractor fallback for MimeType / Codec if missing
+        val fileExtractor = MediaExtractor()
         try {
-            val extractor = MediaExtractor()
-            extractor.setDataSource(file.absolutePath)
-            for (i in 0 until extractor.trackCount) {
-                val format = extractor.getTrackFormat(i)
+            fileExtractor.setDataSource(file.absolutePath)
+            for (i in 0 until fileExtractor.trackCount) {
+                val format = fileExtractor.getTrackFormat(i)
                 val mime = format.getString(MediaFormat.KEY_MIME)
                 if (mime?.startsWith("audio/") == true) {
                     mimeType = mime
@@ -107,38 +107,40 @@ object AudioMetadataExtractor {
                     break
                 }
             }
-            extractor.release()
         } catch (e: Exception) {
             Log.w(TAG, "MediaExtractor fallback failed", e)
+        } finally {
+            runCatching { fileExtractor.release() }
         }
 
         // 3. MediaMetadataRetriever fallback for basic metadata
+        val fileRetriever = MediaMetadataRetriever()
         try {
-            val retriever = MediaMetadataRetriever()
-            retriever.setDataSource(file.absolutePath)
+            fileRetriever.setDataSource(file.absolutePath)
             if (durationMs == 0L) {
-                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.let { durationMs = it }
+                fileRetriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.let { durationMs = it }
             }
             if (title == file.nameWithoutExtension) {
-                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)?.takeIf { it.isNotBlank() }?.let { title = it }
+                fileRetriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)?.takeIf { it.isNotBlank() }?.let { title = it }
             }
             if (artist == "Unknown Artist") {
-                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)?.takeIf { it.isNotBlank() }?.let { artist = it }
+                fileRetriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)?.takeIf { it.isNotBlank() }?.let { artist = it }
             }
             if (album == "Unknown Album") {
-                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)?.takeIf { it.isNotBlank() }?.let { album = it }
+                fileRetriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)?.takeIf { it.isNotBlank() }?.let { album = it }
             }
             if (coverPath == null) {
-                val art = retriever.embeddedPicture
+                val art = fileRetriever.embeddedPicture
                 if (art != null && art.isNotEmpty()) {
                     val artFile = File(context.filesDir, "art_${file.nameWithoutExtension}_${System.currentTimeMillis()}.jpg")
                     FileOutputStream(artFile).use { fos -> fos.write(art) }
                     coverPath = artFile.absolutePath
                 }
             }
-            retriever.release()
         } catch (e: Exception) {
             Log.w(TAG, "MediaMetadataRetriever fallback failed", e)
+        } finally {
+            runCatching { fileRetriever.release() }
         }
 
         return ExtractedMetadata(
@@ -184,33 +186,33 @@ object AudioMetadataExtractor {
                     input.copyTo(output)
                 }
             }
-            val fullMeta = extractFromFile(context, tempFile)
-            tempFile.delete()
-            return fullMeta
+            return extractFromFile(context, tempFile)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to copy URI to temp file for metadata extraction", e)
+        } finally {
             tempFile?.delete()
         }
 
         // Fallback if temp file failed
+        val uriRetriever = MediaMetadataRetriever()
         try {
-            val retriever = MediaMetadataRetriever()
-            retriever.setDataSource(context, uri)
-            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)?.takeIf { it.isNotBlank() }?.let { title = it }
-            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)?.takeIf { it.isNotBlank() }?.let { artist = it }
-            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)?.takeIf { it.isNotBlank() }?.let { album = it }
-            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE)?.takeIf { it.isNotBlank() }?.let { genre = it }
-            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.takeIf { it.isNotBlank() }?.let { durationMs = it.toLongOrNull() ?: 0L }
-            retriever.release()
+            uriRetriever.setDataSource(context, uri)
+            uriRetriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)?.takeIf { it.isNotBlank() }?.let { title = it }
+            uriRetriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)?.takeIf { it.isNotBlank() }?.let { artist = it }
+            uriRetriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)?.takeIf { it.isNotBlank() }?.let { album = it }
+            uriRetriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE)?.takeIf { it.isNotBlank() }?.let { genre = it }
+            uriRetriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.takeIf { it.isNotBlank() }?.let { durationMs = it.toLongOrNull() ?: 0L }
         } catch (e: Exception) {
             Log.w(TAG, "MediaMetadataRetriever failed for URI: $uri", e)
+        } finally {
+            runCatching { uriRetriever.release() }
         }
 
+        val uriExtractor = MediaExtractor()
         try {
-            val extractor = MediaExtractor()
-            extractor.setDataSource(context, uri, null)
-            for (i in 0 until extractor.trackCount) {
-                val format = extractor.getTrackFormat(i)
+            uriExtractor.setDataSource(context, uri, null)
+            for (i in 0 until uriExtractor.trackCount) {
+                val format = uriExtractor.getTrackFormat(i)
                 val mime = format.getString(MediaFormat.KEY_MIME)
                 if (mime?.startsWith("audio/") == true) {
                     mimeType = mime
@@ -221,8 +223,11 @@ object AudioMetadataExtractor {
                     break
                 }
             }
-            extractor.release()
-        } catch (e: Exception) {}
+        } catch (e: Exception) {
+            Log.w(TAG, "MediaExtractor failed for URI: $uri", e)
+        } finally {
+            runCatching { uriExtractor.release() }
+        }
 
         return ExtractedMetadata(title, artist, album, genre, durationMs, coverPath, codec, mimeType, bitrate, sampleRate, channelCount, bitDepth, lyrics)
     }

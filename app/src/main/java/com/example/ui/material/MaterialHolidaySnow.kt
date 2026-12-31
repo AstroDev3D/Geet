@@ -609,7 +609,8 @@ fun SnowLedge(
         }
     }
 
-    val falling = controller?.falling == true
+    val snowController = controller
+    val falling = snowController?.falling == true
     Box(
         modifier = modifier
             .onGloballyPositioned { coords ->
@@ -620,8 +621,9 @@ fun SnowLedge(
                 }
             }
             .then(
-                if (falling && controller != null) {
-                    Modifier.pointerInput(controller, ledgeState) {
+                if (falling) {
+                    val activeController = requireNotNull(snowController)
+                    Modifier.pointerInput(activeController, ledgeState) {
                         awaitPointerEventScope {
                             var startPos: Offset? = null
                             var prevX = 0f
@@ -640,7 +642,7 @@ fun SnowLedge(
                                         if (abs(moved.y) > abs(moved.x) * 1.5f) {
                                             if (!droppedAll) {
                                                 droppedAll = true
-                                                ledgeState.drop(controller)
+                                                ledgeState.drop(activeController)
                                             }
                                         } else {
                                             val dx = change.position.x - prevX
@@ -650,7 +652,7 @@ fun SnowLedge(
                                                 reachDp = SWEEP_REACH_DP,
                                             )
                                             if (clumps.isNotEmpty()) {
-                                                controller.dropFromLedge(ledgeState, clumps, pushDpPerSec = sign * 70f)
+                                                activeController.dropFromLedge(ledgeState, clumps, pushDpPerSec = sign * 70f)
                                             }
                                         }
                                     }
@@ -669,7 +671,8 @@ fun SnowLedge(
     ) {
         content()
 
-        if (falling && controller != null) {
+        if (falling) {
+            val activeController = requireNotNull(snowController)
             val bankTopOffsetPx = (-DRIFT_DEEPEST_DP * density).roundToInt()
             val bankHeight = (DRIFT_DEEPEST_DP + cornerRadius.value).dp
             Canvas(
@@ -680,7 +683,7 @@ fun SnowLedge(
             ) {
                 val ver = ledgeState.drift.version.intValue
                 if (ver < 0 || ledgeState.drift.isEmpty) return@Canvas
-                val shown = controller.level.floatValue
+                val shown = activeController.level.floatValue
                 if (shown <= 0.005f) return@Canvas
 
                 val d = density

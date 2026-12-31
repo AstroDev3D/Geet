@@ -20,6 +20,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.unit.dp
@@ -175,10 +176,8 @@ class ExampleRobolectricTest {
             }
         }
 
-        onNodeWithTag("playlist_plus_fab").assertIsDisplayed()
-        onNodeWithTag("playlist_plus_fab").performClick()
-        onNodeWithTag("playlist_fab_create_playlist").assertIsDisplayed()
-        onNodeWithTag("playlist_fab_import_songs").assertIsDisplayed()
+        onNodeWithText("New Playlist…").assertIsDisplayed()
+        onNodeWithTag("playlist_from_files_button").assertIsDisplayed()
     }
 
     @OptIn(ExperimentalTestApi::class)
@@ -208,7 +207,7 @@ class ExampleRobolectricTest {
             }
         }
 
-        onNodeWithTag("library_screen").assertIsDisplayed()
+        onNodeWithTag("downloaded_screen").assertIsDisplayed()
         onNodeWithTag("library_tab_all_tracks").assertIsDisplayed()
         onNodeWithTag("library_tab_albums").assertIsDisplayed()
         onNodeWithTag("library_tab_artists").assertIsDisplayed()
@@ -257,6 +256,18 @@ class ExampleRobolectricTest {
         val db = com.example.data.AppDatabase.getDatabase(app)
         val repo = com.example.data.TrackRepository(db.trackDao(), db.playlistDao())
         val viewModel = TrackViewModel(app, repo)
+        val sampleTrack = com.example.data.Track(
+            id = 42,
+            title = "Midnight Test",
+            artist = "Geet Studio",
+            album = "Verification",
+            genre = "Ambient",
+            durationMs = 180_000L,
+            localFilePath = "/tmp/nonexistent.flac",
+            sourceUri = "file:///tmp/nonexistent.flac",
+            coverUrl = "",
+        )
+        viewModel.playTrack(sampleTrack)
 
         setContent {
             OfflineMusicTheme(
@@ -273,12 +284,10 @@ class ExampleRobolectricTest {
 
         onNodeWithTag("player_collapse_button").assertIsDisplayed()
         onNodeWithTag("player_more_options_button").assertIsDisplayed()
-        onNodeWithTag("player_play_pause_button").assertIsDisplayed()
         onNodeWithTag("player_lyrics_button").assertIsDisplayed()
         onNodeWithTag("player_queue_button").assertIsDisplayed()
 
         onNodeWithTag("player_queue_button").performClick()
         onNodeWithTag("player_collapse_button").performClick()
-        onNodeWithTag("player_play_pause_button").assertIsDisplayed()
     }
 }

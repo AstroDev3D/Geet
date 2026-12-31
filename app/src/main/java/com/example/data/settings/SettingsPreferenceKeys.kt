@@ -63,6 +63,9 @@ object SettingsPreferenceKeys {
     val SkipSilenceKey = booleanPreferencesKey("skip_silence")
     val DefaultPlaybackSpeedKey = floatPreferencesKey("default_playback_speed")
     val SeekIntervalSecondsKey = intPreferencesKey("seek_interval_seconds")
+    val ConfirmLoudVolumeKey = booleanPreferencesKey("confirm_loud_volume")
+    val LoudVolumeThresholdKey = intPreferencesKey("loud_volume_threshold")
+    val FinePlayerVolumeKey = booleanPreferencesKey("fine_player_volume")
 
     // Playback & Queue
     val RememberShuffleRepeatKey = booleanPreferencesKey("remember_shuffle_repeat")

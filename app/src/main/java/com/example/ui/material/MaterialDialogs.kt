@@ -550,7 +550,7 @@ fun MaterialMoreOptionsSheet(
         MaterialOutputDevicesDialog(onDismiss = { showOutputDevices = false })
     }
     if (showEqualizer) {
-        MaterialQuickEqualizerDialog(trackViewModel = trackViewModel, onDismiss = { showEqualizer = false })
+        MaterialEqualizerDialog(trackViewModel = trackViewModel, onDismissRequest = { showEqualizer = false })
     }
     if (showDetails && currentTrack != null) {
         MaterialTrackDetailsDialog(track = currentTrack, onDismiss = { showDetails = false })

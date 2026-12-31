@@ -107,6 +107,54 @@ private fun DrawScope.drawAppearancePicture(
 ) {
     val w = size.width
     val h = size.height
+    if (tab == 1) {
+        // Mornye Text & Motion tab: bold Aa glyph left + dark pill track w/ morphing pastel SoftShape & drifting dots
+        val textCenterX = w * 0.27f
+        val textCenterY = h * 0.44f
+        drawCenteredText(textCenterX, textCenterY + 26.dp.toPx(), "Aa", 68.dp.toPx(), scheme.onSurface)
+
+        val trackW = (w * 0.44f).coerceAtMost(210.dp.toPx())
+        val trackH = 44.dp.toPx()
+        val trackLeft = (w * 0.49f).coerceAtMost(w - trackW - 18.dp.toPx())
+        val trackTop = h * 0.44f - trackH * 0.5f
+        drawRoundRect(
+            color = scheme.inverseSurface.copy(alpha = 0.88f),
+            topLeft = Offset(trackLeft, trackTop),
+            size = Size(trackW, trackH),
+            cornerRadius = CornerRadius(trackH * 0.5f, trackH * 0.5f),
+        )
+        repeat(4) { i ->
+            val dx = trackLeft + trackW * (0.2f + i * 0.2f)
+            val dy = trackTop + trackH * 0.5f + sin(now * 2.5f + i * 1.1f) * 3.dp.toPx()
+            drawCircle(
+                color = scheme.inverseOnSurface.copy(alpha = 0.28f),
+                radius = 3.2.dp.toPx(),
+                center = Offset(dx, dy),
+            )
+        }
+        val slideT = (sin(now * 1.1f) * 0.5f + 0.5f)
+        val puckR = trackH * 0.42f
+        val puckX = trackLeft + puckR + 6.dp.toPx() + slideT * (trackW - puckR * 2f - 12.dp.toPx())
+        val puckY = trackTop + trackH * 0.5f
+        val cycle = listOf(SoftShape.COOKIE9, SoftShape.CLOVER, SoftShape.FLOWER, SoftShape.SUN)
+        val st = (now * 0.45f) % cycle.size
+        val idxA = abs(floor(st).toInt()) % cycle.size
+        val idxB = (idxA + 1) % cycle.size
+        val frac = (st - floor(st)).coerceIn(0f, 1f)
+        drawPath(
+            path = buildSoftShapePath(
+                Offset(puckX, puckY),
+                puckR,
+                cycle[idxA],
+                cycle[idxB],
+                frac * frac * (3f - 2f * frac),
+                rotationRad = now * 0.6f,
+            ),
+            color = lerp(scheme.primaryContainer, scheme.tertiaryContainer, slideT),
+        )
+        return
+    }
+
     val phoneW = (h * 0.64f).coerceAtMost(w * 0.44f)
     val phoneH = h * 0.90f
     val left = w - phoneW - 58.dp.toPx()
@@ -141,48 +189,34 @@ private fun DrawScope.drawAppearancePicture(
     }
 
     val pad = 8.dp.toPx()
-    if (tab == 1) {
-        // Text & Motion tab: animated kinetic type bars + spring dot
-        repeat(3) { i ->
-            val drift = sin(now * 2.2f + i * 0.9f) * 6.dp.toPx()
-            val bw = sSz.width * (0.72f - i * 0.14f)
-            drawRoundRect(
-                color = if (i == 0) scheme.primary else scheme.onSurface.copy(alpha = 0.25f + i * 0.1f),
-                topLeft = Offset(sTL.x + pad + drift.coerceAtLeast(0f), sTL.y + 20.dp.toPx() + i * 16.dp.toPx()),
-                size = Size(bw, 8.dp.toPx()),
-                cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
-            )
-        }
-    } else {
-        // Theme tab: miniature Home Stage card + rotating scalloped Play badge + floating pill bar
-        val heroH = sSz.height * 0.38f
+    // Theme tab: miniature Home Stage card + rotating scalloped Play badge + floating pill bar
+    val heroH = sSz.height * 0.38f
+    drawRoundRect(
+        color = scheme.primaryContainer,
+        topLeft = Offset(sTL.x + pad, sTL.y + pad * 1.4f),
+        size = Size(sSz.width - pad * 2f, heroH),
+        cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx()),
+    )
+    val fabCenter = Offset(sTL.x + sSz.width - pad - 10.dp.toPx(), sTL.y + pad * 1.4f + heroH - 4.dp.toPx())
+    drawPath(
+        path = buildSoftShapePath(fabCenter, 9.dp.toPx(), SoftShape.COOKIE12, rotationRad = now * 0.35f),
+        color = scheme.primary,
+    )
+    repeat(2) { i ->
+        val ry = sTL.y + pad * 1.4f + heroH + 10.dp.toPx() + i * 16.dp.toPx()
         drawRoundRect(
-            color = scheme.primaryContainer,
-            topLeft = Offset(sTL.x + pad, sTL.y + pad * 1.4f),
-            size = Size(sSz.width - pad * 2f, heroH),
-            cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx()),
-        )
-        val fabCenter = Offset(sTL.x + sSz.width - pad - 10.dp.toPx(), sTL.y + pad * 1.4f + heroH - 4.dp.toPx())
-        drawPath(
-            path = buildSoftShapePath(fabCenter, 9.dp.toPx(), SoftShape.COOKIE12, rotationRad = now * 0.35f),
-            color = scheme.primary,
-        )
-        repeat(2) { i ->
-            val ry = sTL.y + pad * 1.4f + heroH + 10.dp.toPx() + i * 16.dp.toPx()
-            drawRoundRect(
-                color = scheme.surfaceContainerHigh,
-                topLeft = Offset(sTL.x + pad, ry),
-                size = Size(sSz.width - pad * 2f, 11.dp.toPx()),
-                cornerRadius = CornerRadius(5.dp.toPx(), 5.dp.toPx()),
-            )
-        }
-        drawRoundRect(
-            color = scheme.primary,
-            topLeft = Offset(sTL.x + sSz.width * 0.2f, sTL.y + sSz.height - 16.dp.toPx()),
-            size = Size(sSz.width * 0.6f, 9.dp.toPx()),
-            cornerRadius = CornerRadius(9.dp.toPx(), 9.dp.toPx()),
+            color = scheme.surfaceContainerHigh,
+            topLeft = Offset(sTL.x + pad, ry),
+            size = Size(sSz.width - pad * 2f, 11.dp.toPx()),
+            cornerRadius = CornerRadius(5.dp.toPx(), 5.dp.toPx()),
         )
     }
+    drawRoundRect(
+        color = scheme.primary,
+        topLeft = Offset(sTL.x + sSz.width * 0.2f, sTL.y + sSz.height - 16.dp.toPx()),
+        size = Size(sSz.width * 0.6f, 9.dp.toPx()),
+        cornerRadius = CornerRadius(9.dp.toPx(), 9.dp.toPx()),
+    )
 
     // Floating rotating soft-shaped color swatches
     val swatches = listOf(scheme.primary, scheme.tertiary, scheme.secondaryContainer)

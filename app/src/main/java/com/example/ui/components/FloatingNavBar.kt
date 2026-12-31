@@ -66,6 +66,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -685,11 +686,14 @@ private fun MornyeTabRow(
                     val magnify = 1f + 0.14f * lift * closeness
                     val tag = if (i == nonPagerSlotIndex) "bottom_nav_search_island" else "bottom_nav_${item.route}"
 
+                    val isSelected = (highlightTabIndex ?: pagerState.currentPage) == i && !isOnSubRoute
+
                     Column(
                         Modifier
                             .weight(1f)
                             .fillMaxHeight()
                             .testTag(tag)
+                            .semantics { selected = isSelected }
                             .graphicsLayer {
                                 scaleX = magnify
                                 scaleY = magnify
@@ -697,7 +701,7 @@ private fun MornyeTabRow(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
-                        val iconRes = item.selectedIconRes ?: item.unselectedIconRes
+                        val iconRes = if (isSelected) (item.selectedIconRes ?: item.unselectedIconRes) else (item.unselectedIconRes ?: item.selectedIconRes)
                         if (iconRes != null) {
                             Icon(
                                 painter = painterResource(iconRes),
@@ -705,6 +709,16 @@ private fun MornyeTabRow(
                                 tint = tint,
                                 modifier = Modifier.size(24.dp),
                             )
+                        } else {
+                            val vec = if (isSelected) (item.selectedIcon ?: item.unselectedIcon) else (item.unselectedIcon ?: item.selectedIcon)
+                            if (vec != null) {
+                                Icon(
+                                    imageVector = vec,
+                                    contentDescription = item.label,
+                                    tint = tint,
+                                    modifier = Modifier.size(24.dp),
+                                )
+                            }
                         }
                         Spacer(Modifier.height(2.dp))
                         Text(

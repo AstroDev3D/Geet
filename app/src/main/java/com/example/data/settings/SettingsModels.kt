@@ -289,6 +289,9 @@ data class GeetSettingsState(
     val skipSilence: Boolean = false,
     val defaultPlaybackSpeed: Float = 1.0f,
     val seekIntervalSeconds: Int = 10,
+    val confirmLoudVolume: Boolean = false,
+    val loudVolumeThreshold: Int = 80,
+    val finePlayerVolume: Boolean = false,
 
     // Playback & Queue
     val rememberShuffleRepeat: Boolean = true,

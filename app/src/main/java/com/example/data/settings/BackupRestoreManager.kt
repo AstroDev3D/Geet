@@ -19,6 +19,21 @@ import kotlinx.coroutines.withContext
  * Contains ONLY settings, Liquid Glass customization, playlists + track URI references,
  * and favorite/pinned metadata — NEVER copies raw audio files.
  */
+data class BackupEqualizerDto(
+    val eqEnabled: Boolean = false,
+    val eqPreset: String = "Off",
+    val eqBandCount: Int = 5,
+    val eqBands: List<Float> = emptyList(),
+    val eqParametricMode: Boolean = false,
+    val eqParametricFilters: List<String> = emptyList(),
+    val eqPreampDb: Float = 0f,
+    val globalGainDb: Float = 0f,
+    val bassBoostStrength: Int = 0,
+    val virtualizerStrength: Int = 0,
+    val soundCheckEnabled: Boolean = false,
+    val customPresets: Map<String, List<Float>> = emptyMap(),
+)
+
 data class GeetBackupPayload(
     val schemaVersion: Int = CURRENT_SCHEMA_VERSION,
     val exportedAtMs: Long = System.currentTimeMillis(),
@@ -33,6 +48,7 @@ data class GeetBackupPayload(
     val crossfadeDurationMs: Int = 5000,
     val autoLoadQueue: Boolean = true,
     val saveMusicHistory: Boolean = true,
+    val equalizer: BackupEqualizerDto = BackupEqualizerDto(),
     val settings: GeetSettingsState = GeetSettingsState(),
     val playlists: List<BackupPlaylistEntry> = emptyList(),
     val favoriteTrackUris: List<String> = emptyList(),
@@ -97,12 +113,18 @@ private data class BackupSettingsDto(
     val displayDensity: String = DisplayDensity.COMFORTABLE.name,
     val defaultStartTab: String = DefaultStartTab.HOME.name,
     val lyricsAlignment: String = LyricsAlignment.CENTER.name,
+    val animationSpeed: Float = 1.0f,
+    val holidaySnowEnabled: Boolean = isHolidaySnowSeason(),
+    val autoFullscreenLyrics: Boolean = true,
     val hidePlayerVolumeBar: Boolean = false,
     val compactMiniPlayer: Boolean = false,
     val keepScreenOnPlayer: Boolean = false,
     val skipSilence: Boolean = false,
     val defaultPlaybackSpeed: Float = 1.0f,
     val seekIntervalSeconds: Int = 10,
+    val confirmLoudVolume: Boolean = false,
+    val loudVolumeThreshold: Int = 80,
+    val finePlayerVolume: Boolean = false,
     val rememberShuffleRepeat: Boolean = true,
     val preventDuplicateQueue: Boolean = true,
     val autoSkipFailedTracks: Boolean = true,
@@ -118,6 +140,7 @@ private data class BackupDocumentDto(
     val appVersionName: String = "",
     val theme: BackupThemeDto? = null,
     val playbackLegacy: BackupPlaybackLegacyDto? = null,
+    val equalizer: BackupEqualizerDto? = null,
     val settings: BackupSettingsDto? = null,
     val playlists: List<BackupPlaylistEntry>? = null,
     val favoriteTrackUris: List<String>? = null,
@@ -156,6 +179,7 @@ object BackupRestoreManager {
                 autoLoadQueue = payload.autoLoadQueue,
                 saveMusicHistory = payload.saveMusicHistory,
             ),
+            equalizer = payload.equalizer,
             settings = BackupSettingsDto(
                 glassGlobalEnabled = s.glassGlobalEnabled,
                 glassStyle = s.glassStyle.name,
@@ -181,12 +205,18 @@ object BackupRestoreManager {
                 displayDensity = s.displayDensity.name,
                 defaultStartTab = s.defaultStartTab.name,
                 lyricsAlignment = s.lyricsAlignment.name,
+                animationSpeed = s.animationSpeed,
+                holidaySnowEnabled = s.holidaySnowEnabled,
+                autoFullscreenLyrics = s.autoFullscreenLyrics,
                 hidePlayerVolumeBar = s.hidePlayerVolumeBar,
                 compactMiniPlayer = s.compactMiniPlayer,
                 keepScreenOnPlayer = s.keepScreenOnPlayer,
                 skipSilence = s.skipSilence,
                 defaultPlaybackSpeed = s.defaultPlaybackSpeed,
                 seekIntervalSeconds = s.seekIntervalSeconds,
+                confirmLoudVolume = s.confirmLoudVolume,
+                loudVolumeThreshold = s.loudVolumeThreshold,
+                finePlayerVolume = s.finePlayerVolume,
                 rememberShuffleRepeat = s.rememberShuffleRepeat,
                 preventDuplicateQueue = s.preventDuplicateQueue,
                 autoSkipFailedTracks = s.autoSkipFailedTracks,
@@ -241,12 +271,18 @@ object BackupRestoreManager {
                 displayDensity = parseEnum(sDto.displayDensity, defaults.displayDensity),
                 defaultStartTab = parseEnum(sDto.defaultStartTab, defaults.defaultStartTab),
                 lyricsAlignment = parseEnum(sDto.lyricsAlignment, defaults.lyricsAlignment),
+                animationSpeed = sDto.animationSpeed.coerceIn(0.5f, 2.0f),
+                holidaySnowEnabled = sDto.holidaySnowEnabled,
+                autoFullscreenLyrics = sDto.autoFullscreenLyrics,
                 hidePlayerVolumeBar = sDto.hidePlayerVolumeBar,
                 compactMiniPlayer = sDto.compactMiniPlayer,
                 keepScreenOnPlayer = sDto.keepScreenOnPlayer,
                 skipSilence = sDto.skipSilence,
                 defaultPlaybackSpeed = sDto.defaultPlaybackSpeed.coerceIn(0.5f, 2.0f),
                 seekIntervalSeconds = sDto.seekIntervalSeconds.coerceIn(5, 60),
+                confirmLoudVolume = sDto.confirmLoudVolume,
+                loudVolumeThreshold = sDto.loudVolumeThreshold.coerceIn(50, 95),
+                finePlayerVolume = sDto.finePlayerVolume,
                 rememberShuffleRepeat = sDto.rememberShuffleRepeat,
                 preventDuplicateQueue = sDto.preventDuplicateQueue,
                 autoSkipFailedTracks = sDto.autoSkipFailedTracks,
@@ -257,6 +293,23 @@ object BackupRestoreManager {
         } else {
             defaults
         }
+
+        val eq = doc.equalizer?.let { raw ->
+            BackupEqualizerDto(
+                eqEnabled = raw.eqEnabled,
+                eqPreset = raw.eqPreset.ifBlank { "Off" },
+                eqBandCount = com.example.service.EqBandTables.normalizeCount(raw.eqBandCount),
+                eqBands = raw.eqBands.map { it.coerceIn(-12f, 12f) },
+                eqParametricMode = raw.eqParametricMode,
+                eqParametricFilters = raw.eqParametricFilters.filter { it.isNotBlank() }.take(32),
+                eqPreampDb = raw.eqPreampDb.coerceIn(-12f, 12f),
+                globalGainDb = raw.globalGainDb.coerceIn(-12f, 12f),
+                bassBoostStrength = raw.bassBoostStrength.coerceIn(0, 1000),
+                virtualizerStrength = raw.virtualizerStrength.coerceIn(0, 1000),
+                soundCheckEnabled = raw.soundCheckEnabled,
+                customPresets = raw.customPresets.mapValues { (_, vals) -> vals.map { it.coerceIn(-12f, 12f) } },
+            )
+        } ?: BackupEqualizerDto()
 
         GeetBackupPayload(
             schemaVersion = doc.schemaVersion,
@@ -272,6 +325,7 @@ object BackupRestoreManager {
             crossfadeDurationMs = legacy?.crossfadeDurationMs ?: 5000,
             autoLoadQueue = legacy?.autoLoadQueue ?: true,
             saveMusicHistory = legacy?.saveMusicHistory ?: true,
+            equalizer = eq,
             settings = parsedSettings,
             playlists = doc.playlists.orEmpty().filter { it.name.isNotBlank() },
             favoriteTrackUris = doc.favoriteTrackUris.orEmpty().filter { it.isNotBlank() },
@@ -304,6 +358,24 @@ object BackupRestoreManager {
                 context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: ""
             }.getOrDefault("")
 
+            val bandCount = com.example.service.EqBandTables.normalizeCount(playbackPrefs.eqBandCount.value)
+            val eqDto = BackupEqualizerDto(
+                eqEnabled = playbackPrefs.eqEnabled.value,
+                eqPreset = playbackPrefs.eqPreset.value,
+                eqBandCount = bandCount,
+                eqBands = playbackPrefs.getEqBandGains(bandCount),
+                eqParametricMode = playbackPrefs.eqParametricMode.value,
+                eqParametricFilters = playbackPrefs.getParametricFilters().map {
+                    "${it.type.wireName},${it.frequency},${it.gainDb},${it.q}"
+                },
+                eqPreampDb = playbackPrefs.eqPreampDb.value,
+                globalGainDb = playbackPrefs.globalGainDb.value,
+                bassBoostStrength = playbackPrefs.bassBoostStrength.value,
+                virtualizerStrength = playbackPrefs.virtualizerStrength.value,
+                soundCheckEnabled = playbackPrefs.soundCheckEnabled.value,
+                customPresets = playbackPrefs.getCustomEqPresets(),
+            )
+
             val payload = GeetBackupPayload(
                 appVersionName = appVersion,
                 themeMode = themePrefs.themeMode.value.name,
@@ -316,6 +388,7 @@ object BackupRestoreManager {
                 crossfadeDurationMs = playbackPrefs.crossfadeDurationMs.value,
                 autoLoadQueue = playbackPrefs.autoLoadQueue.value,
                 saveMusicHistory = playbackPrefs.saveMusicHistory.value,
+                equalizer = eqDto,
                 settings = settingsRepository.settings.value,
                 playlists = backupPlaylists,
                 favoriteTrackUris = allTracks.filter { it.isFavorite }.mapNotNull { track -> track.sourceUri?.takeIf { it.isNotBlank() } },
@@ -361,6 +434,44 @@ object BackupRestoreManager {
             playbackPrefs.setAutoLoadQueue(payload.autoLoadQueue)
             playbackPrefs.setSaveMusicHistory(payload.saveMusicHistory)
 
+            val eq = payload.equalizer
+            val eqCount = com.example.service.EqBandTables.normalizeCount(eq.eqBandCount)
+            playbackPrefs.setEqEnabled(eq.eqEnabled)
+            playbackPrefs.setEqPreset(eq.eqPreset)
+            playbackPrefs.setEqBandCount(eqCount)
+            if (eq.eqBands.isNotEmpty()) {
+                playbackPrefs.setEqBandGains(eqCount, eq.eqBands)
+            }
+            playbackPrefs.setEqParametricMode(eq.eqParametricMode)
+            if (eq.eqParametricFilters.isNotEmpty()) {
+                val parsedFilters = eq.eqParametricFilters.mapNotNull { entry ->
+                    val parts = entry.split(",")
+                    if (parts.size != 4) return@mapNotNull null
+                    val f = parts[1].toDoubleOrNull() ?: return@mapNotNull null
+                    val g = parts[2].toDoubleOrNull() ?: return@mapNotNull null
+                    val q = parts[3].toDoubleOrNull() ?: return@mapNotNull null
+                    com.example.service.ParametricFilter(
+                        type = com.example.service.EqFilterType.fromWire(parts[0]),
+                        frequency = f,
+                        gainDb = g,
+                        q = q,
+                    ).clamped()
+                }
+                playbackPrefs.saveParametricFilters(parsedFilters)
+            }
+            playbackPrefs.setEqPreampDb(eq.eqPreampDb)
+            playbackPrefs.setGlobalGainDb(eq.globalGainDb)
+            playbackPrefs.setBassBoostStrength(eq.bassBoostStrength)
+            playbackPrefs.setVirtualizerStrength(eq.virtualizerStrength)
+            playbackPrefs.setSoundCheckEnabled(eq.soundCheckEnabled)
+            if (eq.customPresets.isNotEmpty()) {
+                playbackPrefs.saveCustomEqPresets(eq.customPresets)
+            }
+            com.example.service.GeetDspController.getInstance(context).apply {
+                prefs.reloadFromDisk()
+                reloadFromPreferences()
+            }
+
             val s = payload.settings
             settingsRepository.editBlocking { prefs ->
                 prefs[SettingsPreferenceKeys.LiquidGlassGlobalEnabledKey] = s.glassGlobalEnabled
@@ -387,12 +498,18 @@ object BackupRestoreManager {
                 prefs[SettingsPreferenceKeys.DisplayDensityKey] = s.displayDensity.name
                 prefs[SettingsPreferenceKeys.DefaultStartTabKey] = s.defaultStartTab.name
                 prefs[SettingsPreferenceKeys.LyricsAlignmentKey] = s.lyricsAlignment.name
+                prefs[SettingsPreferenceKeys.AnimationSpeedKey] = s.animationSpeed
+                prefs[SettingsPreferenceKeys.HolidaySnowEnabledKey] = s.holidaySnowEnabled
+                prefs[SettingsPreferenceKeys.AutoFullscreenLyricsKey] = s.autoFullscreenLyrics
                 prefs[SettingsPreferenceKeys.HidePlayerVolumeBarKey] = s.hidePlayerVolumeBar
                 prefs[SettingsPreferenceKeys.CompactMiniPlayerKey] = s.compactMiniPlayer
                 prefs[SettingsPreferenceKeys.KeepScreenOnPlayerKey] = s.keepScreenOnPlayer
                 prefs[SettingsPreferenceKeys.SkipSilenceKey] = s.skipSilence
                 prefs[SettingsPreferenceKeys.DefaultPlaybackSpeedKey] = s.defaultPlaybackSpeed
                 prefs[SettingsPreferenceKeys.SeekIntervalSecondsKey] = s.seekIntervalSeconds
+                prefs[SettingsPreferenceKeys.ConfirmLoudVolumeKey] = s.confirmLoudVolume
+                prefs[SettingsPreferenceKeys.LoudVolumeThresholdKey] = s.loudVolumeThreshold
+                prefs[SettingsPreferenceKeys.FinePlayerVolumeKey] = s.finePlayerVolume
                 prefs[SettingsPreferenceKeys.RememberShuffleRepeatKey] = s.rememberShuffleRepeat
                 prefs[SettingsPreferenceKeys.PreventDuplicateQueueKey] = s.preventDuplicateQueue
                 prefs[SettingsPreferenceKeys.AutoSkipFailedTracksKey] = s.autoSkipFailedTracks

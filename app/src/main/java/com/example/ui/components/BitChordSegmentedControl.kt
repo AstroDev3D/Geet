@@ -41,6 +41,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
@@ -127,6 +128,7 @@ fun BitChordSegmentedControl(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     disabled: Set<Int> = emptySet(),
+    tagForIndex: ((Int) -> String)? = null,
 ) {
     if (options.isEmpty()) return
     val haptics = LocalHapticFeedback.current
@@ -220,10 +222,12 @@ fun BitChordSegmentedControl(
                     )
                 }
                 options.forEachIndexed { index, label ->
+                    val segTag = tagForIndex?.invoke(index)
                     Box(
                         modifier = Modifier
                             .atX(starts[index])
                             .width(with(density) { widths[index].toDp() })
+                            .then(if (segTag != null) Modifier.testTag(segTag) else Modifier)
                             .clickable(
                                 enabled = enabled && index !in disabled,
                                 interactionSource = null,

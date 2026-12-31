@@ -15,7 +15,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -34,11 +33,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.RemoveRedEye
-import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Speaker
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -84,20 +82,27 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.service.DspConfig
+import com.example.service.EqBandTables
+import com.example.service.EqFilterType
+import com.example.service.ParametricFilter
 import com.example.ui.PEAR_EQ_PRESETS
 import com.example.ui.TrackViewModel
 import com.example.ui.player.openSystemOutputSwitcher
 import com.example.ui.theme.MaterialTokens
 import com.example.ui.theme.materialGroupColor
 import com.example.ui.utils.LocalReduceMotion
+import kotlin.math.exp
+import kotlin.math.ln
 import kotlin.math.roundToInt
 
 /**
  * Full-screen Material 3 Expressive Pullable-Shape Equalizer recreating Mornye's
  * `screens/equalizer/shape_page.dart`, `sound_shape.dart`, and `equalizer_line.dart`.
  *
- * Wired directly to Geet's native Android `Equalizer`, `LoudnessEnhancer` (preamp),
- * `BassBoost`, and `Virtualizer` effects via [TrackViewModel].
+ * Connected directly to Geet's zero-allocation 64-bit Media3 biquad DSP cascade
+ * (`GeetEqualizerAudioSink` inside `PlaybackService`) across 5, 10, 15, 31 graphic
+ * ISO bands AND full Parametric mode (Peak / Low Shelf / High Shelf, Freq, Gain, Q).
  */
 @Composable
 fun MaterialEqualizerDialog(
@@ -128,10 +133,10 @@ fun MaterialEqualizerScreen(
 
     val eqState by trackViewModel.equalizerState.collectAsStateWithLifecycle()
     val preampDb by trackViewModel.eqPreampDb.collectAsStateWithLifecycle()
+    val globalGainDb by trackViewModel.globalGainDb.collectAsStateWithLifecycle()
     val bassBoost by trackViewModel.bassBoostStrength.collectAsStateWithLifecycle()
     val virtualizer by trackViewModel.virtualizerStrength.collectAsStateWithLifecycle()
     val bypassedHold by trackViewModel.eqBypassedTemporarily.collectAsStateWithLifecycle()
-    val bandCountMode by trackViewModel.eqBandCount.collectAsStateWithLifecycle()
     val outputName by trackViewModel.activeOutputDeviceName.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) {
@@ -142,22 +147,53 @@ fun MaterialEqualizerScreen(
     var showSaveDialog by remember { mutableStateOf(false) }
     var presetNameInput by remember { mutableStateOf("") }
     var draggingBand by remember { mutableIntStateOf(-1) }
+    var selectedParamFilter by remember { mutableIntStateOf(0) }
 
-    val activeBands = listOf(
-        eqState.band60Hz,
-        eqState.band230Hz,
-        eqState.band910Hz,
-        eqState.band36kHz,
-        eqState.band14kHz,
-    )
-    val animatedBands = activeBands.mapIndexed { idx, v ->
-        val target = if (!eqState.isEnabled || bypassedHold) 0f else v
-        animateFloatAsState(
-            targetValue = target,
-            animationSpec = if (reduceMotion || draggingBand == idx) tween(0) else spring(stiffness = 280f, dampingRatio = 0.72f),
-            label = "eqBand$idx",
-        ).value
+    val activeCount = EqBandTables.normalizeCount(eqState.bandCount)
+    val bandGains = remember(eqState.activeBands, activeCount) {
+        EqBandTables.interpolateGains(eqState.activeBands, activeCount)
     }
+    val bandFreqs = remember(activeCount) { EqBandTables.frequenciesForCount(activeCount) }
+    val paramFilters = eqState.parametricFilters.ifEmpty { EqBandTables.DEFAULT_PARAMETRIC_FILTERS }
+    val safeParamIdx = selectedParamFilter.coerceIn(0, paramFilters.lastIndex)
+
+    // True biquad response model matching PlaybackService audio output 1:1
+    val liveDspConfig = remember(
+        eqState.isEnabled,
+        bypassedHold,
+        activeCount,
+        bandGains,
+        eqState.parametricMode,
+        paramFilters,
+        preampDb,
+    ) {
+        DspConfig(
+            enabled = eqState.isEnabled,
+            bypassHold = bypassedHold,
+            bandCount = activeCount,
+            bandGains = bandGains,
+            parametricMode = eqState.parametricMode,
+            parametricFilters = paramFilters,
+            preampDb = preampDb,
+        )
+    }
+
+    val curveSamples = remember(liveDspConfig) {
+        val sampleCount = 72
+        val minLog = ln(20.0)
+        val maxLog = ln(20000.0)
+        FloatArray(sampleCount) { i ->
+            val t = i.toDouble() / (sampleCount - 1).toDouble()
+            val freq = exp(minLog + (maxLog - minLog) * t)
+            EqBandTables.totalMagnitudeDb(liveDspConfig, freq).toFloat().coerceIn(-12f, 12f)
+        }
+    }
+
+    val animProgress by animateFloatAsState(
+        targetValue = if (!eqState.isEnabled || bypassedHold) 0f else 1f,
+        animationSpec = if (reduceMotion || draggingBand >= 0) tween(0) else spring(stiffness = 280f, dampingRatio = 0.78f),
+        label = "eqCurveEnable",
+    )
 
     if (showSaveDialog) {
         AlertDialog(
@@ -199,7 +235,7 @@ fun MaterialEqualizerScreen(
             .windowInsetsPadding(WindowInsets.statusBars)
             .navigationBarsPadding(),
     ) {
-        // Header bar: Back + Equalizer [Beta] + M3E master switch
+        // Header bar: Back + Equalizer [DSP] + M3E master switch
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -231,7 +267,7 @@ fun MaterialEqualizerScreen(
                     color = scheme.secondaryContainer,
                 ) {
                     Text(
-                        text = "Beta",
+                        text = "64-bit DSP",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                         color = scheme.onSecondaryContainer,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
@@ -317,7 +353,7 @@ fun MaterialEqualizerScreen(
                 }
             }
 
-            // Legend row: With equalizer / Without toggle
+            // Legend row: With equalizer / Without toggle / Reset
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -351,14 +387,15 @@ fun MaterialEqualizerScreen(
                     }
                 }
                 Text(
-                    text = "Reset",
+                    text = "Flat",
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                     color = scheme.primary,
                     modifier = Modifier
                         .clip(CircleShape)
                         .clickable {
-                            trackViewModel.applyEqualizerPreset("Off")
+                            trackViewModel.resetEqualizerFlat()
                             trackViewModel.setEqPreampDb(0f)
+                            trackViewModel.setGlobalGainDb(0f)
                             trackViewModel.setBassBoostStrength(0)
                             trackViewModel.setVirtualizerStrength(0)
                         }
@@ -366,20 +403,18 @@ fun MaterialEqualizerScreen(
                 )
             }
 
-            // Large Pullable Glowing SoundShape Canvas
+            // Large Pullable Glowing SoundShape Canvas (plots true biquad response)
             Surface(
                 shape = RoundedCornerShape(28.dp),
                 color = scheme.surfaceContainerLow,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
-                    // Floating pills over top of curve
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        // Hold to compare A/B bypass pill
                         val compareBg by animateColorAsState(
                             targetValue = if (bypassedHold) scheme.tertiaryContainer else scheme.surfaceContainerHighest,
                             label = "compareBg",
@@ -412,7 +447,7 @@ fun MaterialEqualizerScreen(
                             color = scheme.surfaceContainerHighest,
                         ) {
                             Text(
-                                text = "Input ${formatSignedDb(preampDb)}",
+                                text = "Preamp ${formatSignedDb(preampDb)}",
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                                 color = scheme.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -422,27 +457,54 @@ fun MaterialEqualizerScreen(
 
                     Spacer(Modifier.height(10.dp))
 
-                    val bandLabels = listOf("60", "230", "910", "3.6k", "14k")
-                    val plainLabels = listOf("Deep", "Bass", "Warmth", "Voices", "Clarity", "Air")
+                    val interactiveKey = if (eqState.parametricMode) "param_${paramFilters.size}" else "graphic_$activeCount"
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(220.dp)
-                            .pointerInput(Unit) {
+                            .pointerInput(interactiveKey, eqState.parametricMode, paramFilters, safeParamIdx) {
                                 detectTapGestures { offset ->
                                     val w = size.width.toFloat().coerceAtLeast(1f)
                                     val h = size.height.toFloat().coerceAtLeast(1f)
-                                    val bandIdx = ((offset.x / w) * 5f).toInt().coerceIn(0, 4)
-                                    val db = ((0.5f - (offset.y / h)) * 24f).roundToInt().toFloat().coerceIn(-12f, 12f)
+                                    val padX = 16.dp.toPx()
+                                    val usableW = (w - padX * 2f).coerceAtLeast(1f)
+                                    val normX = ((offset.x - padX) / usableW).coerceIn(0f, 1f)
+                                    val db = ((0.5f - (offset.y / h)) / 0.42f * 12f).coerceIn(-12f, 12f)
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    trackViewModel.updateEqualizerBand(bandIdx, db)
+                                    if (eqState.parametricMode) {
+                                        val freq = logPosToFreq(normX)
+                                        val nearest = paramFilters.indices.minByOrNull { idx ->
+                                            val fx = freqToLogPos(paramFilters[idx].frequency)
+                                            kotlin.math.abs(fx - normX)
+                                        } ?: safeParamIdx
+                                        selectedParamFilter = nearest
+                                        val cur = paramFilters[nearest]
+                                        trackViewModel.upsertParametricFilter(
+                                            nearest,
+                                            cur.copy(frequency = freq, gainDb = db.toDouble()),
+                                        )
+                                    } else {
+                                        val bandIdx = (normX * (activeCount - 1)).roundToInt().coerceIn(0, activeCount - 1)
+                                        trackViewModel.updateEqualizerBand(bandIdx, db)
+                                    }
                                 }
                             }
-                            .pointerInput(Unit) {
+                            .pointerInput(interactiveKey, eqState.parametricMode, paramFilters) {
                                 detectDragGestures(
                                     onDragStart = { start ->
                                         val w = size.width.toFloat().coerceAtLeast(1f)
-                                        draggingBand = ((start.x / w) * 5f).toInt().coerceIn(0, 4)
+                                        val padX = 16.dp.toPx()
+                                        val usableW = (w - padX * 2f).coerceAtLeast(1f)
+                                        val normX = ((start.x - padX) / usableW).coerceIn(0f, 1f)
+                                        if (eqState.parametricMode) {
+                                            val nearest = paramFilters.indices.minByOrNull { idx ->
+                                                kotlin.math.abs(freqToLogPos(paramFilters[idx].frequency) - normX)
+                                            } ?: 0
+                                            draggingBand = nearest
+                                            selectedParamFilter = nearest
+                                        } else {
+                                            draggingBand = (normX * (activeCount - 1)).roundToInt().coerceIn(0, activeCount - 1)
+                                        }
                                     },
                                     onDragEnd = { draggingBand = -1 },
                                     onDragCancel = { draggingBand = -1 },
@@ -450,10 +512,22 @@ fun MaterialEqualizerScreen(
                                         change.consume()
                                         val w = size.width.toFloat().coerceAtLeast(1f)
                                         val h = size.height.toFloat().coerceAtLeast(1f)
-                                        val bandIdx = ((change.position.x / w) * 5f).toInt().coerceIn(0, 4)
-                                        draggingBand = bandIdx
-                                        val db = ((0.5f - (change.position.y / h)) * 24f).coerceIn(-12f, 12f)
-                                        trackViewModel.updateEqualizerBand(bandIdx, db)
+                                        val padX = 16.dp.toPx()
+                                        val usableW = (w - padX * 2f).coerceAtLeast(1f)
+                                        val normX = ((change.position.x - padX) / usableW).coerceIn(0f, 1f)
+                                        val db = ((0.5f - (change.position.y / h)) / 0.42f * 12f).coerceIn(-12f, 12f)
+                                        if (eqState.parametricMode) {
+                                            val idx = draggingBand.coerceIn(0, paramFilters.lastIndex)
+                                            val cur = paramFilters[idx]
+                                            trackViewModel.upsertParametricFilter(
+                                                idx,
+                                                cur.copy(frequency = logPosToFreq(normX), gainDb = db.toDouble()),
+                                            )
+                                        } else {
+                                            val bandIdx = (normX * (activeCount - 1)).roundToInt().coerceIn(0, activeCount - 1)
+                                            draggingBand = bandIdx
+                                            trackViewModel.updateEqualizerBand(bandIdx, db)
+                                        }
                                     },
                                 )
                             },
@@ -462,7 +536,7 @@ fun MaterialEqualizerScreen(
                             val w = size.width
                             val h = size.height
                             val midY = h * 0.5f
-                            val padX = 18.dp.toPx()
+                            val padX = 16.dp.toPx()
                             val usableW = (w - padX * 2f).coerceAtLeast(1f)
 
                             // Horizontal dB grid lines
@@ -477,7 +551,6 @@ fun MaterialEqualizerScreen(
                                 )
                             }
 
-                            // Ghost flat bypass line ("Without")
                             if (showWithoutCurve) {
                                 drawLine(
                                     color = scheme.onSurfaceVariant.copy(alpha = 0.4f),
@@ -488,88 +561,126 @@ fun MaterialEqualizerScreen(
                                 )
                             }
 
-                            // Compute band node points
-                            val pts = animatedBands.mapIndexed { idx, db ->
-                                val x = padX + (idx.toFloat() / (animatedBands.lastIndex.coerceAtLeast(1))) * usableW
-                                val y = midY - (db / 12f) * (h * 0.42f)
+                            // True biquad frequency response curve
+                            val curvePts = curveSamples.mapIndexed { idx, db ->
+                                val x = padX + (idx.toFloat() / (curveSamples.lastIndex.coerceAtLeast(1))) * usableW
+                                val y = midY - ((db * animProgress) / 12f) * (h * 0.42f)
                                 Offset(x, y)
                             }
-
-                            val linePath = buildSmoothCurvePath(pts)
+                            val linePath = buildSmoothCurvePath(curvePts)
                             val fillPath = Path().apply {
                                 addPath(linePath)
-                                lineTo(pts.last().x, midY)
-                                lineTo(pts.first().x, midY)
+                                lineTo(curvePts.last().x, midY)
+                                lineTo(curvePts.first().x, midY)
                                 close()
                             }
 
-                            val curveColor = if (!eqState.isEnabled || bypassedHold) scheme.onSurfaceVariant.copy(alpha = 0.5f) else scheme.primary
+                            val curveColor = if (!eqState.isEnabled || bypassedHold) {
+                                scheme.onSurfaceVariant.copy(alpha = 0.5f)
+                            } else {
+                                scheme.primary
+                            }
 
-                            // Glowing gradient fill under/over curve relative to 0 dB line
                             drawPath(
                                 path = fillPath,
                                 brush = Brush.verticalGradient(
-                                    colors = listOf(
-                                        curveColor.copy(alpha = 0.32f),
-                                        curveColor.copy(alpha = 0.08f),
-                                    ),
+                                    colors = listOf(curveColor.copy(alpha = 0.30f), curveColor.copy(alpha = 0.06f)),
                                 ),
                             )
-                            // Soft outer glow
                             drawPath(
                                 path = linePath,
                                 color = curveColor.copy(alpha = 0.22f),
                                 style = Stroke(width = 10.dp.toPx(), cap = StrokeCap.Round),
                             )
-                            // Crisp main curve
                             drawPath(
                                 path = linePath,
                                 color = curveColor,
-                                style = Stroke(width = 3.2.dp.toPx(), cap = StrokeCap.Round),
+                                style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round),
                             )
 
-                            // Interactive control handles
-                            pts.forEachIndexed { idx, pt ->
-                                val isDragging = draggingBand == idx
-                                drawCircle(
-                                    color = curveColor.copy(alpha = if (isDragging) 0.35f else 0.16f),
-                                    radius = if (isDragging) 16.dp.toPx() else 11.dp.toPx(),
-                                    center = pt,
-                                )
-                                drawCircle(
-                                    color = curveColor,
-                                    radius = if (isDragging) 7.5.dp.toPx() else 5.5.dp.toPx(),
-                                    center = pt,
-                                )
-                                drawCircle(
-                                    color = scheme.surface,
-                                    radius = 2.4.dp.toPx(),
-                                    center = pt,
-                                )
+                            // Interactive control nodes
+                            if (eqState.parametricMode) {
+                                paramFilters.forEachIndexed { idx, f ->
+                                    val pt = Offset(
+                                        x = padX + freqToLogPos(f.frequency) * usableW,
+                                        y = midY - ((f.gainDb.toFloat() * animProgress) / 12f) * (h * 0.42f),
+                                    )
+                                    val activeNode = idx == safeParamIdx || draggingBand == idx
+                                    drawCircle(
+                                        color = curveColor.copy(alpha = if (activeNode) 0.35f else 0.14f),
+                                        radius = if (activeNode) 16.dp.toPx() else 10.dp.toPx(),
+                                        center = pt,
+                                    )
+                                    drawCircle(
+                                        color = if (activeNode) scheme.tertiary else curveColor,
+                                        radius = if (activeNode) 7.5.dp.toPx() else 5.dp.toPx(),
+                                        center = pt,
+                                    )
+                                    drawCircle(color = scheme.surface, radius = 2.4.dp.toPx(), center = pt)
+                                }
+                            } else {
+                                val dotRadius = when {
+                                    activeCount >= 31 -> 2.8.dp.toPx()
+                                    activeCount >= 15 -> 4.dp.toPx()
+                                    else -> 5.5.dp.toPx()
+                                }
+                                bandGains.forEachIndexed { idx, db ->
+                                    val x = padX + (idx.toFloat() / (bandGains.lastIndex.coerceAtLeast(1))) * usableW
+                                    val y = midY - ((db * animProgress) / 12f) * (h * 0.42f)
+                                    val isDragging = draggingBand == idx
+                                    if (activeCount >= 15) {
+                                        drawLine(
+                                            color = curveColor.copy(alpha = if (isDragging) 0.7f else 0.25f),
+                                            start = Offset(x, midY),
+                                            end = Offset(x, y),
+                                            strokeWidth = if (isDragging) 3.dp.toPx() else 1.5.dp.toPx(),
+                                            cap = StrokeCap.Round,
+                                        )
+                                    }
+                                    drawCircle(
+                                        color = curveColor.copy(alpha = if (isDragging) 0.35f else 0.16f),
+                                        radius = if (isDragging) 13.dp.toPx() else dotRadius * 1.9f,
+                                        center = Offset(x, y),
+                                    )
+                                    drawCircle(
+                                        color = curveColor,
+                                        radius = if (isDragging) 6.5.dp.toPx() else dotRadius,
+                                        center = Offset(x, y),
+                                    )
+                                    if (activeCount < 31 || isDragging) {
+                                        drawCircle(color = scheme.surface, radius = (dotRadius * 0.44f).coerceAtLeast(1.4.dp.toPx()), center = Offset(x, y))
+                                    }
+                                }
                             }
                         }
                     }
 
-                    // Frequency axis
+                    // Dynamic non-overlapping frequency axis
+                    val axisLabels = remember(eqState.parametricMode, bandFreqs) {
+                        if (eqState.parametricMode || bandFreqs.size > 7) {
+                            listOf("20", "63", "200", "630", "2k", "6.3k", "20k")
+                        } else {
+                            bandFreqs.map { EqBandTables.formatFrequency(it) }
+                        }
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 8.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        listOf("20", "60", "230", "910", "3.6k", "14k", "20k").forEach { freq ->
+                        axisLabels.forEach { freq ->
                             Text(freq, fontSize = 10.sp, color = scheme.onSurfaceVariant)
                         }
                     }
                     Spacer(Modifier.height(4.dp))
-                    // Plain-English band labels
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 8.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        plainLabels.forEach { lbl ->
+                        listOf("Deep", "Bass", "Warmth", "Voices", "Clarity", "Air").forEach { lbl ->
                             Text(
                                 lbl,
                                 fontSize = 10.sp,
@@ -581,7 +692,7 @@ fun MaterialEqualizerScreen(
                 }
             }
 
-            // Connected band-mode selector (Android hardware EQ safely supports 5 bands on most devices)
+            // Shape mode selector: 5 | 10 | 15 | 31 | Para
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     text = "Shape mode",
@@ -589,13 +700,13 @@ fun MaterialEqualizerScreen(
                     color = scheme.primary,
                     modifier = Modifier.padding(start = 12.dp),
                 )
-                val modes = listOf(5, 10, 15, 31)
+                val modes = listOf("5" to 5, "10" to 10, "15" to 15, "31" to 31, "Para" to -1)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(MaterialTokens.connectedRowGap),
                 ) {
-                    modes.forEachIndexed { idx, count ->
-                        val selected = bandCountMode == count
+                    modes.forEachIndexed { idx, (label, countVal) ->
+                        val selected = if (countVal == -1) eqState.parametricMode else (!eqState.parametricMode && activeCount == countVal)
                         val shape = when {
                             selected -> CircleShape
                             idx == 0 -> RoundedCornerShape(topStart = 18.dp, bottomStart = 18.dp, topEnd = 6.dp, bottomEnd = 6.dp)
@@ -603,7 +714,14 @@ fun MaterialEqualizerScreen(
                             else -> RoundedCornerShape(6.dp)
                         }
                         Surface(
-                            onClick = { trackViewModel.setEqBandCountMode(count) },
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                if (countVal == -1) {
+                                    trackViewModel.setEqParametricMode(true)
+                                } else {
+                                    trackViewModel.setEqBandCountMode(countVal)
+                                }
+                            },
                             shape = shape,
                             color = if (selected) scheme.primary else materialGroupColor(scheme),
                             modifier = Modifier
@@ -612,25 +730,176 @@ fun MaterialEqualizerScreen(
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Text(
-                                    text = "$count",
+                                    text = label,
                                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                                     color = if (selected) scheme.onPrimary else scheme.onSurface,
+                                    maxLines = 1,
                                 )
                             }
                         }
                     }
                 }
-                if (bandCountMode > 5) {
-                    Text(
-                        text = "Android's built-in DSP applies the curve across device-supported hardware bands (usually 5).",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 12.dp),
-                    )
+                Text(
+                    text = if (eqState.parametricMode) {
+                        "Direct 64-bit Audio EQ Cookbook biquad cascade running inside ExoPlayer (${paramFilters.size} filters)."
+                    } else {
+                        "All $activeCount ISO bands run natively in ExoPlayer's 64-bit biquad DSP with 5 ms ramp smoothing & peak limiter."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                )
+            }
+
+            // Parametric filter editor panel
+            if (eqState.parametricMode) {
+                val activeFilter = paramFilters[safeParamIdx]
+                MaterialConnectedGroup(title = "Parametric filters") {
+                    MaterialConnectedRow(index = 0, count = 4) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            paramFilters.forEachIndexed { idx, f ->
+                                val isSel = idx == safeParamIdx
+                                Surface(
+                                    onClick = { selectedParamFilter = idx },
+                                    shape = CircleShape,
+                                    color = if (isSel) scheme.primary else scheme.surfaceContainerHighest,
+                                ) {
+                                    Text(
+                                        text = "${idx + 1} · ${EqBandTables.formatFrequency(f.frequency.roundToInt())}",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = if (isSel) scheme.onPrimary else scheme.onSurface,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                    )
+                                }
+                            }
+                            if (paramFilters.size < ParametricFilter.MAX_FILTERS) {
+                                Surface(
+                                    onClick = {
+                                        trackViewModel.addParametricFilter()
+                                        selectedParamFilter = paramFilters.size
+                                    },
+                                    shape = CircleShape,
+                                    color = scheme.secondaryContainer,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Add,
+                                        contentDescription = "Add filter",
+                                        tint = scheme.onSecondaryContainer,
+                                        modifier = Modifier.padding(6.dp).size(18.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    MaterialConnectedRow(index = 1, count = 4) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            EqFilterType.entries.forEach { fType ->
+                                val selected = activeFilter.type == fType
+                                Surface(
+                                    onClick = {
+                                        trackViewModel.upsertParametricFilter(safeParamIdx, activeFilter.copy(type = fType))
+                                    },
+                                    shape = CircleShape,
+                                    color = if (selected) scheme.primaryContainer else scheme.surfaceContainerHighest,
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.padding(vertical = 8.dp),
+                                    ) {
+                                        Text(
+                                            fType.label,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            color = if (selected) scheme.onPrimaryContainer else scheme.onSurface,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
+                            if (paramFilters.size > 1) {
+                                FilledTonalIconButton(
+                                    onClick = {
+                                        trackViewModel.removeParametricFilter(safeParamIdx)
+                                        selectedParamFilter = (safeParamIdx - 1).coerceAtLeast(0)
+                                    },
+                                    modifier = Modifier.size(34.dp),
+                                ) {
+                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove filter", modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        }
+                    }
+                    MaterialConnectedRow(index = 2, count = 4) {
+                        Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Frequency", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
+                                Text(
+                                    "${activeFilter.frequency.roundToInt()} Hz",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                    color = scheme.primary,
+                                )
+                            }
+                            Slider(
+                                value = freqToLogPos(activeFilter.frequency),
+                                onValueChange = { pos ->
+                                    trackViewModel.upsertParametricFilter(
+                                        safeParamIdx,
+                                        activeFilter.copy(frequency = logPosToFreq(pos)),
+                                    )
+                                },
+                                valueRange = 0f..1f,
+                            )
+                        }
+                    }
+                    MaterialConnectedRow(index = 3, count = 4) {
+                        Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Gain · Q", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
+                                Text(
+                                    "${formatSignedDb(activeFilter.gainDb.toFloat())}  ·  Q ${String.format(java.util.Locale.US, "%.2f", activeFilter.q)}",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                    color = scheme.primary,
+                                )
+                            }
+                            Slider(
+                                value = activeFilter.gainDb.toFloat(),
+                                onValueChange = { db ->
+                                    trackViewModel.upsertParametricFilter(
+                                        safeParamIdx,
+                                        activeFilter.copy(gainDb = db.toDouble()),
+                                    )
+                                },
+                                valueRange = -12f..12f,
+                            )
+                            Slider(
+                                value = activeFilter.q.toFloat().coerceIn(0.1f, 12f),
+                                onValueChange = { q ->
+                                    trackViewModel.upsertParametricFilter(
+                                        safeParamIdx,
+                                        activeFilter.copy(q = q.toDouble()),
+                                    )
+                                },
+                                valueRange = 0.1f..12f,
+                            )
+                        }
+                    }
                 }
             }
 
-            // Preset cards with live mini curve preview
+            // Preset cards with live mini curve preview (multi-band accurate)
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     text = "Presets",
@@ -645,7 +914,7 @@ fun MaterialEqualizerScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     PEAR_EQ_PRESETS.forEach { preset ->
-                        val selected = eqState.preset.equals(preset.label, ignoreCase = true)
+                        val selected = !eqState.parametricMode && eqState.preset.equals(preset.label, ignoreCase = true)
                         EqPresetMiniCard(
                             label = preset.label,
                             gains = preset.gains,
@@ -657,7 +926,7 @@ fun MaterialEqualizerScreen(
                         )
                     }
                     eqState.customPresets.forEach { (name, gains) ->
-                        val selected = eqState.preset == name
+                        val selected = !eqState.parametricMode && eqState.preset == name
                         EqPresetMiniCard(
                             label = name,
                             gains = gains,
@@ -672,89 +941,92 @@ fun MaterialEqualizerScreen(
                 }
             }
 
-            // Tone & stereo (Preamp, Bass Boost, Virtualizer)
+            // Tone & stereo (Preamp, Global Gain, Bass Boost, Spatial Width)
             MaterialConnectedGroup(title = "Tone & stereo") {
-                MaterialConnectedRow(index = 0, count = 3) {
-                    Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text("Preamp", style = MaterialTheme.typography.bodyLarge, color = scheme.onSurface)
-                            Text(
-                                formatSignedDb(preampDb),
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                color = scheme.primary,
-                            )
-                        }
-                        Slider(
-                            value = preampDb,
-                            onValueChange = { trackViewModel.setEqPreampDb(it) },
-                            valueRange = -12f..12f,
-                            steps = 23,
-                            enabled = eqState.isEnabled,
-                            colors = SliderDefaults.colors(
-                                thumbColor = scheme.primary,
-                                activeTrackColor = scheme.primary,
-                                inactiveTrackColor = scheme.surfaceContainerHighest,
-                            ),
-                        )
-                    }
+                MaterialConnectedRow(index = 0, count = 4) {
+                    EqSliderRow(
+                        label = "Preamp",
+                        valueLabel = formatSignedDb(preampDb),
+                        value = preampDb,
+                        valueRange = -12f..12f,
+                        steps = 23,
+                        enabled = eqState.isEnabled,
+                        onValueChange = { trackViewModel.setEqPreampDb(it) },
+                    )
                 }
-                MaterialConnectedRow(index = 1, count = 3) {
-                    Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text("Bass boost", style = MaterialTheme.typography.bodyLarge, color = scheme.onSurface)
-                            Text(
-                                "${bassBoost / 10}%",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                color = scheme.primary,
-                            )
-                        }
-                        Slider(
-                            value = bassBoost.toFloat(),
-                            onValueChange = { trackViewModel.setBassBoostStrength(it.roundToInt()) },
-                            valueRange = 0f..1000f,
-                            enabled = eqState.isEnabled,
-                            colors = SliderDefaults.colors(
-                                thumbColor = scheme.primary,
-                                activeTrackColor = scheme.primary,
-                                inactiveTrackColor = scheme.surfaceContainerHighest,
-                            ),
-                        )
-                    }
+                MaterialConnectedRow(index = 1, count = 4) {
+                    EqSliderRow(
+                        label = "Global gain",
+                        valueLabel = formatSignedDb(globalGainDb),
+                        value = globalGainDb,
+                        valueRange = -12f..12f,
+                        steps = 23,
+                        enabled = true,
+                        onValueChange = { trackViewModel.setGlobalGainDb(it) },
+                    )
                 }
-                MaterialConnectedRow(index = 2, count = 3) {
-                    Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text("Spatial width", style = MaterialTheme.typography.bodyLarge, color = scheme.onSurface)
-                            Text(
-                                "${virtualizer / 10}%",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                color = scheme.primary,
-                            )
-                        }
-                        Slider(
-                            value = virtualizer.toFloat(),
-                            onValueChange = { trackViewModel.setVirtualizerStrength(it.roundToInt()) },
-                            valueRange = 0f..1000f,
-                            enabled = eqState.isEnabled,
-                            colors = SliderDefaults.colors(
-                                thumbColor = scheme.primary,
-                                activeTrackColor = scheme.primary,
-                                inactiveTrackColor = scheme.surfaceContainerHighest,
-                            ),
-                        )
-                    }
+                MaterialConnectedRow(index = 2, count = 4) {
+                    EqSliderRow(
+                        label = "Bass boost",
+                        valueLabel = "${bassBoost / 10}%",
+                        value = bassBoost.toFloat(),
+                        valueRange = 0f..1000f,
+                        steps = 0,
+                        enabled = eqState.isEnabled,
+                        onValueChange = { trackViewModel.setBassBoostStrength(it.roundToInt()) },
+                    )
+                }
+                MaterialConnectedRow(index = 3, count = 4) {
+                    EqSliderRow(
+                        label = "Spatial width",
+                        valueLabel = "${virtualizer / 10}%",
+                        value = virtualizer.toFloat(),
+                        valueRange = 0f..1000f,
+                        steps = 0,
+                        enabled = eqState.isEnabled,
+                        onValueChange = { trackViewModel.setVirtualizerStrength(it.roundToInt()) },
+                    )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun EqSliderRow(
+    label: String,
+    valueLabel: String,
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    steps: Int,
+    enabled: Boolean,
+    onValueChange: (Float) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(label, style = MaterialTheme.typography.bodyLarge, color = scheme.onSurface)
+            Text(
+                valueLabel,
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = scheme.primary,
+            )
+        }
+        Slider(
+            value = value,
+            onValueChange = onValueChange,
+            valueRange = valueRange,
+            steps = steps,
+            enabled = enabled,
+            colors = SliderDefaults.colors(
+                thumbColor = scheme.primary,
+                activeTrackColor = scheme.primary,
+                inactiveTrackColor = scheme.surfaceContainerHighest,
+            ),
+        )
     }
 }
 
@@ -807,11 +1079,12 @@ private fun EqPresetMiniCard(
                     .height(34.dp),
             ) {
                 val midY = size.height * 0.5f
-                val safe = if (gains.size >= 5) gains.take(5) else List(5) { 0f }
+                val safe = if (gains.isNotEmpty()) gains else List(5) { 0f }
+                val denom = (safe.lastIndex).coerceAtLeast(1).toFloat()
                 val pts = safe.mapIndexed { idx, db ->
                     Offset(
-                        x = (idx.toFloat() / 4f) * size.width,
-                        y = midY - (db / 12f) * (size.height * 0.42f),
+                        x = (idx.toFloat() / denom) * size.width,
+                        y = midY - (db.coerceIn(-12f, 12f) / 12f) * (size.height * 0.42f),
                     )
                 }
                 val path = buildSmoothCurvePath(pts)
@@ -829,6 +1102,19 @@ private fun EqPresetMiniCard(
             }
         }
     }
+}
+
+private fun freqToLogPos(freqHz: Double): Float {
+    val minLog = ln(20.0)
+    val maxLog = ln(20000.0)
+    val f = freqHz.coerceIn(20.0, 20000.0)
+    return ((ln(f) - minLog) / (maxLog - minLog)).toFloat().coerceIn(0f, 1f)
+}
+
+private fun logPosToFreq(normX: Float): Double {
+    val minLog = ln(20.0)
+    val maxLog = ln(20000.0)
+    return exp(minLog + (maxLog - minLog) * normX.coerceIn(0f, 1f).toDouble()).coerceIn(20.0, 20000.0)
 }
 
 private fun buildSmoothCurvePath(points: List<Offset>): Path {

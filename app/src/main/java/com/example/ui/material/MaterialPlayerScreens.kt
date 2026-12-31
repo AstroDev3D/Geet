@@ -553,7 +553,9 @@ fun MaterialFullPlayer(
                                 containerColor = scheme.surfaceContainerHigh.copy(alpha = 0.72f),
                                 contentColor = scheme.onSurface,
                             ),
-                            modifier = Modifier.size(MaterialTokens.minTouchTarget),
+                            modifier = Modifier
+                                .size(MaterialTokens.minTouchTarget)
+                                .testTag("player_collapse_button"),
                         ) {
                             Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Collapse")
                         }

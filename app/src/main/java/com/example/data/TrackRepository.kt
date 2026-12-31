@@ -56,4 +56,6 @@ class TrackRepository(
     suspend fun updatePlaybackPosition(id: Int, position: Long) = trackDao.updatePlaybackPosition(id, position)
     
     suspend fun updateLastPlayed(id: Int, timestamp: Long) = trackDao.updateLastPlayed(id, timestamp)
+
+    suspend fun pruneHistoryOlderThan(cutoffMs: Long): Int = trackDao.pruneHistoryOlderThan(cutoffMs)
 }
