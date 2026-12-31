@@ -373,11 +373,20 @@ fun MaterialSettingsPlacesRoot(
                                         .testTag("settings_category_cover_photo"),
                                     onClick = { placeMotion?.wake(); onNavigateTo(SettingsRoute.COVER_PHOTO) },
                                 )
+                                val activeSources = listOf(
+                                    settings.lyricsEnableZarzLrc,
+                                    settings.lyricsEnableLrcLib,
+                                    settings.lyricsEnableLyricsPlus,
+                                ).count { it }
                                 PlaceTileCard(
-                                    title = "Liquid Glass",
-                                    fact = "Saved for Liquid Glass",
+                                    title = "Lyrics",
+                                    fact = if (settings.lyricsAutoFetchOnline && activeSources > 0) {
+                                        "$activeSources online ${if (activeSources == 1) "source" else "sources"}"
+                                    } else {
+                                        "Local lyrics only"
+                                    },
                                     height = 148.dp,
-                                    route = SettingsRoute.LIQUID_GLASS,
+                                    route = SettingsRoute.LYRICS,
                                     settings = settings,
                                     themeMode = themeMode,
                                     eqEnabled = eqState?.isEnabled == true,
@@ -389,8 +398,8 @@ fun MaterialSettingsPlacesRoot(
                                     onRegisterBounds = onRegisterTileBounds,
                                     modifier = Modifier
                                         .weight(1f)
-                                        .testTag("settings_category_liquid_glass"),
-                                    onClick = { placeMotion?.wake(); onNavigateTo(SettingsRoute.LIQUID_GLASS) },
+                                        .testTag("settings_category_lyrics"),
+                                    onClick = { placeMotion?.wake(); onNavigateTo(SettingsRoute.LYRICS) },
                                 )
                             }
 
@@ -635,6 +644,9 @@ private fun LiveSearchResultRow(
         "appearance_amoled" -> amoledTheme to { themeViewModel.setAmoledTheme(it) }
         "appearance_holiday_snow" -> settings.holidaySnowEnabled to { settingsRepository.setHolidaySnowEnabled(it) }
         "player_auto_fullscreen_lyrics" -> settings.autoFullscreenLyrics to { settingsRepository.setAutoFullscreenLyrics(it) }
+        "lyrics_keep_screen_on" -> settings.lyricsKeepScreenOn to { settingsRepository.setLyricsKeepScreenOn(it) }
+        "lyrics_inline_line" -> settings.playerShowLyricLine to { settingsRepository.setPlayerShowLyricLine(it) }
+        "lyrics_romanization" -> settings.lyricsShowRomanization to { settingsRepository.setLyricsShowRomanization(it) }
         "player_skip_silence" -> settings.skipSilence to { settingsRepository.setSkipSilence(it) }
         "player_confirm_loud_volume" -> settings.confirmLoudVolume to { settingsRepository.setConfirmLoudVolume(it) }
         "player_fine_volume" -> settings.finePlayerVolume to { settingsRepository.setFinePlayerVolume(it) }

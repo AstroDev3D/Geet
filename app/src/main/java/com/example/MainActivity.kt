@@ -228,10 +228,13 @@ class MainActivity : ComponentActivity() {
                 var subRouteOriginTab by remember { mutableIntStateOf(0) }
                 val scope = rememberCoroutineScope()
 
-                val captureBackdropEnabled = !isMaterialMode &&
+                val captureBackdropEnabled = if (isMaterialMode) {
+                    glassAllowed && !reduceBlur
+                } else {
                     glassAllowed &&
-                    glassConfig.anyComponentEnabled &&
-                    glassConfig.style != GlassStyle.TRANSPARENT
+                        glassConfig.anyComponentEnabled &&
+                        glassConfig.style != GlassStyle.TRANSPARENT
+                }
 
                 CompositionLocalProvider(
                     LocalGeetSettings provides geetSettings,

@@ -1,82 +1,30 @@
 package com.example.ui.settings
 
 import android.os.Build
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BlurOn
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.LibraryMusic
-import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RestartAlt
-import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.outlined.BlurOff
 import androidx.compose.material.icons.outlined.Contrast
-import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.LensBlur
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.isSpecified
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.settings.GeetSettingsRepository
-import com.example.data.settings.GeetSettingsState
-import com.example.data.settings.argbIntToColor
 import com.example.ui.components.DevicePerformanceTier
-import com.example.ui.components.GlassEffectConfig
 import com.example.ui.components.GlassStyle
-import com.example.ui.components.LocalAppBackdrop
-import com.example.ui.components.backdrop.backdrops.layerBackdrop
-import com.example.ui.components.backdrop.backdrops.rememberLayerBackdrop
-import com.example.ui.components.glassContentColorFor
 import com.example.ui.components.isGlassSupported
-import com.example.ui.components.liquidGlass
 import com.example.ui.components.rememberDevicePerformanceTier
 import com.example.ui.theme.ThemePreferences
 import kotlin.math.roundToInt
@@ -112,8 +60,8 @@ private val GlassTextSwatches = listOf(
 )
 
 /**
- * Dedicated BeatWave-derived Liquid Glass customization screen with a REAL live
- * `Modifier.liquidGlass` + `LayerBackdrop` interactive preview card at the top.
+ * Dedicated BeatWave-derived Liquid Glass customization screen.
+ * Preview card removed per user request; all engine, style, shader, color, and component controls remain active.
  */
 @Composable
 fun GlassEffectSettingsScreen(
@@ -159,13 +107,6 @@ fun GlassEffectSettingsScreen(
             }
         },
     ) {
-        // 1. REAL LIVE INTERACTIVE LIQUID GLASS PREVIEW
-        LiveLiquidGlassPreviewCard(
-            config = liveConfig,
-            settings = state,
-            reduceBlur = reduceBlur,
-        )
-
         if (!glassSupported) {
             SettingsInfoBanner(
                 title = "Android 12+ Required for Live Backdrop Blur",
@@ -447,282 +388,6 @@ fun GlassEffectSettingsScreen(
                 testTag = "glass_reset_row",
                 onClick = { showResetDialog = true },
             )
-        }
-    }
-}
-
-/**
- * Interactive preview card rendering a genuine `LayerBackdrop` + `Modifier.liquidGlass`
- * miniature Floating Mini Player and Floating Navigation Bar over a rich colorful canvas.
- */
-@Composable
-private fun LiveLiquidGlassPreviewCard(
-    config: GlassEffectConfig,
-    settings: GeetSettingsState,
-    reduceBlur: Boolean,
-) {
-    var activeTab by remember { mutableIntStateOf(0) }
-    val previewBackdrop = rememberLayerBackdrop()
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val primaryColor = MaterialTheme.colorScheme.primary
-
-    val resolvedTint = if (config.surfaceTintColor.isSpecified) {
-        config.surfaceTintColor
-    } else if (isDark) {
-        Color(0xFF1A1A22)
-    } else {
-        Color(0xFFF6F6FA)
-    }
-    val textColor = if (!settings.glassAdaptiveContrast && settings.glassTextArgb != -1L) {
-        argbIntToColor(settings.glassTextArgb)
-    } else {
-        glassContentColorFor(
-            behind = if (isDark) Color(0xFF1B1932) else Color(0xFFDFE6FF),
-            tint = resolvedTint,
-            opacity = config.surfaceOpacity,
-        )
-    }
-
-    val previewMiniConfig = remember(config, settings.glassMiniPlayerEnabled) {
-        if (settings.glassMiniPlayerEnabled && settings.glassGlobalEnabled) {
-            config
-        } else {
-            config.copy(style = GlassStyle.TRANSPARENT, surfaceOpacity = 0.88f)
-        }
-    }
-    val previewNavConfig = remember(config, settings.glassNavBarEnabled) {
-        if (settings.glassNavBarEnabled && settings.glassGlobalEnabled) {
-            config
-        } else {
-            config.copy(style = GlassStyle.TRANSPARENT, surfaceOpacity = 0.88f)
-        }
-    }
-
-    Surface(
-        shape = RoundedCornerShape(28.dp),
-        color = Color(0xFF12121A),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(214.dp)
-            .testTag("liquid_glass_live_preview"),
-    ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            // Vivid layered artwork backdrop recorded by the REAL LayerBackdrop pipeline
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer()
-                    .layerBackdrop(backdrop = previewBackdrop)
-                    .graphicsLayer(),
-            ) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    drawRect(
-                        brush = Brush.linearGradient(
-                            colors = listOf(
-                                Color(0xFF1E1B4B),
-                                Color(0xFF7C3AED),
-                                Color(0xFFEC4899),
-                                Color(0xFFF97316),
-                            ),
-                            start = Offset.Zero,
-                            end = Offset(size.width, size.height),
-                        )
-                    )
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(Color(0xCC38BDF8), Color.Transparent),
-                            center = Offset(size.width * 0.22f, size.height * 0.30f),
-                            radius = size.width * 0.42f,
-                        ),
-                        center = Offset(size.width * 0.22f, size.height * 0.30f),
-                        radius = size.width * 0.42f,
-                    )
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(Color(0xCCFACC15), Color.Transparent),
-                            center = Offset(size.width * 0.82f, size.height * 0.72f),
-                            radius = size.width * 0.38f,
-                        ),
-                        center = Offset(size.width * 0.82f, size.height * 0.72f),
-                        radius = size.width * 0.38f,
-                    )
-                    // High-frequency crisp geometric lines behind the pills so blur & refraction are unmistakable
-                    val stripeCount = 10
-                    val step = size.width / stripeCount
-                    for (i in 0..stripeCount) {
-                        drawLine(
-                            color = Color.White.copy(alpha = 0.20f),
-                            start = Offset(i * step, 0f),
-                            end = Offset(i * step - 48f, size.height),
-                            strokeWidth = 3f,
-                        )
-                    }
-                }
-            }
-
-            // Live badge at top-left
-            Surface(
-                shape = CircleShape,
-                color = Color.Black.copy(alpha = 0.42f),
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(12.dp),
-            ) {
-                Text(
-                    text = "LIVE PREVIEW · ${if (reduceBlur) "REDUCED" else config.style.name}",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.6.sp,
-                    ),
-                    color = Color.White,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                )
-            }
-
-            // Real Modifier.liquidGlass surfaces sampling previewBackdrop
-            CompositionLocalProvider(LocalAppBackdrop provides previewBackdrop) {
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    // Miniature Floating Mini Player using real Modifier.liquidGlass
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(54.dp)
-                            .liquidGlass(
-                                config = previewMiniConfig,
-                                shape = RoundedCornerShape(24.dp),
-                                applyEdgeEffects = true,
-                                highlightAlpha = config.highlightOpacity.coerceIn(0.15f, 0.9f),
-                            )
-                            .padding(horizontal = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(
-                                    Brush.linearGradient(
-                                        listOf(Color(0xFFEC4899), Color(0xFF6366F1))
-                                    )
-                                ),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.MusicNote,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Midnight Resonance",
-                                color = textColor,
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = "GEET Liquid Glass",
-                                color = textColor.copy(alpha = 0.72f),
-                                style = MaterialTheme.typography.labelSmall,
-                                maxLines = 1,
-                            )
-                        }
-                        Icon(
-                            imageVector = Icons.Default.PlayArrow,
-                            contentDescription = null,
-                            tint = textColor,
-                            modifier = Modifier.size(22.dp),
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Icon(
-                            imageVector = Icons.Default.SkipNext,
-                            contentDescription = null,
-                            tint = textColor,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-
-                    // Miniature Floating Navigation Bar with clickable interactive puck
-                    val previewTabs = listOf(
-                        Icons.Default.Home to "Home",
-                        Icons.Default.LibraryMusic to "Library",
-                        Icons.Outlined.FavoriteBorder to "Liked",
-                    )
-                    val puckBase = if (config.puckColor.isSpecified) config.puckColor else primaryColor
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(54.dp)
-                            .liquidGlass(
-                                config = previewNavConfig,
-                                shape = CircleShape,
-                                applyEdgeEffects = true,
-                                highlightAlpha = config.highlightOpacity.coerceIn(0.15f, 0.9f),
-                            )
-                            .padding(4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        previewTabs.forEachIndexed { index, (tabIcon, tabLabel) ->
-                            val selected = index == activeTab
-                            val tabBg by animateColorAsState(
-                                targetValue = if (selected) {
-                                    puckBase.copy(alpha = (0.34f * config.puckOpacity).coerceIn(0.12f, 0.65f))
-                                } else {
-                                    Color.Transparent
-                                },
-                                label = "previewPuck_$index",
-                            )
-                            Row(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxSize()
-                                    .clip(CircleShape)
-                                    .background(tabBg, CircleShape)
-                                    .let { m ->
-                                        if (selected) {
-                                            m.border(
-                                                0.8.dp,
-                                                Color.White.copy(alpha = 0.42f * config.puckOpacity),
-                                                CircleShape,
-                                            )
-                                        } else {
-                                            m
-                                        }
-                                    }
-                                    .clickable { activeTab = index },
-                                horizontalArrangement = Arrangement.Center,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(
-                                    imageVector = tabIcon,
-                                    contentDescription = tabLabel,
-                                    tint = if (selected) textColor else textColor.copy(alpha = 0.68f),
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Spacer(modifier = Modifier.width(5.dp))
-                                Text(
-                                    text = tabLabel,
-                                    color = if (selected) textColor else textColor.copy(alpha = 0.68f),
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    ),
-                                    maxLines = 1,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
         }
     }
 }

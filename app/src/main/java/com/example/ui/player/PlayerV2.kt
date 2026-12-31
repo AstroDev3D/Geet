@@ -171,6 +171,7 @@ import com.example.ui.PEAR_EQ_PRESETS
 import com.example.ui.glass.glassSource
 import com.example.ui.glass.rememberGlassBackdrop
 import com.example.ui.AddToPlaylistDialog
+import com.example.ui.LyricsUiState
 import com.example.ui.RepeatMode
 import com.example.ui.SyncedLyricLine
 import com.example.ui.TrackViewModel
@@ -444,8 +445,12 @@ fun PlayerV2(
                                         Spacer(Modifier.width(10.dp))
                                     }
                                 }
+                                val v2LyricsState by trackViewModel.activeLyricsState.collectAsStateWithLifecycle()
+                                val v2Loaded = v2LyricsState as? LyricsUiState.Loaded
                                 PearLyricsPanel(
-                                    rawLyrics = track.lyrics,
+                                    rawLyrics = v2Loaded?.rawText ?: track.lyrics,
+                                    sourceLabel = v2Loaded?.sourceLabel,
+                                    isLoading = v2LyricsState is LyricsUiState.Loading,
                                     positionMs = positionMs,
                                     isPlaying = isPlaying,
                                     trackTitle = track.title,
@@ -1245,9 +1250,15 @@ internal fun PearLyricsPanel(
     trackTitle: String,
     trackArtist: String,
     onSeek: (Long) -> Unit,
+    sourceLabel: String? = null,
+    isLoading: Boolean = false,
 ) {
     val context = LocalContext.current
-    val alignPref = LocalGeetSettings.current.lyricsAlignment
+    val geetSettings = LocalGeetSettings.current
+    val alignPref = geetSettings.lyricsAlignment
+    val textScale = geetSettings.lyricsTextScale.coerceIn(0.75f, 1.50f)
+    val adjustedPosMs = (positionMs + geetSettings.lyricsOffsetMs).coerceAtLeast(0L)
+    val sourceCredit = sourceLabel?.takeIf { it.isNotBlank() && it != "Embedded" }
     val textAlign = when (alignPref) {
         LyricsAlignment.START -> TextAlign.Start
         LyricsAlignment.CENTER -> TextAlign.Center
@@ -1261,7 +1272,15 @@ internal fun PearLyricsPanel(
 
     if (rawLyrics.isNullOrBlank()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text("Lyrics aren't available for this song.", style = AppTheme.type.body, color = PearDim)
+            if (isLoading) {
+                androidx.compose.material3.CircularProgressIndicator(
+                    color = Color.White.copy(alpha = 0.85f),
+                    strokeWidth = 2.5.dp,
+                    modifier = Modifier.size(28.dp),
+                )
+            } else {
+                Text("Lyrics aren't available for this song.", style = AppTheme.type.body, color = PearDim)
+            }
         }
         return
     }
@@ -1272,18 +1291,29 @@ internal fun PearLyricsPanel(
             item {
                 Text(
                     rawLyrics,
-                    style = PearLyricStyle.copy(fontSize = 24.sp, lineHeight = 32.sp),
+                    style = PearLyricStyle.copy(fontSize = (24f * textScale).sp, lineHeight = (32f * textScale).sp),
                     color = Color.White.copy(alpha = 0.90f),
                     textAlign = textAlign,
                 )
+            }
+            if (sourceCredit != null) {
+                item {
+                    Text(
+                        "Lyrics via $sourceCredit",
+                        style = AppTheme.type.caption2,
+                        color = PearDim,
+                        textAlign = textAlign,
+                        modifier = Modifier.fillMaxWidth().padding(top = 18.dp),
+                    )
+                }
             }
         }
         return
     }
 
-    // Smooth 60/120fps frame clock anchored to ExoPlayer's positionMs (identical to Pear Music)
-    var smoothPos by remember { mutableLongStateOf(positionMs) }
-    val anchor = remember(positionMs, isPlaying) { positionMs to SystemClock.uptimeMillis() }
+    // Smooth 60/120fps frame clock anchored to ExoPlayer's adjustedPosMs (identical to Pear Music)
+    var smoothPos by remember { mutableLongStateOf(adjustedPosMs) }
+    val anchor = remember(adjustedPosMs, isPlaying) { adjustedPosMs to SystemClock.uptimeMillis() }
     LaunchedEffect(anchor, isPlaying) {
         smoothPos = anchor.first
         if (!isPlaying) return@LaunchedEffect
@@ -1361,10 +1391,26 @@ internal fun PearLyricsPanel(
                 }
                 Text(
                     text = annotated,
-                    style = PearLyricStyle,
+                    style = PearLyricStyle.copy(
+                        fontSize = (30f * textScale).sp,
+                        lineHeight = (37f * textScale).sp,
+                    ),
                     color = Color.White.copy(alpha = alpha),
                     textAlign = textAlign,
                     modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+        if (sourceCredit != null) {
+            item(key = "pear_lyrics_source_credit") {
+                Text(
+                    text = "Lyrics via $sourceCredit",
+                    style = AppTheme.type.caption2,
+                    color = PearDim,
+                    textAlign = textAlign,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 18.dp),
                 )
             }
         }

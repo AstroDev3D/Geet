@@ -39,12 +39,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -77,6 +80,7 @@ import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
@@ -103,11 +107,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -127,12 +134,14 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.Track
 import com.example.data.settings.LocalGeetSettings
 import com.example.data.settings.LyricsAlignment
+import com.example.ui.LyricsUiState
 import com.example.ui.RepeatMode
 import com.example.ui.SyncedLyricLine
 import com.example.ui.TrackCover
@@ -190,6 +199,7 @@ fun MaterialFullPlayer(
     val sleepMin by trackViewModel.sleepTimerMinutesLeft.collectAsStateWithLifecycle()
     val sleepEndOfSong by trackViewModel.sleepTimerEndOfSong.collectAsStateWithLifecycle()
     val outputName by trackViewModel.activeOutputDeviceName.collectAsStateWithLifecycle()
+    val lyricsState by trackViewModel.activeLyricsState.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
     val view = LocalView.current
@@ -219,7 +229,7 @@ fun MaterialFullPlayer(
     val baseScheme = MaterialTheme.colorScheme
     val isDark = baseScheme.surface.luminance() < 0.5f
     val artPalette = rememberArtworkPalette(context, track.coverUrl, baseScheme.primary)
-    val targetScheme = remember(useDynamicColors, artPalette.dominant, isDark, baseScheme) {
+    val targetScheme = remember(track.id, track.coverUrl, useDynamicColors, artPalette.dominant, isDark, baseScheme) {
         if (useDynamicColors && track.coverUrl.isNotBlank() && artPalette.dominant != baseScheme.primary) {
             buildSeededMaterialColorScheme(artPalette.dominant, darkTheme = isDark)
         } else {
@@ -310,7 +320,7 @@ fun MaterialFullPlayer(
         onDispose { runCatching { context.contentResolver.unregisterContentObserver(observer) } }
     }
 
-    val keepScreenOn = geetSettings.keepScreenOnPlayer
+    val keepScreenOn = geetSettings.keepScreenOnPlayer || (inlineLyricsOpen && geetSettings.lyricsKeepScreenOn)
     val isSheetExpanded = sheetState?.isExpanded ?: true
     DisposableEffect(context, keepScreenOn, isSheetExpanded) {
         val activity = generateSequence(context) { (it as? ContextWrapper)?.baseContext }
@@ -348,26 +358,32 @@ fun MaterialFullPlayer(
         }
     }
 
-    val parsedLyrics = remember(track.lyrics) {
-        val raw = track.lyrics?.trim().orEmpty()
+    val loadedLyrics = lyricsState as? LyricsUiState.Loaded
+    val resolvedLyricsText = loadedLyrics?.rawText ?: track.lyrics
+    val resolvedLyricsSource = loadedLyrics?.sourceLabel?.takeIf { it.isNotBlank() && it != "Embedded" }
+    val adjustedPositionMs = (positionMs + geetSettings.lyricsOffsetMs).coerceAtLeast(0L)
+    val statusBarTopDp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+
+    val parsedLyrics = remember(resolvedLyricsText) {
+        val raw = resolvedLyricsText?.trim().orEmpty()
         if (raw.isEmpty()) emptyList() else parseLrc(raw)
     }
-    val hasLyrics = !track.lyrics.isNullOrBlank()
-    val activeLyricIndex = remember(parsedLyrics, positionMs) {
+    val hasLyrics = !resolvedLyricsText.isNullOrBlank()
+    val activeLyricIndex = remember(parsedLyrics, adjustedPositionMs) {
         if (parsedLyrics.isEmpty()) -1
-        else parsedLyrics.indexOfLast { it.startTimeMs <= positionMs }.coerceAtLeast(0)
+        else parsedLyrics.indexOfLast { it.startTimeMs <= adjustedPositionMs }.coerceAtLeast(0)
     }
     val currentLyricLine = if (activeLyricIndex in parsedLyrics.indices) parsedLyrics[activeLyricIndex] else null
     val nextLyricStartMs = if (activeLyricIndex >= 0 && activeLyricIndex + 1 in parsedLyrics.indices) {
         parsedLyrics[activeLyricIndex + 1].startTimeMs
     } else {
-        track.durationMs.coerceAtLeast(positionMs + 3000L)
+        track.durationMs.coerceAtLeast(adjustedPositionMs + 3000L)
     }
-    val lyricLineProgress = remember(currentLyricLine, positionMs, nextLyricStartMs) {
+    val lyricLineProgress = remember(currentLyricLine, adjustedPositionMs, nextLyricStartMs) {
         if (currentLyricLine == null) 0f
         else {
             val span = (nextLyricStartMs - currentLyricLine.startTimeMs).coerceAtLeast(500L)
-            ((positionMs - currentLyricLine.startTimeMs).toFloat() / span.toFloat()).coerceIn(0f, 1f)
+            ((adjustedPositionMs - currentLyricLine.startTimeMs).toFloat() / span.toFloat()).coerceIn(0f, 1f)
         }
     }
 
@@ -454,13 +470,13 @@ fun MaterialFullPlayer(
                                 .graphicsLayer { alpha = if (hideFullArtworkDuringFlight) 0f else 1f },
                         ) {
                             AnimatedContent(
-                                targetState = track.coverUrl,
+                                targetState = track.id to track.coverUrl,
                                 transitionSpec = {
                                     if (reduceMotion) fadeIn(snap()) togetherWith fadeOut(snap())
                                     else fadeIn(tween(380)) togetherWith fadeOut(tween(320))
                                 },
                                 label = "matFullCoverCrossfade",
-                            ) { cover ->
+                            ) { (_, cover) ->
                                 TrackCover(
                                     coverUrl = cover,
                                     contentDescription = "${track.title} album art",
@@ -517,6 +533,48 @@ fun MaterialFullPlayer(
                         surfaceColor = scheme.surface,
                         surfaceTintAlpha = if (isDark) 0.78f else 0.84f,
                         modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+
+            // Full-bleed lyrics layer extends behind top chevron / 3-dot buttons with soft DstIn fade
+            if (inlineLyricsOpen) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 22.dp)
+                        .graphicsLayer {
+                            alpha = chromeAlpha * playerAlpha
+                            translationY = chromeSlideY
+                        },
+                ) {
+                    val dockSpaceBottom = if (lyricsControlsHidden) 16.dp else 292.dp
+                    MaterialLyricsPanel(
+                        rawLyrics = resolvedLyricsText,
+                        sourceLabel = resolvedLyricsSource,
+                        isLoading = lyricsState is LyricsUiState.Loading,
+                        positionMs = adjustedPositionMs,
+                        alignment = geetSettings.lyricsAlignment,
+                        textScale = geetSettings.lyricsTextScale,
+                        showRomanization = geetSettings.lyricsShowRomanization,
+                        controlsHidden = lyricsControlsHidden,
+                        topContentPadding = statusBarTopDp + 56.dp,
+                        bottomContentPadding = if (lyricsControlsHidden) 72.dp else 96.dp,
+                        onInteraction = {
+                            lyricsControlsHidden = false
+                            lyricsInteractionSeq++
+                        },
+                        onOpenOptions = { menuInitialPage = SongMenuPage.LYRICS_SETTINGS },
+                        onRetryFetch = { trackViewModel.retryFetchLyrics() },
+                        onSeek = {
+                            lyricsControlsHidden = false
+                            lyricsInteractionSeq++
+                            trackViewModel.seekToMs(it)
+                        },
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(bottom = dockSpaceBottom),
                     )
                 }
             }
@@ -586,40 +644,12 @@ fun MaterialFullPlayer(
                     }
                 }
 
-                // Upper stage: full-bleed cover showcase OR Inline Expanded Lyrics
-                Box(
+                // Upper stage spacer (lyrics render behind header above when inlineLyricsOpen == true)
+                Spacer(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth(),
-                ) {
-                    AnimatedContent(
-                        targetState = inlineLyricsOpen,
-                        transitionSpec = { fadeIn(tween(240)) togetherWith fadeOut(tween(180)) },
-                        label = "playerInlineLyrics",
-                    ) { expanded ->
-                        if (expanded) {
-                            MaterialLyricsPanel(
-                                rawLyrics = track.lyrics,
-                                positionMs = positionMs,
-                                alignment = geetSettings.lyricsAlignment,
-                                controlsHidden = lyricsControlsHidden,
-                                onInteraction = {
-                                    lyricsControlsHidden = false
-                                    lyricsInteractionSeq++
-                                },
-                                onOpenOptions = { menuInitialPage = SongMenuPage.LYRICS_SETTINGS },
-                                onSeek = {
-                                    lyricsControlsHidden = false
-                                    lyricsInteractionSeq++
-                                    trackViewModel.seekToMs(it)
-                                },
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                        } else {
-                            Spacer(Modifier.fillMaxSize())
-                        }
-                    }
-                }
+                )
 
                 // Bottom live player controls dock (auto-fades after 5s idle in lyrics mode)
                 AnimatedVisibility(
@@ -676,12 +706,12 @@ fun MaterialFullPlayer(
                             }
                         }
 
-                        // Single-line tappable inline lyric preview (`••• >` when instrumental/empty)
-                        if (!inlineLyricsOpen) {
+                        // Single-line tappable inline lyric preview (respects playerShowLyricLine toggle)
+                        if (!inlineLyricsOpen && geetSettings.playerShowLyricLine) {
                             Spacer(Modifier.height(8.dp))
                             val previewText = if (hasLyrics) {
                                 currentLyricLine?.text?.takeIf { it.isNotBlank() }
-                                    ?: track.lyrics?.lineSequence()?.firstOrNull { it.isNotBlank() }.orEmpty()
+                                    ?: resolvedLyricsText?.lineSequence()?.firstOrNull { it.isNotBlank() }.orEmpty()
                             } else {
                                 ""
                             }
@@ -720,8 +750,11 @@ fun MaterialFullPlayer(
                                         )
                                     } else {
                                         Text(
-                                            text = "•••",
-                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = 2.sp),
+                                            text = if (lyricsState is LyricsUiState.Loading) "Finding lyrics…" else "•••",
+                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                letterSpacing = if (lyricsState is LyricsUiState.Loading) 0.sp else 2.sp,
+                                            ),
                                             color = scheme.onSurfaceVariant,
                                             modifier = Modifier.weight(1f),
                                         )
@@ -1306,17 +1339,25 @@ private fun MaterialExpressiveVolumeRow(
 @Composable
 private fun MaterialLyricsPanel(
     rawLyrics: String?,
+    sourceLabel: String?,
+    isLoading: Boolean,
     positionMs: Long,
     alignment: LyricsAlignment,
+    textScale: Float,
+    showRomanization: Boolean,
     controlsHidden: Boolean,
+    topContentPadding: Dp,
+    bottomContentPadding: Dp,
     onInteraction: () -> Unit,
     onOpenOptions: () -> Unit,
+    onRetryFetch: () -> Unit,
     onSeek: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
+    val safeScale = textScale.coerceIn(0.75f, 1.50f)
     val lines = remember(rawLyrics) {
         val text = rawLyrics?.trim().orEmpty()
         if (text.isEmpty()) emptyList() else parseLrc(text)
@@ -1333,11 +1374,39 @@ private fun MaterialLyricsPanel(
                 .pointerInput(Unit) { detectTapGestures { onInteraction() } },
             contentAlignment = Alignment.Center,
         ) {
-            MaterialEmptyState(
-                icon = Icons.Rounded.FormatQuote,
-                title = "No lyrics available",
-                message = "Add synced LRC or plain lyrics to this audio file's metadata to follow along.",
-            )
+            if (isLoading) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    CircularProgressIndicator(
+                        color = scheme.primary,
+                        strokeWidth = 3.dp,
+                        modifier = Modifier.size(32.dp),
+                    )
+                    Text(
+                        text = "Searching lyrics…",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = scheme.onSurfaceVariant,
+                    )
+                }
+            } else {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    MaterialEmptyState(
+                        icon = Icons.Rounded.FormatQuote,
+                        title = "No lyrics available",
+                        message = "Add synced LRC metadata or enable online sources (Zarz-LRC, LRCLIB, LyricsPlus) in Settings → Lyrics.",
+                    )
+                    FilledTonalButton(onClick = onRetryFetch, shape = CircleShape) {
+                        Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Try again")
+                    }
+                }
+            }
         }
         return
     }
@@ -1367,6 +1436,21 @@ private fun MaterialLyricsPanel(
         LyricsAlignment.END -> TextAlign.End
     }
 
+    val lyricsFadeMask = Modifier
+        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+        .drawWithContent {
+            drawContent()
+            drawRect(
+                brush = Brush.verticalGradient(
+                    0.00f to Color.Transparent,
+                    0.14f to Color.Black,
+                    0.82f to Color.Black,
+                    1.00f to Color.Transparent,
+                ),
+                blendMode = BlendMode.DstIn,
+            )
+        }
+
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -1376,9 +1460,11 @@ private fun MaterialLyricsPanel(
     ) {
         LazyColumn(
             state = listState,
-            contentPadding = PaddingValues(top = 28.dp, bottom = if (controlsHidden) 56.dp else 92.dp),
+            contentPadding = PaddingValues(top = topContentPadding, bottom = bottomContentPadding),
             verticalArrangement = Arrangement.spacedBy(20.dp),
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .then(lyricsFadeMask),
         ) {
             if (lines.isNotEmpty()) {
                 itemsIndexed(lines, key = { idx, line -> "${idx}_${line.startTimeMs}" }) { idx, line ->
@@ -1388,6 +1474,8 @@ private fun MaterialLyricsPanel(
                         isPast = idx < activeIdx,
                         positionMs = positionMs,
                         textAlign = textAlign,
+                        textScale = safeScale,
+                        showRomanization = showRomanization,
                         onClick = {
                             userScrolled = false
                             onSeek(line.startTimeMs)
@@ -1399,8 +1487,9 @@ private fun MaterialLyricsPanel(
                     Text(
                         text = text,
                         style = MaterialTheme.typography.headlineSmall.copy(
+                            fontSize = (22f * safeScale).sp,
                             fontWeight = FontWeight.SemiBold,
-                            lineHeight = 32.sp,
+                            lineHeight = (30f * safeScale).sp,
                         ),
                         color = scheme.onSurface.copy(alpha = 0.88f),
                         textAlign = textAlign,
@@ -1410,42 +1499,30 @@ private fun MaterialLyricsPanel(
                     )
                 }
             }
+
+            if (!sourceLabel.isNullOrBlank()) {
+                item(key = "material_lyrics_source_credit") {
+                    Text(
+                        text = "Lyrics via $sourceLabel",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = scheme.onSurfaceVariant.copy(alpha = 0.65f),
+                        textAlign = textAlign,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp),
+                    )
+                }
+            }
         }
 
-        // Top soft fade dissolve behind header/status bar
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxWidth()
-                .height(34.dp)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(scheme.surface.copy(alpha = 0.88f), Color.Transparent),
-                    ),
-                ),
-        )
-
-        // Bottom fade gradient so floating "Sync Lyrics" pill never obscures active text
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .height(72.dp)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Color.Transparent, scheme.surface.copy(alpha = 0.88f)),
-                    ),
-                ),
-        )
-
-        // Floating 48dp circular tonal Lyrics Options / Translate button on right edge
+        // Floating 48dp circular tonal Lyrics Options button on right edge
         AnimatedVisibility(
             visible = !controlsHidden,
             enter = fadeIn(tween(180)),
             exit = fadeOut(tween(180)),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(bottom = 12.dp),
+                .padding(bottom = 16.dp),
         ) {
             FilledTonalIconButton(
                 onClick = {
@@ -1453,7 +1530,7 @@ private fun MaterialLyricsPanel(
                     onOpenOptions()
                 },
                 colors = IconButtonDefaults.filledTonalIconButtonColors(
-                    containerColor = scheme.surfaceContainerHighest.copy(alpha = 0.90f),
+                    containerColor = scheme.surfaceContainerHighest.copy(alpha = 0.88f),
                     contentColor = scheme.onSurface,
                 ),
                 modifier = Modifier.size(48.dp),
@@ -1462,6 +1539,7 @@ private fun MaterialLyricsPanel(
             }
         }
 
+        // Floating "Sync Lyrics" pill positioned cleanly above the bottom alpha fade
         if (lines.isNotEmpty() && userScrolled) {
             FilledTonalButton(
                 onClick = {
@@ -1478,7 +1556,7 @@ private fun MaterialLyricsPanel(
                 ),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 12.dp),
+                    .padding(bottom = 16.dp),
             ) {
                 Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
@@ -1495,6 +1573,8 @@ private fun MaterialLyricRow(
     isPast: Boolean,
     positionMs: Long,
     textAlign: TextAlign,
+    textScale: Float,
+    showRomanization: Boolean,
     onClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -1513,6 +1593,7 @@ private fun MaterialLyricRow(
         label = "matLyricScale",
     )
 
+    val safeScale = textScale.coerceIn(0.75f, 1.50f)
     val displayText = if (isActive && line.words.isNotEmpty()) {
         buildAnnotatedString {
             line.words.forEach { w ->
@@ -1528,14 +1609,20 @@ private fun MaterialLyricRow(
             }
         }
     } else {
-        buildAnnotatedString { append(line.text) }
+        val rawLine = if (!showRomanization && line.text.contains(" / ")) {
+            line.text.substringBefore(" / ").trim()
+        } else {
+            line.text
+        }
+        buildAnnotatedString { append(rawLine) }
     }
 
     Text(
         text = displayText,
         style = MaterialTheme.typography.headlineSmall.copy(
+            fontSize = (22f * safeScale).sp,
             fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.SemiBold,
-            lineHeight = 32.sp,
+            lineHeight = (30f * safeScale).sp,
         ),
         color = if (isActive) scheme.onSurface else scheme.onSurfaceVariant,
         textAlign = textAlign,

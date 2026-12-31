@@ -318,6 +318,46 @@ class GeetSettingsRepository private constructor(
         it[SettingsPreferenceKeys.AutoFullscreenLyricsKey] = enabled
     }
 
+    fun setLyricsTextScale(scale: Float) = update {
+        it[SettingsPreferenceKeys.LyricsTextScaleKey] = scale.coerceIn(0.75f, 1.50f)
+    }
+
+    fun setLyricsKeepScreenOn(enabled: Boolean) = update {
+        it[SettingsPreferenceKeys.LyricsKeepScreenOnKey] = enabled
+    }
+
+    fun setLyricsOffsetMs(offsetMs: Int) = update {
+        it[SettingsPreferenceKeys.LyricsOffsetMsKey] = offsetMs.coerceIn(-5000, 5000)
+    }
+
+    fun setPlayerShowLyricLine(enabled: Boolean) = update {
+        it[SettingsPreferenceKeys.PlayerShowLyricLineKey] = enabled
+    }
+
+    fun setLyricsShowRomanization(enabled: Boolean) = update {
+        it[SettingsPreferenceKeys.LyricsShowRomanizationKey] = enabled
+    }
+
+    fun setLyricsPreferSynced(enabled: Boolean) = update {
+        it[SettingsPreferenceKeys.LyricsPreferSyncedKey] = enabled
+    }
+
+    fun setLyricsAutoFetchOnline(enabled: Boolean) = update {
+        it[SettingsPreferenceKeys.LyricsAutoFetchOnlineKey] = enabled
+    }
+
+    fun setLyricsEnableZarzLrc(enabled: Boolean) = update {
+        it[SettingsPreferenceKeys.LyricsEnableZarzLrcKey] = enabled
+    }
+
+    fun setLyricsEnableLrcLib(enabled: Boolean) = update {
+        it[SettingsPreferenceKeys.LyricsEnableLrcLibKey] = enabled
+    }
+
+    fun setLyricsEnableLyricsPlus(enabled: Boolean) = update {
+        it[SettingsPreferenceKeys.LyricsEnableLyricsPlusKey] = enabled
+    }
+
     fun setSkipSilence(enabled: Boolean) = update {
         it[SettingsPreferenceKeys.SkipSilenceKey] = enabled
     }
@@ -443,6 +483,16 @@ class GeetSettingsRepository private constructor(
                 lyricsAlignment = parseEnum(prefs[SettingsPreferenceKeys.LyricsAlignmentKey], defaults.lyricsAlignment),
                 holidaySnowEnabled = prefs[SettingsPreferenceKeys.HolidaySnowEnabledKey] ?: defaults.holidaySnowEnabled,
                 autoFullscreenLyrics = prefs[SettingsPreferenceKeys.AutoFullscreenLyricsKey] ?: defaults.autoFullscreenLyrics,
+                lyricsTextScale = (prefs[SettingsPreferenceKeys.LyricsTextScaleKey] ?: defaults.lyricsTextScale).coerceIn(0.75f, 1.50f),
+                lyricsKeepScreenOn = prefs[SettingsPreferenceKeys.LyricsKeepScreenOnKey] ?: defaults.lyricsKeepScreenOn,
+                lyricsOffsetMs = (prefs[SettingsPreferenceKeys.LyricsOffsetMsKey] ?: defaults.lyricsOffsetMs).coerceIn(-5000, 5000),
+                playerShowLyricLine = prefs[SettingsPreferenceKeys.PlayerShowLyricLineKey] ?: defaults.playerShowLyricLine,
+                lyricsShowRomanization = prefs[SettingsPreferenceKeys.LyricsShowRomanizationKey] ?: defaults.lyricsShowRomanization,
+                lyricsPreferSynced = prefs[SettingsPreferenceKeys.LyricsPreferSyncedKey] ?: defaults.lyricsPreferSynced,
+                lyricsAutoFetchOnline = prefs[SettingsPreferenceKeys.LyricsAutoFetchOnlineKey] ?: defaults.lyricsAutoFetchOnline,
+                lyricsEnableZarzLrc = prefs[SettingsPreferenceKeys.LyricsEnableZarzLrcKey] ?: defaults.lyricsEnableZarzLrc,
+                lyricsEnableLrcLib = prefs[SettingsPreferenceKeys.LyricsEnableLrcLibKey] ?: defaults.lyricsEnableLrcLib,
+                lyricsEnableLyricsPlus = prefs[SettingsPreferenceKeys.LyricsEnableLyricsPlusKey] ?: defaults.lyricsEnableLyricsPlus,
 
                 hidePlayerVolumeBar = prefs[SettingsPreferenceKeys.HidePlayerVolumeBarKey] ?: defaults.hidePlayerVolumeBar,
                 compactMiniPlayer = prefs[SettingsPreferenceKeys.CompactMiniPlayerKey] ?: defaults.compactMiniPlayer,

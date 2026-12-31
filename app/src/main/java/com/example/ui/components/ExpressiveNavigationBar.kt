@@ -56,6 +56,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
@@ -71,6 +72,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.example.ui.components.backdrop.drawBackdrop
+import com.example.ui.components.backdrop.effects.blur
+import com.example.ui.components.backdrop.effects.colorControls
 import com.example.ui.theme.MaterialTokens
 import com.example.ui.theme.materialNavPillColors
 import com.example.ui.utils.LocalAnimationSpeed
@@ -109,15 +113,27 @@ fun ExpressiveNavigationBar(
     val reduceMotion = LocalReduceMotion.current
     val animSpeed = LocalAnimationSpeed.current
     val haptics = LocalHapticFeedback.current
+    val appBackdrop = LocalAppBackdrop.current
     val effectiveMinimized = showNavigationBar && showPlayerAccessory && isMinimized && !reduceMotion
 
     val activeIdx = (highlightTabIndex ?: pagerState.currentPage).coerceIn(0, (items.size - 1).coerceAtLeast(0))
-    val barBg = if (isReducedTransparency) {
+    val useFrostedGlass = appBackdrop != null &&
+        !isReducedTransparency &&
+        android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+    val barBg = if (useFrostedGlass) {
+        scheme.surfaceContainerHigh.copy(alpha = 0.56f)
+    } else if (isReducedTransparency) {
         scheme.surfaceContainerHigh
     } else {
-        scheme.surfaceContainerHigh.copy(alpha = 0.88f)
+        scheme.surfaceContainerHigh.copy(alpha = 0.94f)
     }
     val (pillBg, pillFg) = remember(scheme) { materialNavPillColors(scheme) }
+
+    val rimColor = if (useFrostedGlass) {
+        Color.White.copy(alpha = if (scheme.surface.luminance() < 0.5f) 0.16f else 0.58f)
+    } else {
+        scheme.outlineVariant.copy(alpha = 0.45f)
+    }
 
     val capsuleModifier = Modifier
         .shadow(
@@ -126,9 +142,27 @@ fun ExpressiveNavigationBar(
             ambientColor = Color.Black.copy(alpha = 0.14f),
             spotColor = Color.Black.copy(alpha = 0.18f),
         )
-        .clip(CircleShape)
-        .background(barBg, CircleShape)
-        .border(0.75.dp, scheme.outlineVariant.copy(alpha = 0.45f), CircleShape)
+        .let { base ->
+            if (useFrostedGlass) {
+                base.drawBackdrop(
+                    backdrop = appBackdrop,
+                    shape = { CircleShape },
+                    effects = {
+                        colorControls(saturation = 1.25f)
+                        blur(24.dp.toPx())
+                    },
+                    onDrawSurface = {
+                        drawRect(color = barBg, size = size)
+                    },
+                    backdropScale = 0.5f,
+                )
+            } else {
+                base
+                    .clip(CircleShape)
+                    .background(barBg, CircleShape)
+            }
+        }
+        .border(0.75.dp, rimColor, CircleShape)
 
     AnimatedContent(
         targetState = effectiveMinimized,

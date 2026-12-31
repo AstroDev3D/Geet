@@ -55,6 +55,16 @@ object SettingsPreferenceKeys {
     val LyricsAlignmentKey = stringPreferencesKey("lyrics_alignment")
     val HolidaySnowEnabledKey = booleanPreferencesKey("holiday_snow_enabled")
     val AutoFullscreenLyricsKey = booleanPreferencesKey("auto_fullscreen_lyrics")
+    val LyricsTextScaleKey = floatPreferencesKey("lyrics_text_scale")
+    val LyricsKeepScreenOnKey = booleanPreferencesKey("lyrics_keep_screen_on")
+    val LyricsOffsetMsKey = intPreferencesKey("lyrics_offset_ms")
+    val PlayerShowLyricLineKey = booleanPreferencesKey("player_show_lyric_line")
+    val LyricsShowRomanizationKey = booleanPreferencesKey("lyrics_show_romanization")
+    val LyricsPreferSyncedKey = booleanPreferencesKey("lyrics_prefer_synced")
+    val LyricsAutoFetchOnlineKey = booleanPreferencesKey("lyrics_auto_fetch_online")
+    val LyricsEnableZarzLrcKey = booleanPreferencesKey("lyrics_enable_zarz_lrc")
+    val LyricsEnableLrcLibKey = booleanPreferencesKey("lyrics_enable_lrclib")
+    val LyricsEnableLyricsPlusKey = booleanPreferencesKey("lyrics_enable_lyrics_plus")
 
     // Player & Audio
     val HidePlayerVolumeBarKey = booleanPreferencesKey("hide_player_volume_bar")

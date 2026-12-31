@@ -1030,10 +1030,12 @@ fun SyncedLyricLineView(
     line: SyncedLyricLine,
     isCurrentLine: Boolean,
     positionMs: Long,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    textScale: Float = 1.0f,
 ) {
     val activeColor = Color.White
     val inactiveColor = Color.White.copy(alpha = 0.38f)
+    val safeScale = textScale.coerceIn(0.75f, 1.50f)
 
     if (line.words.isNotEmpty()) {
         FlowRow(
@@ -1071,7 +1073,7 @@ fun SyncedLyricLineView(
                     )
                 }
 
-                val fontSize = if (isCurrentLine) 24.sp else 18.sp
+                val fontSize = ((if (isCurrentLine) 24f else 18f) * safeScale).sp
                 val fontWeight = if (isCurrentLine) FontWeight.ExtraBold else FontWeight.SemiBold
 
                 Text(
@@ -1089,7 +1091,7 @@ fun SyncedLyricLineView(
         Text(
             text = line.text,
             color = if (isCurrentLine) activeColor else inactiveColor,
-            fontSize = if (isCurrentLine) 24.sp else 18.sp,
+            fontSize = ((if (isCurrentLine) 24f else 18f) * safeScale).sp,
             fontWeight = if (isCurrentLine) FontWeight.ExtraBold else FontWeight.SemiBold,
             textAlign = TextAlign.Center,
             modifier = Modifier
@@ -1104,7 +1106,11 @@ fun SyncedLyricLineView(
 @Composable
 fun LyricsView(lyricsListState: LazyListState, trackViewModel: TrackViewModel, currentTrack: Track?) {
     val positionMs by trackViewModel.playbackPositionMs.collectAsStateWithLifecycle(initialValue = 0L)
-    val lyricsAlignPref = com.example.data.settings.LocalGeetSettings.current.lyricsAlignment
+    val lyricsState by trackViewModel.activeLyricsState.collectAsStateWithLifecycle()
+    val geetSettings = com.example.data.settings.LocalGeetSettings.current
+    val lyricsAlignPref = geetSettings.lyricsAlignment
+    val textScale = geetSettings.lyricsTextScale.coerceIn(0.75f, 1.50f)
+    val adjustedPositionMs = (positionMs + geetSettings.lyricsOffsetMs).coerceAtLeast(0L)
     val columnAlign = when (lyricsAlignPref) {
         com.example.data.settings.LyricsAlignment.START -> Alignment.Start
         com.example.data.settings.LyricsAlignment.CENTER -> Alignment.CenterHorizontally
@@ -1115,23 +1121,34 @@ fun LyricsView(lyricsListState: LazyListState, trackViewModel: TrackViewModel, c
         com.example.data.settings.LyricsAlignment.CENTER -> TextAlign.Center
         com.example.data.settings.LyricsAlignment.END -> TextAlign.End
     }
-    val rawLyrics = currentTrack?.lyrics
+    val loaded = lyricsState as? LyricsUiState.Loaded
+    val rawLyrics = loaded?.rawText ?: currentTrack?.lyrics
+    val sourceCredit = loaded?.sourceLabel?.takeIf { it.isNotBlank() && it != "Embedded" }
+
     if (rawLyrics.isNullOrBlank()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(
-                text = "No lyrics embedded for this track",
-                color = Color.White.copy(alpha = 0.65f),
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Medium
-            )
+            if (lyricsState is LyricsUiState.Loading) {
+                androidx.compose.material3.CircularProgressIndicator(
+                    color = Color.White.copy(alpha = 0.85f),
+                    strokeWidth = 2.5.dp,
+                    modifier = Modifier.size(28.dp),
+                )
+            } else {
+                Text(
+                    text = "No lyrics available for this track",
+                    color = Color.White.copy(alpha = 0.65f),
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
         }
     } else {
         val parsedLrc = remember(rawLyrics) { parseLrc(rawLyrics) }
         if (parsedLrc.isNotEmpty()) {
             var followCurrentLyric by remember { mutableStateOf(true) }
 
-            val currentLineIndex = remember(parsedLrc, positionMs) {
-                val index = parsedLrc.indexOfLast { it.startTimeMs <= positionMs }
+            val currentLineIndex = remember(parsedLrc, adjustedPositionMs) {
+                val index = parsedLrc.indexOfLast { it.startTimeMs <= adjustedPositionMs }
                 if (index != -1) index else 0
             }
 
@@ -1165,15 +1182,14 @@ fun LyricsView(lyricsListState: LazyListState, trackViewModel: TrackViewModel, c
                             drawRect(
                                 brush = Brush.verticalGradient(
                                     0.00f to Color.Transparent,
-                                    0.06f to Color.Black,
-                                    0.78f to Color.Black,
-                                    0.94f to Color.Black.copy(alpha = 0.25f),
+                                    0.14f to Color.Black,
+                                    0.82f to Color.Black,
                                     1.00f to Color.Transparent,
                                 ),
                                 blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
                             )
                         },
-                    contentPadding = PaddingValues(start = 20.dp, top = 48.dp, end = 20.dp, bottom = 156.dp),
+                    contentPadding = PaddingValues(start = 20.dp, top = 56.dp, end = 20.dp, bottom = 148.dp),
                     horizontalAlignment = columnAlign
                 ) {
                     itemsIndexed(parsedLrc, key = { index, _ -> "lyric_$index" }) { index, line ->
@@ -1181,7 +1197,8 @@ fun LyricsView(lyricsListState: LazyListState, trackViewModel: TrackViewModel, c
                         SyncedLyricLineView(
                             line = line,
                             isCurrentLine = isCurrent,
-                            positionMs = positionMs,
+                            positionMs = adjustedPositionMs,
+                            textScale = textScale,
                             onClick = {
                                 followCurrentLyric = true
                                 val dur = (currentTrack?.durationMs ?: 1L).coerceAtLeast(1L)
@@ -1189,6 +1206,19 @@ fun LyricsView(lyricsListState: LazyListState, trackViewModel: TrackViewModel, c
                                 trackViewModel.updateProgress(targetP)
                             }
                         )
+                    }
+                    if (sourceCredit != null) {
+                        item(key = "lyrics_source_credit") {
+                            Text(
+                                text = "Lyrics via $sourceCredit",
+                                color = Color.White.copy(alpha = 0.45f),
+                                fontSize = 12.sp,
+                                textAlign = textAlign,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 18.dp),
+                            )
+                        }
                     }
                 }
 
@@ -1210,27 +1240,54 @@ fun LyricsView(lyricsListState: LazyListState, trackViewModel: TrackViewModel, c
                 }
             }
         } else {
-            // Clean plain-text scrollable lyrics fallback for non-timestamped embedded lyrics
+            // Clean plain-text scrollable lyrics fallback for non-timestamped embedded or online lyrics
             val plainLines = remember(rawLyrics) {
                 rawLyrics.lines().filter { it.isNotBlank() }
             }
             LazyColumn(
                 state = lyricsListState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 32.dp),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+                    .drawWithContent {
+                        drawContent()
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                0.00f to Color.Transparent,
+                                0.14f to Color.Black,
+                                0.82f to Color.Black,
+                                1.00f to Color.Transparent,
+                            ),
+                            blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+                        )
+                    },
+                contentPadding = PaddingValues(start = 24.dp, top = 56.dp, end = 24.dp, bottom = 96.dp),
                 horizontalAlignment = columnAlign
             ) {
                 itemsIndexed(plainLines, key = { index, _ -> "plain_lyric_$index" }) { _, line ->
                     Text(
                         text = line.trim(),
                         color = Color.White.copy(alpha = 0.90f),
-                        fontSize = 19.sp,
+                        fontSize = (19f * textScale).sp,
                         fontWeight = FontWeight.SemiBold,
                         textAlign = textAlign,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 8.dp)
                     )
+                }
+                if (sourceCredit != null) {
+                    item(key = "plain_lyrics_source_credit") {
+                        Text(
+                            text = "Lyrics via $sourceCredit",
+                            color = Color.White.copy(alpha = 0.45f),
+                            fontSize = 12.sp,
+                            textAlign = textAlign,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 18.dp),
+                        )
+                    }
                 }
             }
         }

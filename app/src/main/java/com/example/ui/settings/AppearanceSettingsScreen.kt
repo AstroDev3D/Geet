@@ -361,9 +361,18 @@ fun ExpandedAppearanceSettingsScreen(
             }
         } else {
             Material3SettingsGroup(
-                title = "Seasonal & Liquid Glass",
-                footer = "Holiday snow gently falls behind Material pages and settles on the mini-player rim. Liquid Glass shader tuning is saved for Liquid Glass appearance.",
+                title = "Liquid Glass & Seasonal",
+                footer = "Tune Liquid Glass shader settings saved for Liquid Glass appearance. Holiday snow falls gently behind Material pages and settles on the mini-player rim.",
             ) {
+                PreferenceEntry(
+                    title = "Liquid Glass",
+                    subtitle = "Style, blur, refraction, tint & contrast (for Liquid Glass mode)",
+                    icon = Icons.Default.AutoAwesome,
+                    trailingText = if (reduceBlur) "Reduced" else settings.glassStyle.name.lowercase().replaceFirstChar { it.uppercase() },
+                    testTag = "appearance_liquid_glass_row",
+                    onClick = onOpenLiquidGlass,
+                )
+                SettingsGroupDivider()
                 SwitchPreference(
                     title = "Holiday Snow",
                     subtitle = "Falling flakes behind pages and brushable snow ledge on the mini-player",
@@ -371,15 +380,6 @@ fun ExpandedAppearanceSettingsScreen(
                     checked = settings.holidaySnowEnabled,
                     onCheckedChange = { settingsRepository.setHolidaySnowEnabled(it) },
                     testTag = "appearance_holiday_snow_toggle",
-                )
-                SettingsGroupDivider()
-                PreferenceEntry(
-                    title = "Liquid Glass Studio",
-                    subtitle = "Saved for Liquid Glass appearance",
-                    icon = Icons.Default.AutoAwesome,
-                    trailingText = "Liquid Glass",
-                    testTag = "appearance_liquid_glass_row",
-                    onClick = onOpenLiquidGlass,
                 )
             }
         }

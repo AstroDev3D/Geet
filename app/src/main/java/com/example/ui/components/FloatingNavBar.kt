@@ -826,7 +826,8 @@ private fun rememberNavGlassConfig(
         }
         val baseDarkOpacity = (0.76f - clarity * 0.38f).coerceIn(0.38f, 0.80f)
         val baseLightOpacity = (0.86f - clarity * 0.34f).coerceIn(0.46f, 0.90f)
-        val blurDp = (14f - clarity * 7f).coerceIn(5f, 14f)
+        val baseBlurDp = (14f - clarity * 7f).coerceIn(5f, 14f)
+        val blurDp = if (resolvedStyle == GlassStyle.BLUR) baseBlurDp.coerceAtLeast(12f) else baseBlurDp
         glassConfig.copy(
             style = resolvedStyle,
             surfaceTintColor = smokedTint,

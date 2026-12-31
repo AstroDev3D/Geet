@@ -73,19 +73,21 @@ fun TrackCover(
         }
 
         if (request != null) {
-            AsyncImage(
-                model = request,
-                contentDescription = contentDescription,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-                onState = { state ->
-                    val failed = state is AsyncImagePainter.State.Error
-                    if (failed != loadFailed) {
-                        loadFailed = failed
-                        onLoadFailed?.invoke(failed)
-                    }
-                },
-            )
+            androidx.compose.runtime.key(cleanUrl, cacheKey) {
+                AsyncImage(
+                    model = request,
+                    contentDescription = contentDescription,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                    onState = { state ->
+                        val failed = state is AsyncImagePainter.State.Error
+                        if (failed != loadFailed) {
+                            loadFailed = failed
+                            onLoadFailed?.invoke(failed)
+                        }
+                    },
+                )
+            }
         }
     }
 }

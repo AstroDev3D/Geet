@@ -77,6 +77,7 @@ fun MaterialSettingsPlacePicture(
         when (route) {
             SettingsRoute.APPEARANCE -> drawAppearancePicture(scheme, themeMode, now, activeTabIndex)
             SettingsRoute.COVER_PHOTO -> drawCoverPhotoPicture(scheme, coverEnabled, now)
+            SettingsRoute.LYRICS -> drawLyricsPicture(scheme, settings, now, activeTabIndex)
             SettingsRoute.LIQUID_GLASS -> drawGlassNotePicture(scheme, now)
             SettingsRoute.PLAYBACK_QUEUE -> {
                 if (activeTabIndex == 1) drawPlaybackControlsPicture(scheme, settings.seekIntervalSeconds, now)
@@ -258,6 +259,239 @@ private fun DrawScope.drawCoverPhotoPicture(scheme: ColorScheme, enabled: Boolea
             )
         }
     }
+}
+
+/**
+ * Mornye `LyricsPictures` (`lyrics_pictures.dart`):
+ * - Tab 0 / Root tile: Word-by-word scrolling lyrics ("Paper boats on the evening tide" /
+ *   "Carry my name to the other side"), scaling live with `lyricsTextScale`, shifting illumination
+ *   with `lyricsOffsetMs`, and sliding in a miniature inline lyric-player bar when `playerShowLyricLine` is ON.
+ * - Tab 1 (Language): Multi-script lyrics with smaller romanized subtitles underneath.
+ * - Tab 2 (Sources): 3 bobbing pastel scalloped provider badges (Z, L, P) over a drifting lyric line.
+ */
+private fun DrawScope.drawLyricsPicture(
+    scheme: ColorScheme,
+    settings: GeetSettingsState,
+    now: Float,
+    tab: Int,
+) {
+    when (tab) {
+        1 -> drawLyricsLanguagePicture(scheme, settings.lyricsShowRomanization, now)
+        2 -> drawLyricsSourcesPicture(scheme, settings, now)
+        else -> drawLyricsReadingPicture(scheme, settings, now)
+    }
+}
+
+private fun DrawScope.drawLyricsReadingPicture(
+    scheme: ColorScheme,
+    settings: GeetSettingsState,
+    now: Float,
+) {
+    val w = size.width
+    val h = size.height
+    val isHeader = h > 165.dp.toPx()
+    val lines = listOf(
+        "Paper boats on the evening tide",
+        "Carry my name to the other side",
+        "Lanterns drift in the amber rain",
+        "Calling softly through the pane",
+    )
+    val beat = 3.4f
+    val rawTime = now / beat
+    val sungIdx = floor(rawTime).toInt()
+    val offsetShift = (settings.lyricsOffsetMs / 1000f) / beat
+    val lineFrac = ((rawTime - sungIdx) * 1.25f - offsetShift).coerceIn(0f, 1f)
+
+    val baseSp = min(h * 0.145f, w * 0.080f).coerceIn(13.dp.toPx(), 24.dp.toPx())
+    val scaleFactor = if (isHeader) settings.lyricsTextScale.coerceIn(0.75f, 1.50f) else 1.0f
+    val textSizePx = (baseSp * scaleFactor).coerceIn(11.dp.toPx(), 30.dp.toPx())
+    val leading = textSizePx * 1.28f
+    val marginX = if (isHeader) 22.dp.toPx() else 16.dp.toPx()
+    val showCard = isHeader && settings.playerShowLyricLine
+    val bottomCut = if (showCard) h - 68.dp.toPx() else h - 22.dp.toPx()
+
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = textSizePx
+        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+    }
+
+    val startY = h * (if (isHeader) 0.28f else 0.26f)
+    val visibleRows = if (isHeader) 3 else 2
+    for (row in 0 until visibleRows) {
+        val lineIndex = (sungIdx + row).mod(lines.size)
+        val line = lines[lineIndex]
+        val y = startY + row * leading
+        if (y > bottomCut) continue
+
+        val words = line.split(" ")
+        var x = marginX
+        val maxLineW = w - marginX * 2f
+        for ((wIdx, word) in words.withIndex()) {
+            val token = if (wIdx < words.lastIndex) "$word " else word
+            val wordW = paint.measureText(token)
+            if (x + wordW > marginX + maxLineW && wIdx > 0) break
+            val alpha = when (row) {
+                0 -> {
+                    val lit = ((lineFrac * words.size) - wIdx).coerceIn(0f, 1f)
+                    0.34f + 0.66f * lit
+                }
+                1 -> 0.42f
+                else -> 0.24f
+            }
+            paint.color = scheme.onSurface.copy(alpha = alpha).toArgb()
+            drawContext.canvas.nativeCanvas.drawText(token, x, y, paint)
+            x += wordW
+        }
+    }
+
+    // Miniature dark inline lyric-player bar slides in when `playerShowLyricLine` is ON
+    if (showCard) {
+        val cardW = min(w - 28.dp.toPx(), 320.dp.toPx())
+        val cardH = 44.dp.toPx()
+        val cardX = (w - cardW) * 0.5f
+        val cardY = h - cardH - 12.dp.toPx()
+        drawRoundRect(
+            color = scheme.surfaceContainerLowest.copy(alpha = 0.94f),
+            topLeft = Offset(cardX, cardY),
+            size = Size(cardW, cardH),
+            cornerRadius = CornerRadius(16.dp.toPx(), 16.dp.toPx()),
+        )
+        // Mini album art square
+        val artSz = 28.dp.toPx()
+        drawRoundRect(
+            color = scheme.primary,
+            topLeft = Offset(cardX + 8.dp.toPx(), cardY + (cardH - artSz) * 0.5f),
+            size = Size(artSz, artSz),
+            cornerRadius = CornerRadius(8.dp.toPx(), 8.dp.toPx()),
+        )
+        // Current lyric snippet
+        val snippet = lines[sungIdx.mod(lines.size)]
+        val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = scheme.onSurface.toArgb()
+            textSize = 12.5.dp.toPx()
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val availTextW = cardW - 86.dp.toPx()
+        val clipped = if (cardPaint.measureText(snippet) > availTextW) {
+            var end = snippet.length
+            while (end > 4 && cardPaint.measureText(snippet.substring(0, end) + "…") > availTextW) {
+                end--
+            }
+            snippet.substring(0, end) + "…"
+        } else {
+            snippet
+        }
+        drawContext.canvas.nativeCanvas.drawText(
+            clipped,
+            cardX + 46.dp.toPx(),
+            cardY + cardH * 0.5f + 4.5.dp.toPx(),
+            cardPaint,
+        )
+        // Mini pause bars on the right
+        val barW = 3.2.dp.toPx()
+        val barH = 13.dp.toPx()
+        val bx = cardX + cardW - 22.dp.toPx()
+        val by = cardY + (cardH - barH) * 0.5f
+        drawRoundRect(scheme.onSurface, Offset(bx, by), Size(barW, barH), CornerRadius(2.dp.toPx(), 2.dp.toPx()))
+        drawRoundRect(scheme.onSurface, Offset(bx + 6.dp.toPx(), by), Size(barW, barH), CornerRadius(2.dp.toPx(), 2.dp.toPx()))
+    }
+}
+
+private fun DrawScope.drawLyricsLanguagePicture(
+    scheme: ColorScheme,
+    showRomanization: Boolean,
+    now: Float,
+) {
+    val w = size.width
+    val h = size.height
+    val samples = listOf(
+        Pair("夜の海を渡る灯り", "Yoru no umi o wataru akari"),
+        Pair("새벽 바람 속에 노래해", "Saebyeok baram soge noraehae"),
+        Pair("दिल की धुन में खो जाएँ", "Dil ki dhun mein kho jaayein"),
+    )
+    val idx = floor(now / 3.2f).toInt().mod(samples.size)
+    val (scriptLine, romanized) = samples[idx]
+    val nextScript = samples[(idx + 1).mod(samples.size)].first
+
+    val mainSize = min(h * 0.14f, w * 0.072f).coerceIn(16.dp.toPx(), 26.dp.toPx())
+    val subSize = (mainSize * 0.60f).coerceIn(11.dp.toPx(), 16.dp.toPx())
+    val marginX = 22.dp.toPx()
+    val cy = h * (if (showRomanization) 0.44f else 0.50f)
+
+    val mainPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = scheme.onSurface.toArgb()
+        textSize = mainSize
+        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+    }
+    drawContext.canvas.nativeCanvas.drawText(scriptLine, marginX, cy, mainPaint)
+
+    if (showRomanization) {
+        val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = scheme.primary.copy(alpha = 0.90f).toArgb()
+            textSize = subSize
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+        }
+        drawContext.canvas.nativeCanvas.drawText(romanized, marginX, cy + mainSize * 0.96f, subPaint)
+    }
+
+    val dimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = scheme.onSurfaceVariant.copy(alpha = 0.36f).toArgb()
+        textSize = mainSize * 0.88f
+        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+    }
+    drawContext.canvas.nativeCanvas.drawText(nextScript, marginX, cy + mainSize * (if (showRomanization) 2.25f else 1.45f), dimPaint)
+}
+
+private fun DrawScope.drawLyricsSourcesPicture(
+    scheme: ColorScheme,
+    settings: GeetSettingsState,
+    now: Float,
+) {
+    val w = size.width
+    val h = size.height
+    val badges = listOf(
+        Triple("Z", settings.lyricsEnableZarzLrc, scheme.primaryContainer),
+        Triple("L", settings.lyricsEnableLrcLib, scheme.tertiaryContainer),
+        Triple("P", settings.lyricsEnableLyricsPlus, scheme.secondaryContainer),
+    )
+    val shapes = listOf(SoftShape.COOKIE9, SoftShape.CLOVER, SoftShape.FLOWER)
+    val r = min(h * 0.19f, w * 0.12f).coerceIn(20.dp.toPx(), 34.dp.toPx())
+    val gap = r * 2.45f
+    val centerX = w * 0.5f
+    val baseY = h * 0.38f
+
+    badges.forEachIndexed { idx, (letter, enabled, fill) ->
+        val cx = centerX + (idx - 1) * gap
+        val bob = sin(now * 2.1f + idx * 1.45f) * 4.5.dp.toPx()
+        val cy = baseY + bob
+        val activeAlpha = if (settings.lyricsAutoFetchOnline && enabled) 1f else 0.30f
+        drawPath(
+            path = buildSoftShapePath(
+                center = Offset(cx, cy),
+                radius = r,
+                from = shapes[idx],
+                rotationRad = now * 0.24f * (if (idx % 2 == 0) 1f else -1f),
+            ),
+            color = fill.copy(alpha = activeAlpha),
+        )
+        drawCenteredText(
+            cx = cx,
+            baselineY = cy + r * 0.26f,
+            text = letter,
+            sizePx = r * 0.72f,
+            color = scheme.onSurface.copy(alpha = activeAlpha),
+        )
+    }
+
+    val lyricY = h * 0.76f
+    val drift = sin(now * 1.2f) * 6.dp.toPx()
+    drawCenteredText(
+        cx = centerX + drift,
+        baselineY = lyricY,
+        text = "Carry my name to the other side",
+        sizePx = (min(h * 0.095f, w * 0.048f)).coerceIn(12.dp.toPx(), 18.dp.toPx()),
+        color = scheme.onSurface.copy(alpha = 0.85f),
+    )
 }
 
 private fun DrawScope.drawGlassNotePicture(scheme: ColorScheme, now: Float) {

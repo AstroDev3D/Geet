@@ -96,6 +96,7 @@ import com.example.ui.settings.ExpandedAppearanceSettingsScreen
 import com.example.ui.settings.ExpandedStorageCacheSettingsScreen
 import com.example.ui.settings.GlassEffectSettingsScreen
 import com.example.ui.settings.LocalLibrarySettingsScreen
+import com.example.ui.settings.LyricsSettingsScreen
 import com.example.ui.settings.Material3SettingsGroup
 import com.example.ui.settings.PlaybackQueueSettingsScreen
 import com.example.ui.settings.PlayerAudioSettingsScreen
@@ -449,7 +450,18 @@ fun SettingsScreen(
             listOf(0f, 0f, 0f, 0f, 0f)
         }
     }
-    val placeFacts = remember(eqState?.isEnabled, eqGains, coverEnabled, tracks.size, currentTrack?.sampleRate, versionName) {
+    val placeFacts = remember(
+        eqState?.isEnabled,
+        eqGains,
+        coverEnabled,
+        tracks.size,
+        currentTrack?.sampleRate,
+        versionName,
+        sState.lyricsTextScale,
+        sState.lyricsOffsetMs,
+        sState.playerShowLyricLine,
+        sState.lyricsShowRomanization,
+    ) {
         com.example.ui.material.SettingsPlaceFacts(
             eqEnabled = eqState?.isEnabled == true,
             eqGains = eqGains,
@@ -457,6 +469,10 @@ fun SettingsScreen(
             trackCount = tracks.size,
             sampleRateHz = currentTrack?.sampleRate,
             versionName = versionName,
+            lyricsScale = sState.lyricsTextScale,
+            lyricsOffsetMs = sState.lyricsOffsetMs,
+            lyricLineEnabled = sState.playerShowLyricLine,
+            romanizationEnabled = sState.lyricsShowRomanization,
         )
     }
 
@@ -571,6 +587,11 @@ fun SettingsScreen(
             SettingsRoute.COVER_PHOTO -> CoverPhotoSettingsScreen(
                 themeViewModel = themeViewModel,
                 onBack = { popRoute() },
+            )
+
+            SettingsRoute.LYRICS -> LyricsSettingsScreen(
+                settingsRepository = settingsRepository,
+                onNavigateBack = { popRoute() },
             )
 
             SettingsRoute.LIQUID_GLASS -> GlassEffectSettingsScreen(
@@ -694,7 +715,6 @@ private fun SettingsHomeScreen(
     }
     val themeMode by themeViewModel.themeMode.collectAsStateWithLifecycle()
     val colorPalette by themeViewModel.colorPalette.collectAsStateWithLifecycle()
-    val reduceBlur by themePreferences.reduceBlur.collectAsStateWithLifecycle()
     val settings by settingsRepository.settings.collectAsStateWithLifecycle()
     val trackCount = trackViewModel?.tracks?.collectAsStateWithLifecycle()?.value?.size ?: 0
 
@@ -723,12 +743,6 @@ private fun SettingsHomeScreen(
         )
         append(" · ")
         append(findPaletteInfo(colorPalette)?.name ?: "Dynamic")
-    }
-
-    val glassSummary = when {
-        !settings.glassGlobalEnabled -> "Off"
-        reduceBlur -> "Reduced Blur"
-        else -> settings.glassStyle.name.lowercase().replaceFirstChar { it.uppercase() }
     }
 
     val isMatHome = com.example.ui.theme.isMaterialAppearance
@@ -951,12 +965,12 @@ private fun SettingsHomeScreen(
                             )
                             SettingsGroupDivider()
                             PreferenceEntry(
-                                title = "Liquid Glass",
-                                subtitle = "Glass style, refraction, tint & contrast",
-                                icon = Icons.Default.AutoAwesome,
-                                trailingText = glassSummary,
-                                testTag = "settings_category_liquid_glass",
-                                onClick = { onNavigateTo(SettingsRoute.LIQUID_GLASS) },
+                                title = "Lyrics",
+                                subtitle = "Text size, alignment, timing & online sources",
+                                icon = Icons.Outlined.GraphicEq,
+                                trailingText = if (settings.lyricsAutoFetchOnline) "Online" else "Local",
+                                testTag = "settings_category_lyrics",
+                                onClick = { onNavigateTo(SettingsRoute.LYRICS) },
                             )
                         }
                     }

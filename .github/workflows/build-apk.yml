@@ -160,23 +160,19 @@ jobs:
         run: |
           NOTES="Direct non-debuggable Release APK built from GitHub \`main\` (${SHORT_SHA}), Version ${TAG#v}.
 
-          - **64-bit Media3 Biquad Equalizer & Audio DSP Fix (v2.7.0):**
-            - Replaced broken global session-0 \`Equalizer(0,0)\`, \`LoudnessEnhancer(0)\`, \`BassBoost(0,0)\`, and \`Virtualizer(0,0)\` with a zero-allocation **Audio EQ Cookbook biquad cascade** (\`GeetBiquadDsp\`) running inside a custom \`ForwardingAudioSink\` (\`GeetEqualizerAudioSink\`) directly in \`PlaybackService\` (handles PCM 16/24/32 and hi-res Float without bypass).
-            - Full **5 / 10 / 15 / 31-band ISO graphic EQ** and **Parametric mode** (Peak / Low Shelf / High Shelf, Freq, Gain, Q), **Preamp**, **Global Gain**, **5 ms click-free coefficient ramp**, **NaN recovery**, **soft-clip tanh + peak ceiling limiter (≤ 1.0)**, and **16-bit triangular dither**.
-            - Added \`MODIFY_AUDIO_SETTINGS\` and lifecycle-safe session-bound \`OutputEffectsController\` (reattaches on \`onAudioSessionIdChanged\`, releases on \`onDestroy\`).
-            - Fixed \`toggleEqualizer(true)\` preserving custom curves, persisted multi-band/parametric curves & full-length custom presets, plotted true biquad response curves in \`MaterialEqualizerScreen\`, and routed \`PlayerAudioSettingsScreen\` + \`MaterialMoreOptionsSheet\` to \`MaterialEqualizerDialog\`.
-          - **Playback, Sleep Timer, Queue & Resource Fixes:**
-            - Fixed \`playTrack()\` equal-sized playlist switching bug via ordered track ID comparison and wired **equal-power sin/cos crossfade**.
-            - Moved **monotonic \`elapsedRealtime()\` sleep timer** into \`PlaybackService\` with a **60-second fade-out** and automatic volume restore.
-            - Fixed \`enqueueNext()\` shuffle index desync using \`currentMediaItemIndex\` and attached full \`MediaMetadata\` (title, artist, album, genre, artworkUri) to queued \`MediaItem\`s.
-            - Wired \`seekIntervalSeconds\` (\`ExoPlayer\` seek increments + interval helpers), \`displayDensity\` (row padding in \`TrackItem\` & Settings), and non-schema-changing \`historyRetention\` pruning.
-            - Wrapped all \`MediaExtractor\` / \`MediaMetadataRetriever\` releases in \`finally\` blocks in \`AudioMetadataExtractor.kt\`.
-          - **Settings Tab Splits, Live Audio Readout & Complete Backup/Restore:**
-            - Fixed \`PlaceTabs\` content switching via \`AnimatedContent\` + \`LocalSettingsActiveTab\` across \`Appearance\`, \`Player & Audio\`, \`Playback & Queue\`, and \`Local Library\`.
-            - Upgraded \`Appearance\` **Text & Motion** canvas header (\`Aa\` + dark pill track with morphing pastel \`SoftShape\` & drifting dots), added **Confirm Loud Volume** (with red circular gauge warning dialog), **Fine Player Volume**, and **Live \`AudioManager\` Output Device Readout** card.
-            - Extended \`BackupRestoreManager\` JSON export/restore with animation speed, holiday snow, auto-fullscreen lyrics, hearing safety, fine volume, and complete EQ/DSP state (backward-compatible with v1 backups).
-          - **Liquid Glass Preserved 100% & Full Test Suite Green:** Zero compiler warnings, all 32 unit & Robolectric tests passing, including new \`GeetDspUnitTest\` suite.
-          - **Clean production APK:** Built via \`assembleRelease\` (not debuggable) with **v1 + v2 + v3** APK signatures, 16KB page alignment, and the **same permanent certificate** (\`EC:F1:AE:BE:...:98:3A\`) so updates install cleanly in place with zero data loss.
+          - **Lyrics Tab, Online Lyrics Grabbing (Zarz-LRC, LRCLIB, LyricsPlus) & Soft Fade Edges (v2.8.0):**
+            - Replaced the \`Liquid Glass\` Settings root tile with Mornye's animated **Lyrics** hub (\`Reading | Language | Sources\` connected tabs with live word-by-word scrolling canvas, multi-script romanization preview, and bobbing \`Z / L / P\` provider badges).
+            - Added \`OnlineLyricsRepository\` (local embedded / \`.lrc\` sidecar first -> offline cache -> **Zarz-LRC**, **LRCLIB**, **LyricsPlus** fallbacks) with cancellable per-track fetching, text size (\`75%–150%\`), timing offset (\`-5.0s–+5.0s\`), alignment, keep-screen-on, inline player line toggle, and cache management.
+            - Removed hard opaque lyric overlay bands in \`MaterialLyricsPanel\` and applied a soft \`BlendMode.DstIn\` vertical alpha mask extending behind the top controls.
+          - **Liquid Glass Cleanup & Relocation:**
+            - Removed \`LiveLiquidGlassPreviewCard\` in both Material and Liquid Glass appearances.
+            - Moved \`Liquid Glass\` out of Settings root into **Appearance** (accessible in both modes; search continues resolving cleanly).
+          - **Frosted Glass Blur on Material Navigation Bar & Mini-Player:**
+            - Enabled \`LayerBackdrop\` capture in Material mode when Reduce Dynamic Blur is off and applied true \`24.dp\` frosted \`drawBackdrop\` blur + vibrancy with \`0.56f\` surface tint and crisp \`0.75.dp\` rim border (clean \`0.94f\` fallback below API 31 or reduced transparency).
+            - Enforced visible \`>= 12.dp\` blur floor for \`GlassStyle.BLUR\` in Liquid Glass \`FloatingNavBar\`.
+          - **Track Title & Album Art Sync Fix:**
+            - Eliminated stale async DB overwrites during rapid track/playlist switches via authoritative \`tracksById\`, atomic \`setMediaItems(items, targetIndex, C.TIME_UNSET)\`, cancellable \`trackSyncJob\` guarded by active \`mediaId\`, progress/timeline reconciliation, and strict \`(track.id, coverUrl)\` artwork keying.
+          - **Clean production APK:** Built via \`assembleRelease\` (not debuggable) with **v1 + v2 + v3** APK signatures, 16KB page alignment, and the **same permanent certificate** so updates install cleanly in place with zero data loss.
 
           **Note on upgrades:** Releases from \`v2.1.0\` onward share the same signing certificate and update in place. If you still have an older \`<= v2.0.0\` build installed, uninstall it once before installing \`${APK_NAME}\`."
           if gh release view "$TAG" >/dev/null 2>&1; then

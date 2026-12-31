@@ -84,6 +84,10 @@ data class SettingsPlaceFacts(
     val trackCount: Int = 0,
     val sampleRateHz: Int? = null,
     val versionName: String = "",
+    val lyricsScale: Float = 1.0f,
+    val lyricsOffsetMs: Int = 0,
+    val lyricLineEnabled: Boolean = true,
+    val romanizationEnabled: Boolean = true,
 )
 
 val LocalSettingsPlaceFacts = staticCompositionLocalOf { SettingsPlaceFacts() }
@@ -94,6 +98,7 @@ val LocalSettingsPlaceFacts = staticCompositionLocalOf { SettingsPlaceFacts() }
  */
 fun placeTabsForRoute(route: SettingsRoute): List<String> = when (route) {
     SettingsRoute.APPEARANCE -> listOf("Theme", "Text & Motion")
+    SettingsRoute.LYRICS -> listOf("Reading", "Language", "Sources")
     SettingsRoute.PLAYBACK_QUEUE -> listOf("Up Next", "Controls")
     SettingsRoute.PLAYER_AUDIO -> listOf("Sound", "Output")
     SettingsRoute.LOCAL_LIBRARY -> listOf("Folders", "Display")
@@ -103,6 +108,7 @@ fun placeTabsForRoute(route: SettingsRoute): List<String> = when (route) {
 fun mapSettingsTitleToRoute(title: String): SettingsRoute = when {
     title.contains("Appearance", ignoreCase = true) -> SettingsRoute.APPEARANCE
     title.contains("Cover", ignoreCase = true) -> SettingsRoute.COVER_PHOTO
+    title.contains("Lyrics", ignoreCase = true) -> SettingsRoute.LYRICS
     title.contains("Glass", ignoreCase = true) -> SettingsRoute.LIQUID_GLASS
     title.contains("Player", ignoreCase = true) || title.contains("Audio", ignoreCase = true) -> SettingsRoute.PLAYER_AUDIO
     title.contains("Queue", ignoreCase = true) || title.contains("Playback", ignoreCase = true) -> SettingsRoute.PLAYBACK_QUEUE

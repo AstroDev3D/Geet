@@ -65,6 +65,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.settings.LocalGeetSettings
 import com.example.ui.TrackCover
 import com.example.ui.TrackViewModel
+import com.example.ui.components.LocalAppBackdrop
+import com.example.ui.components.backdrop.drawBackdrop
+import com.example.ui.components.backdrop.effects.blur
+import com.example.ui.components.backdrop.effects.colorControls
 import com.example.ui.player.PlayerMorphMath
 import com.example.ui.player.PlayerSheetState
 import com.example.ui.player.registerMiniArtworkBounds
@@ -134,15 +138,25 @@ fun MaterialMiniPlayer(
     val artCorner = if (effectiveCompact) 19.dp else MaterialTokens.floatingCoverRadius
     val cardShape = RoundedCornerShape(cardCorner)
 
+    val appBackdrop = LocalAppBackdrop.current
+    val useFrostedGlass = appBackdrop != null &&
+        !reduceBlurPref &&
+        android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+
     val containerBg by animateColorAsState(
-        targetValue = if (reduceBlurPref) {
-            cardScheme.surfaceContainerHigh
-        } else {
-            cardScheme.surfaceContainerHigh.copy(alpha = 0.94f)
+        targetValue = when {
+            useFrostedGlass -> cardScheme.surfaceContainerHigh.copy(alpha = 0.56f)
+            reduceBlurPref -> cardScheme.surfaceContainerHigh
+            else -> cardScheme.surfaceContainerHigh.copy(alpha = 0.94f)
         },
         animationSpec = tween(280),
         label = "matMiniBg",
     )
+    val rimColor = if (useFrostedGlass) {
+        Color.White.copy(alpha = if (isDark) 0.16f else 0.58f)
+    } else {
+        cardScheme.outlineVariant.copy(alpha = 0.40f)
+    }
     val playRadius by animateDpAsState(
         targetValue = if (isPlaying) 14.dp else 22.dp,
         animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.72f, stiffness = 400f),
@@ -196,9 +210,27 @@ fun MaterialMiniPlayer(
                     ambientShadowColor = Color.Black.copy(alpha = 0.16f * pillAlpha)
                     spotShadowColor = Color.Black.copy(alpha = 0.22f * pillAlpha)
                 }
-                .clip(cardShape)
-                .background(containerBg, cardShape)
-                .border(0.75.dp, cardScheme.outlineVariant.copy(alpha = 0.40f), cardShape)
+                .let { base ->
+                    if (useFrostedGlass) {
+                        base.drawBackdrop(
+                            backdrop = appBackdrop,
+                            shape = { cardShape },
+                            effects = {
+                                colorControls(saturation = 1.25f)
+                                blur(24.dp.toPx())
+                            },
+                            onDrawSurface = {
+                                drawRect(color = containerBg, size = size)
+                            },
+                            backdropScale = 0.5f,
+                        )
+                    } else {
+                        base
+                            .clip(cardShape)
+                            .background(containerBg, cardShape)
+                    }
+                }
+                .border(0.75.dp, rimColor, cardShape)
                 .pointerInput(track.id, reduceMotion) {
                     detectHorizontalDragGestures(
                         onDragEnd = {
@@ -318,13 +350,13 @@ fun MaterialMiniPlayer(
                         .background(cardScheme.surfaceContainerHighest),
                 ) {
                     AnimatedContent(
-                        targetState = track.coverUrl,
+                        targetState = track.id to track.coverUrl,
                         transitionSpec = {
                             val dur = if (reduceMotion) Motion.ReducedMotionFadeMs else Motion.AppearDurationMs
                             fadeIn(tween(dur)) togetherWith fadeOut(tween(dur))
                         },
                         label = "matMiniArtCrossfade",
-                    ) { cover ->
+                    ) { (_, cover) ->
                         TrackCover(
                             coverUrl = cover,
                             contentDescription = "${track.title} album art",

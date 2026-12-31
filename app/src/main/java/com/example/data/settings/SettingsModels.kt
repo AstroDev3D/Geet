@@ -281,6 +281,16 @@ data class GeetSettingsState(
     val lyricsAlignment: LyricsAlignment = LyricsAlignment.CENTER,
     val holidaySnowEnabled: Boolean = isHolidaySnowSeason(),
     val autoFullscreenLyrics: Boolean = true,
+    val lyricsTextScale: Float = 1.0f,
+    val lyricsKeepScreenOn: Boolean = false,
+    val lyricsOffsetMs: Int = 0,
+    val playerShowLyricLine: Boolean = true,
+    val lyricsShowRomanization: Boolean = true,
+    val lyricsPreferSynced: Boolean = true,
+    val lyricsAutoFetchOnline: Boolean = true,
+    val lyricsEnableZarzLrc: Boolean = true,
+    val lyricsEnableLrcLib: Boolean = true,
+    val lyricsEnableLyricsPlus: Boolean = true,
 
     // Player & Audio
     val hidePlayerVolumeBar: Boolean = false,

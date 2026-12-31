@@ -132,6 +132,20 @@ enum class SortOrder {
     TITLE_ASC, TITLE_DESC, ARTIST_ASC, ARTIST_DESC, DATE_ADDED_ASC, DATE_ADDED_DESC
 }
 
+/**
+ * UI state for resolving embedded, local `.lrc`, cached, or online lyrics.
+ */
+sealed interface LyricsUiState {
+    data object Idle : LyricsUiState
+    data object Loading : LyricsUiState
+    data class Loaded(
+        val rawText: String,
+        val sourceLabel: String,
+        val isSynced: Boolean,
+    ) : LyricsUiState
+    data object NotFound : LyricsUiState
+}
+
 @kotlin.OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class TrackViewModel(
     application: android.app.Application,
@@ -141,14 +155,14 @@ class TrackViewModel(
     private val diagnosticsExceptionHandler = com.example.util.GlobalExceptionHandler.getCoroutineExceptionHandler(application)
     private val settingsRepository = com.example.data.settings.GeetSettingsRepository.getInstance(application)
     private val dspController = com.example.service.GeetDspController.getInstance(application)
+    private val onlineLyricsRepository = com.example.data.OnlineLyricsRepository(application)
 
     private var mediaControllerFuture: ListenableFuture<MediaController>? = null
-    
+
     enum class ControllerState {
         CONNECTING, CONNECTED, FAILED, RELEASED
     }
-    
-    
+
     private val _importState = kotlinx.coroutines.flow.MutableStateFlow<ImportState>(ImportState.Idle)
     val importState: kotlinx.coroutines.flow.StateFlow<ImportState> = _importState
 
@@ -157,6 +171,16 @@ class TrackViewModel(
     private var mediaController: MediaController? = null
 
     private var progressJob: kotlinx.coroutines.Job? = null
+    private var trackSyncJob: kotlinx.coroutines.Job? = null
+    private var lyricsFetchJob: kotlinx.coroutines.Job? = null
+    private var lastSyncedTrackId: Int? = null
+    private var syncedQueueTrackIds: List<Int> = emptyList()
+
+    @Volatile
+    private var tracksById: Map<Int, Track> = emptyMap()
+
+    private val _activeLyricsState = MutableStateFlow<LyricsUiState>(LyricsUiState.Idle)
+    val activeLyricsState: StateFlow<LyricsUiState> = _activeLyricsState.asStateFlow()
 
     private val playbackPrefs = dspController.prefs
     val useCrossfade: StateFlow<Boolean> = playbackPrefs.crossfadeEnabled
@@ -351,6 +375,40 @@ class TrackViewModel(
 
 
     init {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO + diagnosticsExceptionHandler) {
+            repository.allTracks.collect { list ->
+                tracksById = list.associateBy { it.id }
+                val active = _currentTrack.value
+                if (active != null) {
+                    val fresh = tracksById[active.id]
+                    if (fresh != null && fresh != active) {
+                        _currentTrack.value = fresh
+                        if (fresh.lyrics != active.lyrics) {
+                            requestLyricsResolution(fresh)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Re-evaluate online lyrics when user toggles auto-fetch or provider switches
+        viewModelScope.launch(diagnosticsExceptionHandler) {
+            var lastOptions: com.example.data.LyricsFetchOptions? = null
+            settingsRepository.settings.collect { s ->
+                val nextOpts = com.example.data.LyricsFetchOptions(
+                    autoFetchOnline = s.lyricsAutoFetchOnline,
+                    enableZarzLrc = s.lyricsEnableZarzLrc,
+                    enableLrcLib = s.lyricsEnableLrcLib,
+                    enableLyricsPlus = s.lyricsEnableLyricsPlus,
+                    preferSynced = s.lyricsPreferSynced,
+                )
+                if (lastOptions != null && lastOptions != nextOpts) {
+                    _currentTrack.value?.let { requestLyricsResolution(it, nextOpts) }
+                }
+                lastOptions = nextOpts
+            }
+        }
+
         viewModelScope.launch(diagnosticsExceptionHandler) {
             try {
                 val tracksList = repository.allTracks.first()
@@ -383,138 +441,235 @@ class TrackViewModel(
             )
             val controllerFuture = MediaController.Builder(getApplication(), sessionToken).buildAsync()
             mediaControllerFuture = controllerFuture
-            
+
             _controllerState.value = ControllerState.CONNECTING
 
             controllerFuture.addListener({
                 try {
                     val controller = controllerFuture.get()
-                mediaController = controller
-                _controllerState.value = ControllerState.CONNECTED
-                
-                try {
-                    val savedSettings = settingsRepository.settings.value
-                    if (savedSettings.rememberShuffleRepeat) {
-                        controller.shuffleModeEnabled = savedSettings.savedShuffleEnabled
-                        controller.repeatMode = when (savedSettings.savedRepeatMode) {
-                            1 -> Player.REPEAT_MODE_ALL
-                            2 -> Player.REPEAT_MODE_ONE
-                            else -> Player.REPEAT_MODE_OFF
-                        }
-                    }
-                    val targetSpeed = savedSettings.defaultPlaybackSpeed.coerceIn(0.5f, 2.0f)
-                    if (targetSpeed != 1.0f) {
-                        _playbackSpeed.value = targetSpeed
-                        controller.setPlaybackParameters(PlaybackParameters(targetSpeed))
-                    }
-                    _isShuffleEnabled.value = controller.shuffleModeEnabled
-                    _repeatMode.value = when (controller.repeatMode) {
-                        Player.REPEAT_MODE_ALL -> RepeatMode.ALL
-                        Player.REPEAT_MODE_ONE -> RepeatMode.ONE
-                        else -> RepeatMode.OFF
-                    }
-                    _isPlaying.value = controller.isPlaying
-                } catch (e: Throwable) {
-                    android.util.Log.w("TrackViewModel", "Initial controller state read error: ${e.message}")
-                }
-                
-                try {
-                    controller.currentMediaItem?.mediaId?.toIntOrNull()?.let { id ->
-                        viewModelScope.launch {
-                            val tracksList = repository.allTracks.first()
-                            val track = tracksList.find { it.id == id }
-                            if (track != null) {
-                                _currentTrack.value = track
-                                loadPerSongDspState(track.id)
-                                com.example.util.AppDiagnostics.currentTrackName = track.title
+                    mediaController = controller
+                    _controllerState.value = ControllerState.CONNECTED
+
+                    try {
+                        val savedSettings = settingsRepository.settings.value
+                        if (savedSettings.rememberShuffleRepeat) {
+                            controller.shuffleModeEnabled = savedSettings.savedShuffleEnabled
+                            controller.repeatMode = when (savedSettings.savedRepeatMode) {
+                                1 -> Player.REPEAT_MODE_ALL
+                                2 -> Player.REPEAT_MODE_ONE
+                                else -> Player.REPEAT_MODE_OFF
                             }
                         }
-                    }
-                } catch (e: Throwable) {
-                    android.util.Log.w("TrackViewModel", "Initial media item check error: ${e.message}")
-                }
-                
-                startProgressUpdater()
-                
-                controller.addListener(object : Player.Listener {
-                    override fun onIsPlayingChanged(isPlaying: Boolean) {
-                        _isPlaying.value = isPlaying
-                    }
-
-                    override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
-                        super.onMediaItemTransition(mediaItem, reason)
-                        android.util.Log.i("GeetPlayback", "onMediaItemTransition: reason=$reason, mediaId=${mediaItem?.mediaId}")
-                        if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && dspController.consumeEndOfSongTimer()) {
-                            controller.pause()
-                            controller.seekTo(0)
-                            _isPlaying.value = false
+                        val targetSpeed = savedSettings.defaultPlaybackSpeed.coerceIn(0.5f, 2.0f)
+                        if (targetSpeed != 1.0f) {
+                            _playbackSpeed.value = targetSpeed
+                            controller.setPlaybackParameters(PlaybackParameters(targetSpeed))
                         }
-                        mediaItem?.mediaId?.toIntOrNull()?.let { id ->
-                            viewModelScope.launch {
-                                val tracksList = repository.allTracks.first()
-                                val track = tracksList.find { it.id == id }
-                                if (track != null) {
-                                    _currentTrack.value = track
-                                    loadPerSongDspState(track.id)
-                                    com.example.util.AppDiagnostics.currentTrackName = track.title
-                                    if (playbackPrefs.saveMusicHistory.value) {
-                                        repository.updateLastPlayed(track.id, System.currentTimeMillis())
-                                        pruneExpiredHistoryIfNeeded()
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    override fun onPlaybackStateChanged(state: Int) {
-                        _isBuffering.value = state == Player.STATE_BUFFERING
-                        if (state == Player.STATE_ENDED && dspController.consumeEndOfSongTimer()) {
-                            _isPlaying.value = false
-                        }
-                    }
-                    
-                    override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
-                        _isShuffleEnabled.value = shuffleModeEnabled
-                    }
-                    
-                    override fun onRepeatModeChanged(repeatMode: Int) {
-                        _repeatMode.value = when (repeatMode) {
+                        _isShuffleEnabled.value = controller.shuffleModeEnabled
+                        _repeatMode.value = when (controller.repeatMode) {
                             Player.REPEAT_MODE_ALL -> RepeatMode.ALL
                             Player.REPEAT_MODE_ONE -> RepeatMode.ONE
                             else -> RepeatMode.OFF
                         }
+                        _isPlaying.value = controller.isPlaying
+                    } catch (e: Throwable) {
+                        android.util.Log.w("TrackViewModel", "Initial controller state read error: ${e.message}")
                     }
-                    
-                    override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                        android.util.Log.e("GeetPlayback", "PLAYER_ERROR code=${error.errorCode} name=${error.errorCodeName} message=${error.message}")
-                        _isPlaying.value = false
-                        
-                        val autoSkip = settingsRepository.settings.value.autoSkipFailedTracks
-                        val isUnreadable = error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND
-                        if (autoSkip || isUnreadable) {
-                            playNext()
-                        }
-                        
-                        viewModelScope.launch(kotlinx.coroutines.Dispatchers.Main) {
-                            val msg = if (autoSkip || isUnreadable) "Skipping unreadable track" else "Playback error: ${error.message}"
-                            android.widget.Toast.makeText(getApplication(), msg, android.widget.Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                })
 
-                _currentTrack.value?.let { track ->
-                    if (_isPlaying.value && controller.currentMediaItem == null) {
-                        playTrack(track)
+                    try {
+                        reconcileActiveTrackWithController(controller, recordHistory = false)
+                    } catch (e: Throwable) {
+                        android.util.Log.w("TrackViewModel", "Initial media item check error: ${e.message}")
                     }
+
+                    startProgressUpdater()
+
+                    controller.addListener(object : Player.Listener {
+                        override fun onIsPlayingChanged(isPlaying: Boolean) {
+                            _isPlaying.value = isPlaying
+                        }
+
+                        override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
+                            super.onMediaItemTransition(mediaItem, reason)
+                            android.util.Log.i("GeetPlayback", "onMediaItemTransition: reason=$reason, mediaId=${mediaItem?.mediaId}")
+                            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && dspController.consumeEndOfSongTimer()) {
+                                controller.pause()
+                                controller.seekTo(0)
+                                _isPlaying.value = false
+                            }
+                            val id = mediaItem?.mediaId?.toIntOrNull() ?: return
+                            resolveAndApplyTrack(
+                                trackId = id,
+                                controller = controller,
+                                recordHistory = playbackPrefs.saveMusicHistory.value,
+                            )
+                        }
+
+                        override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
+                            reconcileActiveTrackWithController(controller, recordHistory = false)
+                        }
+
+                        override fun onPositionDiscontinuity(
+                            oldPosition: Player.PositionInfo,
+                            newPosition: Player.PositionInfo,
+                            reason: Int,
+                        ) {
+                            reconcileActiveTrackWithController(controller, recordHistory = false)
+                        }
+
+                        override fun onPlaybackStateChanged(state: Int) {
+                            _isBuffering.value = state == Player.STATE_BUFFERING
+                            if (state == Player.STATE_ENDED && dspController.consumeEndOfSongTimer()) {
+                                _isPlaying.value = false
+                            }
+                        }
+
+                        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+                            _isShuffleEnabled.value = shuffleModeEnabled
+                        }
+
+                        override fun onRepeatModeChanged(repeatMode: Int) {
+                            _repeatMode.value = when (repeatMode) {
+                                Player.REPEAT_MODE_ALL -> RepeatMode.ALL
+                                Player.REPEAT_MODE_ONE -> RepeatMode.ONE
+                                else -> RepeatMode.OFF
+                            }
+                        }
+
+                        override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                            android.util.Log.e("GeetPlayback", "PLAYER_ERROR code=${error.errorCode} name=${error.errorCodeName} message=${error.message}")
+                            _isPlaying.value = false
+
+                            val autoSkip = settingsRepository.settings.value.autoSkipFailedTracks
+                            val isUnreadable = error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND
+                            if (autoSkip || isUnreadable) {
+                                playNext()
+                            }
+
+                            viewModelScope.launch(kotlinx.coroutines.Dispatchers.Main) {
+                                val msg = if (autoSkip || isUnreadable) "Skipping unreadable track" else "Playback error: ${error.message}"
+                                android.widget.Toast.makeText(getApplication(), msg, android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    })
+
+                    _currentTrack.value?.let { track ->
+                        if (_isPlaying.value && controller.currentMediaItem == null) {
+                            playTrack(track)
+                        }
+                    }
+                } catch (e: Throwable) {
+                    android.util.Log.e("GeetPlayback", "CONTROLLER_FAILED", e)
+                    _controllerState.value = ControllerState.FAILED
                 }
-            } catch (e: Throwable) {
-                android.util.Log.e("GeetPlayback", "CONTROLLER_FAILED", e)
-                _controllerState.value = ControllerState.FAILED
-            }
-        }, androidx.core.content.ContextCompat.getMainExecutor(getApplication()))
+            }, androidx.core.content.ContextCompat.getMainExecutor(getApplication()))
         } catch (e: Throwable) {
             android.util.Log.e("GeetPlayback", "Failed to initialize MediaController in ViewModel", e)
             _controllerState.value = ControllerState.FAILED
+        }
+    }
+
+    private fun currentLyricsOptions(): com.example.data.LyricsFetchOptions {
+        val s = settingsRepository.settings.value
+        return com.example.data.LyricsFetchOptions(
+            autoFetchOnline = s.lyricsAutoFetchOnline,
+            enableZarzLrc = s.lyricsEnableZarzLrc,
+            enableLrcLib = s.lyricsEnableLrcLib,
+            enableLyricsPlus = s.lyricsEnableLyricsPlus,
+            preferSynced = s.lyricsPreferSynced,
+        )
+    }
+
+    private fun requestLyricsResolution(
+        track: Track,
+        options: com.example.data.LyricsFetchOptions = currentLyricsOptions(),
+    ) {
+        lyricsFetchJob?.cancel()
+        val embedded = track.lyrics?.trim()
+        if (!embedded.isNullOrEmpty()) {
+            _activeLyricsState.value = LyricsUiState.Loaded(
+                rawText = embedded,
+                sourceLabel = "Embedded",
+                isSynced = com.example.data.OnlineLyricsRepository.isLrcSynced(embedded),
+            )
+            return
+        }
+        _activeLyricsState.value = LyricsUiState.Loading
+        val requestedTrackId = track.id
+        lyricsFetchJob = viewModelScope.launch {
+            val resolved = onlineLyricsRepository.resolveLyrics(track, options)
+            if (_currentTrack.value?.id != requestedTrackId) return@launch
+            _activeLyricsState.value = if (resolved != null) {
+                LyricsUiState.Loaded(
+                    rawText = resolved.rawText,
+                    sourceLabel = resolved.sourceLabel,
+                    isSynced = resolved.isSynced,
+                )
+            } else {
+                LyricsUiState.NotFound
+            }
+        }
+    }
+
+    fun retryFetchLyrics() {
+        _currentTrack.value?.let { requestLyricsResolution(it) }
+    }
+
+    private fun applyResolvedTrack(track: Track, recordHistory: Boolean) {
+        val changed = _currentTrack.value?.id != track.id
+        _currentTrack.value = track
+        lastSyncedTrackId = track.id
+        com.example.util.AppDiagnostics.currentTrackName = track.title
+        if (changed) {
+            loadPerSongDspState(track.id)
+            requestLyricsResolution(track)
+        }
+        if (recordHistory) {
+            viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                repository.updateLastPlayed(track.id, System.currentTimeMillis())
+                pruneExpiredHistoryIfNeeded()
+            }
+        }
+    }
+
+    private fun resolveTrackInMemory(trackId: Int): Track? {
+        return tracksById[trackId]
+            ?: _queue.value.firstOrNull { it.id == trackId }
+            ?: tracks.value.firstOrNull { it.id == trackId }
+    }
+
+    private fun resolveAndApplyTrack(
+        trackId: Int,
+        controller: MediaController,
+        recordHistory: Boolean,
+    ) {
+        val cached = resolveTrackInMemory(trackId)
+        if (cached != null) {
+            trackSyncJob?.cancel()
+            if (shouldApplyResolvedTrack(controller.currentMediaItem?.mediaId, cached.id)) {
+                applyResolvedTrack(cached, recordHistory)
+            }
+            return
+        }
+        trackSyncJob?.cancel()
+        trackSyncJob = viewModelScope.launch {
+            val tracksList = repository.allTracks.first()
+            tracksById = tracksList.associateBy { it.id }
+            val resolved = tracksById[trackId] ?: return@launch
+            if (!shouldApplyResolvedTrack(mediaController?.currentMediaItem?.mediaId, resolved.id)) {
+                return@launch
+            }
+            applyResolvedTrack(resolved, recordHistory)
+        }
+    }
+
+    private fun reconcileActiveTrackWithController(
+        controller: MediaController,
+        recordHistory: Boolean,
+    ) {
+        val activeId = controller.currentMediaItem?.mediaId?.toIntOrNull() ?: return
+        if (_currentTrack.value?.id != activeId || lastSyncedTrackId != activeId) {
+            resolveAndApplyTrack(activeId, controller, recordHistory)
         }
     }
 
@@ -543,6 +698,8 @@ class TrackViewModel(
     }
 
     private fun isPlayerQueueSynced(controller: MediaController, targetQueue: List<Track>): Boolean {
+        val targetIds = targetQueue.map { it.id }
+        if (syncedQueueTrackIds != targetIds) return false
         if (controller.mediaItemCount != targetQueue.size) return false
         for (i in targetQueue.indices) {
             if (controller.getMediaItemAt(i).mediaId != targetQueue[i].id.toString()) {
@@ -552,7 +709,7 @@ class TrackViewModel(
         return true
     }
 
-fun updateSearchQuery(query: String) {
+    fun updateSearchQuery(query: String) {
         _searchQuery.value = query
     }
 
@@ -560,8 +717,7 @@ fun updateSearchQuery(query: String) {
         viewModelScope.launch {
             val tracksList = repository.getTracksForPlaylist(playlistId.toInt()).first()
             if (tracksList.isNotEmpty()) {
-                setQueue(tracksList)
-                playTrack(tracksList.first())
+                playQueue(tracksList, 0)
             }
         }
     }
@@ -569,34 +725,49 @@ fun updateSearchQuery(query: String) {
     fun playQueue(tracksList: List<Track>, startIndex: Int = 0) {
         if (tracksList.isEmpty()) return
         val safeIndex = startIndex.coerceIn(0, tracksList.lastIndex)
-        setQueue(tracksList)
-        playTrack(tracksList[safeIndex])
+        val mergedMap = tracksById.toMutableMap()
+        tracksList.forEach { mergedMap[it.id] = it }
+        tracksById = mergedMap
+        _queue.value = tracksList
+        playTrackInternal(tracksList[safeIndex], tracksList, safeIndex)
     }
 
     fun syncPlayerState() {
         val controller = mediaController ?: return
-        controller.currentMediaItem?.mediaId?.toIntOrNull()?.let { id ->
-            viewModelScope.launch {
-                val tracksList = repository.allTracks.first()
-                val track = tracksList.find { it.id == id }
-                if (track != null) {
-                    _currentTrack.value = track
-                    com.example.util.AppDiagnostics.currentTrackName = track.title
-                }
-            }
-        }
+        reconcileActiveTrackWithController(controller, recordHistory = false)
         _isPlaying.value = controller.isPlaying
     }
 
     fun playTrack(track: Track) {
-        android.util.Log.i("GeetPlayback", "playTrack requested for track: ${track.title} (${track.id})")
         val currentList = if (_queue.value.isNotEmpty()) _queue.value else tracks.value
-        val index = currentList.indexOfFirst { it.id == track.id }
-        
-        com.example.util.AppDiagnostics.currentTrackName = track.title
-        _currentTrack.value = track
+        val existingIdx = currentList.indexOfFirst { it.id == track.id }
+        val targetQueue = if (existingIdx != -1) currentList else listOf(track) + currentList
+        val targetIndex = computeAtomicQueueTargetIndex(
+            queueTrackIds = targetQueue.map { it.id },
+            targetTrackId = track.id,
+            fallbackIndex = 0,
+        )
+        val mergedMap = tracksById.toMutableMap()
+        targetQueue.forEach { mergedMap[it.id] = it }
+        tracksById = mergedMap
+        if (targetQueue !== _queue.value) {
+            _queue.value = targetQueue
+        }
+        playTrackInternal(track, targetQueue, targetIndex)
+    }
+
+    private fun playTrackInternal(
+        track: Track,
+        targetQueue: List<Track>,
+        targetIndex: Int,
+    ) {
+        android.util.Log.i("GeetPlayback", "playTrack requested for track: ${track.title} (${track.id}) at index=$targetIndex")
+        trackSyncJob?.cancel()
+        val safeIndex = targetIndex.coerceIn(0, (targetQueue.size - 1).coerceAtLeast(0))
+
         _progress.value = 0f
-        loadPerSongDspState(track.id)
+        _playbackPositionMs.value = 0L
+        applyResolvedTrack(track, recordHistory = playbackPrefs.saveMusicHistory.value)
 
         val controller = mediaController
         if (controller == null) {
@@ -606,22 +777,28 @@ fun updateSearchQuery(query: String) {
 
         crossfadeJob?.cancel()
         val shouldCrossfade = useCrossfade.value && controller.isPlaying
-        if (!shouldCrossfade) {
-            if (!isPlayerQueueSynced(controller, currentList)) {
-                syncQueueToPlayer()
-            }
-            if (index != -1) {
-                controller.seekToDefaultPosition(index)
+        val applyAtomicQueueAndPlay: () -> Unit = {
+            if (!isPlayerQueueSynced(controller, targetQueue)) {
+                val mediaItems = targetQueue.map { buildMediaItem(it) }
+                // Atomic queue replacement + starting index prevents transient index-0 emission
+                controller.setMediaItems(mediaItems, safeIndex, androidx.media3.common.C.TIME_UNSET)
+                syncedQueueTrackIds = targetQueue.map { it.id }
+            } else {
+                controller.seekToDefaultPosition(safeIndex)
             }
             applyPlaybackParameters()
             controller.volume = 1f
             controller.prepare()
             controller.play()
             startProgressUpdater()
+        }
+
+        if (!shouldCrossfade) {
+            applyAtomicQueueAndPlay()
             return
         }
 
-        // Equal-power sin/cos crossfade integrated with queue-preserving transitions
+        // Equal-power sin/cos crossfade integrated with atomic queue transitions
         crossfadeJob = viewModelScope.launch {
             val fadeMs = (playbackPrefs.crossfadeDurationMs.value / 2).toLong().coerceIn(80L, 2500L)
             val startOut = android.os.SystemClock.uptimeMillis()
@@ -633,11 +810,12 @@ fun updateSearchQuery(query: String) {
             }
             controller.volume = 0f
 
-            if (!isPlayerQueueSynced(controller, currentList)) {
-                syncQueueToPlayer()
-            }
-            if (index != -1) {
-                controller.seekToDefaultPosition(index)
+            if (!isPlayerQueueSynced(controller, targetQueue)) {
+                val mediaItems = targetQueue.map { buildMediaItem(it) }
+                controller.setMediaItems(mediaItems, safeIndex, androidx.media3.common.C.TIME_UNSET)
+                syncedQueueTrackIds = targetQueue.map { it.id }
+            } else {
+                controller.seekToDefaultPosition(safeIndex)
             }
             applyPlaybackParameters()
             controller.prepare()
@@ -655,12 +833,14 @@ fun updateSearchQuery(query: String) {
         }
     }
 
-    private fun syncQueueToPlayer() {
+    private fun syncQueueToPlayer(startIndex: Int = 0) {
         val controller = mediaController ?: return
         val currentList = if (_queue.value.isNotEmpty()) _queue.value else tracks.value
-        android.util.Log.i("GeetPlayback", "Syncing queue to ExoPlayer, size=${currentList.size}")
+        val safeIndex = if (currentList.isNotEmpty()) startIndex.coerceIn(0, currentList.lastIndex) else 0
+        android.util.Log.i("GeetPlayback", "Syncing queue to ExoPlayer, size=${currentList.size}, startIndex=$safeIndex")
         val mediaItems = currentList.map { buildMediaItem(it) }
-        controller.setMediaItems(mediaItems)
+        controller.setMediaItems(mediaItems, safeIndex, androidx.media3.common.C.TIME_UNSET)
+        syncedQueueTrackIds = currentList.map { it.id }
     }
 
     private var crossfadeJob: kotlinx.coroutines.Job? = null
@@ -670,15 +850,18 @@ fun updateSearchQuery(query: String) {
         progressJob = viewModelScope.launch {
             while (isActive) {
                 val controller = mediaController
-                if (controller != null && controller.isPlaying) {
-                    val pos = controller.currentPosition
-                    val dur = controller.duration
-                    if (dur > 0 && dur != androidx.media3.common.C.TIME_UNSET) {
-                        _progress.value = (pos.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
+                if (controller != null) {
+                    reconcileActiveTrackWithController(controller, recordHistory = false)
+                    if (controller.isPlaying) {
+                        val pos = controller.currentPosition
+                        val dur = controller.duration
+                        if (dur > 0 && dur != androidx.media3.common.C.TIME_UNSET) {
+                            _progress.value = (pos.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
+                        }
+                        _playbackPositionMs.value = pos
+                    } else {
+                        _playbackPositionMs.value = controller.currentPosition
                     }
-                    _playbackPositionMs.value = pos
-                } else if (controller != null && !controller.isPlaying) {
-                    _playbackPositionMs.value = controller.currentPosition
                 }
                 delay(32)
             }
@@ -981,10 +1164,12 @@ fun updateSearchQuery(query: String) {
         }
         val insertIndex = if (activeIdx != -1) (activeIdx + 1).coerceAtMost(baseQueue.size) else 0
         baseQueue.add(insertIndex, track)
+        tracksById = tracksById + (track.id to track)
         _queue.value = baseQueue
         if (controller != null) {
             val safePlayerIdx = insertIndex.coerceIn(0, controller.mediaItemCount)
             controller.addMediaItem(safePlayerIdx, buildMediaItem(track))
+            syncedQueueTrackIds = baseQueue.map { it.id }
         }
     }
 
@@ -994,8 +1179,12 @@ fun updateSearchQuery(query: String) {
             return
         }
         baseQueue.add(track)
+        tracksById = tracksById + (track.id to track)
         _queue.value = baseQueue
-        mediaController?.addMediaItem(buildMediaItem(track))
+        mediaController?.let { controller ->
+            controller.addMediaItem(buildMediaItem(track))
+            syncedQueueTrackIds = baseQueue.map { it.id }
+        }
     }
 
     fun playNext() {
@@ -1019,7 +1208,10 @@ fun updateSearchQuery(query: String) {
         }
     }
 
-fun setQueue(newQueue: List<Track>) {
+    fun setQueue(newQueue: List<Track>) {
+        val merged = tracksById.toMutableMap()
+        newQueue.forEach { merged[it.id] = it }
+        tracksById = merged
         _queue.value = newQueue
         syncQueueToPlayer()
     }
@@ -1029,7 +1221,10 @@ fun setQueue(newQueue: List<Track>) {
         val item = currentQueue.removeAt(fromIndex)
         currentQueue.add(toIndex, item)
         _queue.value = currentQueue
-        mediaController?.moveMediaItem(fromIndex, toIndex)
+        mediaController?.let { controller ->
+            controller.moveMediaItem(fromIndex, toIndex)
+            syncedQueueTrackIds = currentQueue.map { it.id }
+        }
     }
 
     fun moveQueueItem(fromIndex: Int, toIndex: Int) {
@@ -1038,29 +1233,35 @@ fun setQueue(newQueue: List<Track>) {
             val item = currentQueue.removeAt(fromIndex)
             currentQueue.add(toIndex, item)
             _queue.value = currentQueue
-            mediaController?.moveMediaItem(fromIndex, toIndex)
+            mediaController?.let { controller ->
+                controller.moveMediaItem(fromIndex, toIndex)
+                syncedQueueTrackIds = currentQueue.map { it.id }
+            }
         }
     }
-    
+
     fun swapQueueItems(idx1: Int, idx2: Int) {
         val currentQueue = _queue.value.toMutableList()
         if (idx1 !in currentQueue.indices || idx2 !in currentQueue.indices || idx1 == idx2) return
-        
+
         val temp = currentQueue[idx1]
         currentQueue[idx1] = currentQueue[idx2]
         currentQueue[idx2] = temp
         _queue.value = currentQueue
-        
+
         val minIdx = minOf(idx1, idx2)
         val maxIdx = maxOf(idx1, idx2)
-        
-        if (maxIdx - minIdx == 1) {
-            // Adjacent items, only 1 move needed
-            mediaController?.moveMediaItem(maxIdx, minIdx)
-        } else {
-            // Non-adjacent swap requires 2 moves to preserve middle items
-            mediaController?.moveMediaItem(maxIdx, minIdx)
-            mediaController?.moveMediaItem(minIdx + 1, maxIdx)
+
+        mediaController?.let { controller ->
+            if (maxIdx - minIdx == 1) {
+                // Adjacent items, only 1 move needed
+                controller.moveMediaItem(maxIdx, minIdx)
+            } else {
+                // Non-adjacent swap requires 2 moves to preserve middle items
+                controller.moveMediaItem(maxIdx, minIdx)
+                controller.moveMediaItem(minIdx + 1, maxIdx)
+            }
+            syncedQueueTrackIds = currentQueue.map { it.id }
         }
     }
 
@@ -1070,7 +1271,10 @@ fun setQueue(newQueue: List<Track>) {
         if (index != -1) {
             currentQueue.removeAt(index)
             _queue.value = currentQueue
-            mediaController?.removeMediaItem(index)
+            mediaController?.let { controller ->
+                controller.removeMediaItem(index)
+                syncedQueueTrackIds = currentQueue.map { it.id }
+            }
         }
     }
 
@@ -1079,7 +1283,10 @@ fun setQueue(newQueue: List<Track>) {
         if (index in currentQueue.indices) {
             currentQueue.removeAt(index)
             _queue.value = currentQueue
-            mediaController?.removeMediaItem(index)
+            mediaController?.let { controller ->
+                controller.removeMediaItem(index)
+                syncedQueueTrackIds = currentQueue.map { it.id }
+            }
         }
     }
 
@@ -1087,12 +1294,17 @@ fun setQueue(newQueue: List<Track>) {
         val currentQueue = _queue.value.toMutableList()
         val target = index.coerceIn(0, currentQueue.size)
         currentQueue.add(target, track)
+        tracksById = tracksById + (track.id to track)
         _queue.value = currentQueue
-        mediaController?.addMediaItem(target, buildMediaItem(track))
+        mediaController?.let { controller ->
+            controller.addMediaItem(target, buildMediaItem(track))
+            syncedQueueTrackIds = currentQueue.map { it.id }
+        }
     }
 
     fun clearQueue() {
         _queue.value = emptyList()
+        syncedQueueTrackIds = emptyList()
         mediaController?.clearMediaItems()
     }
 
@@ -1403,6 +1615,8 @@ fun setQueue(newQueue: List<Track>) {
         super.onCleared()
         progressJob?.cancel()
         crossfadeJob?.cancel()
+        trackSyncJob?.cancel()
+        lyricsFetchJob?.cancel()
         mediaController?.release()
         mediaController = null
         mediaControllerFuture?.let {
@@ -1465,6 +1679,30 @@ fun setQueue(newQueue: List<Track>) {
             if (firstArtworkUri != null) {
                 repository.updatePlaylistArtwork(playlistId, firstArtworkUri)
             }
+        }
+    }
+
+    companion object {
+        /**
+         * Guards async track lookups against overwriting the active song title/artwork
+         * when ExoPlayer has already transitioned to a newer media item.
+         */
+        fun shouldApplyResolvedTrack(activeMediaId: String?, resolvedTrackId: Int): Boolean {
+            val activeId = activeMediaId?.toIntOrNull() ?: return false
+            return activeId == resolvedTrackId
+        }
+
+        /**
+         * Resolves the atomic starting index passed to `MediaController.setMediaItems(items, idx, TIME_UNSET)`.
+         */
+        fun computeAtomicQueueTargetIndex(
+            queueTrackIds: List<Int>,
+            targetTrackId: Int,
+            fallbackIndex: Int = 0,
+        ): Int {
+            if (queueTrackIds.isEmpty()) return 0
+            val idx = queueTrackIds.indexOf(targetTrackId)
+            return if (idx in queueTrackIds.indices) idx else fallbackIndex.coerceIn(0, queueTrackIds.lastIndex)
         }
     }
 }
