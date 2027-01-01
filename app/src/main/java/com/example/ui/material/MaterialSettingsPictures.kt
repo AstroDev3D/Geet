@@ -59,6 +59,7 @@ fun MaterialSettingsPlacePicture(
     activeTabIndex: Int = 0,
     sampleRateHz: Int? = null,
     versionName: String = "",
+    openProgress: Float = 0f,
 ) {
     val scheme = MaterialTheme.colorScheme
     val reduceMotion = LocalReduceMotion.current
@@ -74,8 +75,9 @@ fun MaterialSettingsPlacePicture(
 
     Canvas(modifier = modifier.fillMaxSize()) {
         val now = if (reduceMotion) 0f else (motion?.nowSec?.floatValue ?: 0f)
+        val open = openProgress.coerceIn(0f, 1f)
         when (route) {
-            SettingsRoute.APPEARANCE -> drawAppearancePicture(scheme, themeMode, now, activeTabIndex)
+            SettingsRoute.APPEARANCE -> drawAppearancePicture(scheme, themeMode, now, activeTabIndex, open)
             SettingsRoute.COVER_PHOTO -> drawCoverPhotoPicture(scheme, coverEnabled, now)
             SettingsRoute.LYRICS -> drawLyricsPicture(scheme, settings, now, activeTabIndex)
             SettingsRoute.LIQUID_GLASS -> drawGlassNotePicture(scheme, now)
@@ -85,14 +87,14 @@ fun MaterialSettingsPlacePicture(
             }
             SettingsRoute.PLAYER_AUDIO -> {
                 if (activeTabIndex == 1) drawAudioOutputPicture(scheme, sampleRateHz, now)
-                else drawSoundEqualizerPicture(scheme, eqEnabled, eqAnim, settings.skipSilence, now)
+                else drawSoundEqualizerPicture(scheme, eqEnabled, eqAnim, settings.skipSilence, now, open)
             }
             SettingsRoute.LOCAL_LIBRARY -> drawLibraryPicture(scheme, trackCount, now)
             SettingsRoute.STORAGE_CACHE -> drawStoragePicture(scheme, trackCount, now)
             SettingsRoute.PRIVACY_DATA -> drawPrivacyPicture(scheme, now)
             SettingsRoute.BACKUP_RESTORE -> drawBackupPicture(scheme, now)
             SettingsRoute.ABOUT -> drawAboutEmblemPicture(scheme, versionName, now)
-            else -> drawAppearancePicture(scheme, themeMode, now, activeTabIndex)
+            else -> drawAppearancePicture(scheme, themeMode, now, activeTabIndex, open)
         }
     }
 }
@@ -105,6 +107,7 @@ private fun DrawScope.drawAppearancePicture(
     themeMode: ThemeMode,
     now: Float,
     tab: Int,
+    open: Float,
 ) {
     val w = size.width
     val h = size.height
@@ -112,7 +115,7 @@ private fun DrawScope.drawAppearancePicture(
         // Mornye Text & Motion tab: bold Aa glyph left + dark pill track w/ morphing pastel SoftShape & drifting dots
         val textCenterX = w * 0.27f
         val textCenterY = h * 0.44f
-        drawCenteredText(textCenterX, textCenterY + 26.dp.toPx(), "Aa", 68.dp.toPx(), scheme.onSurface)
+        drawCenteredText(textCenterX, textCenterY + 26.dp.toPx(), "Aa", 68.dp.toPx(), scheme.onPrimaryContainer)
 
         val trackW = (w * 0.44f).coerceAtMost(210.dp.toPx())
         val trackH = 44.dp.toPx()
@@ -151,86 +154,149 @@ private fun DrawScope.drawAppearancePicture(
                 frac * frac * (3f - 2f * frac),
                 rotationRad = now * 0.6f,
             ),
-            color = lerp(scheme.primaryContainer, scheme.tertiaryContainer, slideT),
+            color = lerp(scheme.primary, scheme.tertiary, slideT),
         )
         return
     }
 
-    val phoneW = (h * 0.64f).coerceAtMost(w * 0.44f)
-    val phoneH = h * 0.90f
-    val left = w - phoneW - 58.dp.toPx()
-    val safeLeft = left.coerceAtLeast(w * 0.42f)
-    val top = h - phoneH + 10.dp.toPx()
-    val r = 18.dp.toPx()
+    // Mini black-bezel phone preview: sits flush bottom-right on the tile (clear of notch) and centers when opened
+    val phoneW = (h * (0.64f + 0.04f * open)).coerceAtMost(w * 0.44f)
+    val phoneH = h * (0.94f + 0.04f * open)
+    val tileLeft = w - phoneW - 46.dp.toPx()
+    val headLeft = (w - phoneW) * 0.5f
+    val safeLeft = (tileLeft + (headLeft - tileLeft) * open).coerceAtLeast(w * 0.40f * (1f - open))
+    val top = h - phoneH + (12f - 2f * open).dp.toPx()
+    val r = (18f + 4f * open).dp.toPx()
 
+    // Sleek black-bezel frame
     drawRoundRect(
-        color = scheme.surfaceContainerHighest,
+        color = Color(0xFF141318),
         topLeft = Offset(safeLeft, top),
         size = Size(phoneW, phoneH),
         cornerRadius = CornerRadius(r, r),
     )
-    val inset = 5.dp.toPx()
+    val inset = 4.5.dp.toPx()
     val sTL = Offset(safeLeft + inset, top + inset)
-    val sSz = Size(phoneW - inset * 2f, phoneH - inset * 2f)
-    val sR = CornerRadius(r - 4.dp.toPx(), r - 4.dp.toPx())
+    val sSz = Size((phoneW - inset * 2f).coerceAtLeast(1f), (phoneH - inset * 2f).coerceAtLeast(1f))
+    val sR = CornerRadius((r - 4.dp.toPx()).coerceAtLeast(4f), (r - 4.dp.toPx()).coerceAtLeast(4f))
     drawRoundRect(color = scheme.surface, topLeft = sTL, size = sSz, cornerRadius = sR)
 
-    // Opposite half diagonal split when following System theme
-    if (themeMode == ThemeMode.SYSTEM) {
-        val clipP = Path().apply {
-            moveTo(sTL.x + sSz.width * 0.58f, sTL.y)
-            lineTo(sTL.x + sSz.width, sTL.y)
-            lineTo(sTL.x + sSz.width, sTL.y + sSz.height)
-            lineTo(sTL.x + sSz.width * 0.34f, sTL.y + sSz.height)
-            close()
-        }
-        clipPath(clipP) {
-            drawRoundRect(color = scheme.inverseSurface, topLeft = sTL, size = sSz, cornerRadius = sR)
-        }
+    val screenClip = Path().apply {
+        addRoundRect(androidx.compose.ui.geometry.RoundRect(Rect(sTL, sSz), sR))
     }
+    clipPath(screenClip) {
+        // Opposite half diagonal split when following System theme
+        if (themeMode == ThemeMode.SYSTEM) {
+            val splitP = Path().apply {
+                moveTo(sTL.x + sSz.width * 0.60f, sTL.y)
+                lineTo(sTL.x + sSz.width, sTL.y)
+                lineTo(sTL.x + sSz.width, sTL.y + sSz.height)
+                lineTo(sTL.x + sSz.width * 0.34f, sTL.y + sSz.height)
+                close()
+            }
+            clipPath(splitP) {
+                drawRect(color = scheme.inverseSurface, topLeft = sTL, size = sSz)
+            }
+        }
 
-    val pad = 8.dp.toPx()
-    // Theme tab: miniature Home Stage card + rotating scalloped Play badge + floating pill bar
-    val heroH = sSz.height * 0.38f
-    drawRoundRect(
-        color = scheme.primaryContainer,
-        topLeft = Offset(sTL.x + pad, sTL.y + pad * 1.4f),
-        size = Size(sSz.width - pad * 2f, heroH),
-        cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx()),
-    )
-    val fabCenter = Offset(sTL.x + sSz.width - pad - 10.dp.toPx(), sTL.y + pad * 1.4f + heroH - 4.dp.toPx())
-    drawPath(
-        path = buildSoftShapePath(fabCenter, 9.dp.toPx(), SoftShape.COOKIE12, rotationRad = now * 0.35f),
-        color = scheme.primary,
-    )
-    repeat(2) { i ->
-        val ry = sTL.y + pad * 1.4f + heroH + 10.dp.toPx() + i * 16.dp.toPx()
+        val u = sSz.width / 120f
+        val pad = 9f * u
+        // "Good evening" mini header
+        val greetPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = scheme.onSurface.toArgb()
+            textSize = (10.5f * u).coerceIn(7.dp.toPx(), 13.dp.toPx())
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        drawContext.canvas.nativeCanvas.drawText("Good evening", sTL.x + pad, sTL.y + 18f * u, greetPaint)
+
+        // Hero card container inside phone preview
+        val heroTop = sTL.y + 26f * u
+        val heroW = (sSz.width - pad * 2f).coerceAtLeast(10f)
+        val heroH = heroW * 0.88f
         drawRoundRect(
             color = scheme.surfaceContainerHigh,
-            topLeft = Offset(sTL.x + pad, ry),
-            size = Size(sSz.width - pad * 2f, 11.dp.toPx()),
-            cornerRadius = CornerRadius(5.dp.toPx(), 5.dp.toPx()),
+            topLeft = Offset(sTL.x + pad, heroTop),
+            size = Size(heroW, heroH),
+            cornerRadius = CornerRadius(14f * u, 14f * u),
+        )
+        // Breathing pastel scalloped blob + olive-gold circle collage
+        val breathe = 1f + sin(now * 1.9f) * 0.06f
+        val blobCenter = Offset(sTL.x + pad + heroW * 0.38f, heroTop + heroH * 0.44f)
+        drawPath(
+            path = buildSoftShapePath(
+                center = blobCenter,
+                radius = heroW * 0.28f * breathe,
+                from = SoftShape.COOKIE9,
+                to = SoftShape.CLOVER,
+                fraction = (sin(now * 0.7f) * 0.5f + 0.5f),
+                rotationRad = now * 0.24f,
+            ),
+            color = scheme.primary.copy(alpha = 0.78f),
+        )
+        val goldCenter = Offset(sTL.x + pad + heroW * 0.74f, heroTop + heroH * 0.30f)
+        drawCircle(
+            color = Color(0xFFD2C46E),
+            radius = heroW * 0.14f * (1f + sin(now * 1.5f + 1.2f) * 0.05f),
+            center = goldCenter,
+        )
+        // Mini 12-scallop Play FAB overlapping bottom-right of phone hero card
+        val fabR = 16f * u
+        val fabCenter = Offset(sTL.x + pad + heroW * 0.86f, heroTop + heroH * 0.86f)
+        drawPath(
+            path = buildSoftShapePath(fabCenter, fabR, SoftShape.COOKIE12, rotationRad = now * 0.30f),
+            color = scheme.primary,
+        )
+        val tri = Path().apply {
+            moveTo(fabCenter.x - fabR * 0.22f, fabCenter.y - fabR * 0.30f)
+            lineTo(fabCenter.x + fabR * 0.34f, fabCenter.y)
+            lineTo(fabCenter.x - fabR * 0.22f, fabCenter.y + fabR * 0.30f)
+            close()
+        }
+        drawPath(tri, scheme.onPrimary)
+
+        // Mini title & artist skeleton lines beneath hero
+        val lineY = heroTop + heroH + 10f * u
+        drawRoundRect(
+            color = scheme.onSurface.copy(alpha = 0.78f),
+            topLeft = Offset(sTL.x + pad, lineY),
+            size = Size(heroW * 0.68f, 6f * u),
+            cornerRadius = CornerRadius(3f * u, 3f * u),
+        )
+        drawRoundRect(
+            color = scheme.onSurfaceVariant.copy(alpha = 0.45f),
+            topLeft = Offset(sTL.x + pad, lineY + 10f * u),
+            size = Size(heroW * 0.44f, 4.5f * u),
+            cornerRadius = CornerRadius(2.5f * u, 2.5f * u),
+        )
+        // Mini bottom floating navigation pill
+        drawRoundRect(
+            color = scheme.surfaceContainerHighest,
+            topLeft = Offset(sTL.x + sSz.width * 0.16f, sTL.y + sSz.height - 16f * u),
+            size = Size(sSz.width * 0.68f, 9f * u),
+            cornerRadius = CornerRadius(9f * u, 9f * u),
         )
     }
-    drawRoundRect(
-        color = scheme.primary,
-        topLeft = Offset(sTL.x + sSz.width * 0.2f, sTL.y + sSz.height - 16.dp.toPx()),
-        size = Size(sSz.width * 0.6f, 9.dp.toPx()),
-        cornerRadius = CornerRadius(9.dp.toPx(), 9.dp.toPx()),
-    )
 
-    // Floating rotating soft-shaped color swatches
-    val swatches = listOf(scheme.primary, scheme.tertiary, scheme.secondaryContainer)
-    val shapes = listOf(SoftShape.COOKIE12, SoftShape.CLOVER, SoftShape.FLOWER)
-    swatches.forEachIndexed { idx, col ->
-        val cx = safeLeft - 24.dp.toPx() - idx * 20.dp.toPx()
-        val bob = sin(now * 1.6f + idx * 1.4f) * 3.dp.toPx()
-        val cy = h * 0.62f - idx * 16.dp.toPx() + bob
-        if (cx > 14.dp.toPx()) {
-            drawPath(
-                path = buildSoftShapePath(Offset(cx, cy), (12 - idx * 1.5f).dp.toPx(), shapes[idx], rotationRad = now * 0.22f * if (idx % 2 == 0) 1f else -1f),
-                color = col,
-            )
+    // Subtle floating soft-shaped color swatches to the left of the centered phone when opened
+    if (open > 0.15f) {
+        val swatchAlpha = ((open - 0.15f) / 0.55f).coerceIn(0f, 1f)
+        val swatches = listOf(scheme.primary, scheme.tertiary, scheme.secondary)
+        val shapes = listOf(SoftShape.COOKIE12, SoftShape.CLOVER, SoftShape.FLOWER)
+        swatches.forEachIndexed { idx, col ->
+            val cx = safeLeft - 28.dp.toPx() - idx * 24.dp.toPx()
+            val bob = sin(now * 1.6f + idx * 1.4f) * 3.dp.toPx()
+            val cy = h * 0.60f - idx * 18.dp.toPx() + bob
+            if (cx > 18.dp.toPx()) {
+                drawPath(
+                    path = buildSoftShapePath(
+                        Offset(cx, cy),
+                        (12 - idx * 1.5f).dp.toPx(),
+                        shapes[idx],
+                        rotationRad = now * 0.22f * if (idx % 2 == 0) 1f else -1f,
+                    ),
+                    color = col.copy(alpha = swatchAlpha),
+                )
+            }
         }
     }
 }
@@ -594,7 +660,10 @@ private fun DrawScope.drawPlaybackControlsPicture(
 }
 
 /**
- * Mornye `PlaybackPictures.sound`: live animated vertical EQ bars driven by REAL `eqGains`.
+ * Mornye `PlaybackPictures.sound`: dual-layer animated vertical EQ bars driven by REAL `eqGains`.
+ * - Outer translucent halo pill (`width + 2.dp`, `height * 1.44f`, `cornerRadius = 9.dp`, `alpha = 0.24f`)
+ * - Inner bright pastel pill (`barWidth = (roomWidth / 40f).coerceIn(7.dp, 10.dp)`, `step = barWidth * 1.62f`)
+ *   blending toward `scheme.tertiary` across the center segment in the expanded header.
  */
 private fun DrawScope.drawSoundEqualizerPicture(
     scheme: ColorScheme,
@@ -602,35 +671,52 @@ private fun DrawScope.drawSoundEqualizerPicture(
     gains: List<Float>,
     skipSilence: Boolean,
     now: Float,
+    open: Float,
 ) {
     val w = size.width
     val h = size.height
-    val count = 11
-    val barW = (w / 22f).coerceIn(5.dp.toPx(), 10.dp.toPx())
+    val margin = (18f + 6f * open).dp.toPx()
+    val barW = (w / 40f).coerceIn(7.dp.toPx(), 10.dp.toPx())
     val step = barW * 1.62f
+    val count = ((w - margin * 2f + step - barW) / step).toInt().coerceAtLeast(3)
     val span = (count - 1) * step + barW
     val startX = (w - span) * 0.5f
-    val cy = h * (if (h > 160.dp.toPx()) 0.50f else 0.42f)
-    val maxTall = min(h * 0.42f, 96.dp.toPx())
+    val isHeader = h > 165.dp.toPx()
+    val effectiveOpen = if (isHeader) max(open, 0.85f) else open
+    val cy = h * (0.50f * effectiveOpen + 0.42f * (1f - effectiveOpen))
+    val maxTall = min(h * 0.40f, 150.dp.toPx())
 
     val safe = if (gains.isNotEmpty()) gains else listOf(0f, 0f, 0f, 0f, 0f)
+    val levelBuckets = floatArrayOf(1.0f, 0.46f, 0.72f)
     for (i in 0 until count) {
-        val along = i.toFloat() / (count - 1)
+        val along = if (count > 1) i.toFloat() / (count - 1) else 0f
         val bandPos = along * (safe.size - 1)
         val lo = bandPos.toInt().coerceIn(0, safe.lastIndex)
         val hi = (lo + 1).coerceIn(0, safe.lastIndex)
         val gain = safe[lo] + (safe[hi] - safe[lo]) * (bandPos - lo)
         val gainScale = (1f + (if (eqEnabled) gain else 0f) * 0.065f).coerceIn(0.35f, 1.7f)
-        val liveBeat = if (eqEnabled) mornyeBeat(i, now * 1.15f) else 0.42f + 0.25f * mornyeBeat(i, now * 0.5f)
-        val bh = max(barW, maxTall * gainScale * liveBeat)
-        val col = if (eqEnabled) {
-            if (i in 4..6) scheme.tertiary else scheme.primary
-        } else {
-            scheme.onSurfaceVariant.copy(alpha = 0.50f)
-        }
+        val bucket = min(2, (i * 3) / count.coerceAtLeast(1))
+        val ownLevel = levelBuckets[bucket]
+        val loud = (1f - effectiveOpen) + ownLevel * effectiveOpen
+        val beat = mornyeBeat(i, now * if (eqEnabled) 1.1f else 0.72f)
+        val bh = max(barW, maxTall * gainScale * beat * loud * 0.92f)
+        val x = startX + i * step
+        val centerTint = if (bucket == 1) effectiveOpen else 0f
+        val baseColor = if (eqEnabled) scheme.primary else scheme.primary.copy(alpha = 0.72f)
+        val col = if (centerTint > 0f) lerp(baseColor, scheme.tertiary, centerTint) else baseColor
+
+        // Outer translucent pulsing halo pill
+        val haloH = bh * 1.44f
+        drawRoundRect(
+            color = col.copy(alpha = 0.24f),
+            topLeft = Offset(x - 1.dp.toPx(), cy - haloH * 0.5f),
+            size = Size(barW + 2.dp.toPx(), haloH),
+            cornerRadius = CornerRadius(9.dp.toPx(), 9.dp.toPx()),
+        )
+        // Inner bright pastel pill
         drawRoundRect(
             color = col,
-            topLeft = Offset(startX + i * step, cy - bh * 0.5f),
+            topLeft = Offset(x, cy - bh * 0.5f),
             size = Size(barW, bh),
             cornerRadius = CornerRadius(barW * 0.5f, barW * 0.5f),
         )

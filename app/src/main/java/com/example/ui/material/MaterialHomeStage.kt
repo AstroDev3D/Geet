@@ -1,16 +1,26 @@
 package com.example.ui.material
 
+import android.os.Build
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +28,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -29,6 +40,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -37,12 +49,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
@@ -51,51 +61,190 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.R
 import com.example.data.Playlist
 import com.example.data.Track
-import com.example.data.settings.LocalGeetSettings
 import com.example.ui.EdgeBlurredCoverBanner
 import com.example.ui.ProfileAvatar
 import com.example.ui.ProfileViewModel
 import com.example.ui.TrackCover
 import com.example.ui.TrackViewModel
 import com.example.ui.rememberArtworkPalette
-import com.example.ui.theme.MaterialTokens
 import com.example.ui.theme.ThemeViewModel
+import com.example.ui.theme.buildSeededMaterialColorScheme
 import com.example.ui.theme.materialGroupColor
+import com.example.ui.utils.LocalAnimationSpeed
 import com.example.ui.utils.LocalReduceMotion
+import com.example.ui.utils.materialPressGive
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.util.Calendar
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
- * Pure Mornye v5.6.1 `HomeStage` (`lib/widgets/home_stage/home_stage.dart`, `stage_layout.dart`,
- * `playing_tile.dart`).
+ * Deterministic FNV-1a 32-bit hash mirroring Mornye's `stableTextHash` so daily Quick Play
+ * ordering never jumps across renders or process restarts.
+ */
+internal fun stableDailyTextHash(input: String): UInt {
+    var hash = 2166136261u
+    for (ch in input) {
+        hash = hash xor ch.code.toUInt()
+        hash *= 16777619u
+    }
+    return hash
+}
+
+internal fun currentListeningDayKey(calendar: Calendar = Calendar.getInstance()): String {
+    val y = calendar.get(Calendar.YEAR)
+    val m = calendar.get(Calendar.MONTH) + 1
+    val d = calendar.get(Calendar.DAY_OF_MONTH)
+    return "%04d-%02d-%02d".format(y, m, d)
+}
+
+/**
+ * Pure Kotlin port of Mornye's `homeQuickSongPicks` (`lib/screens/home_tab_quick.dart`).
+ *
+ * Guarantees stable fixed slots:
+ * - Preserves surviving [previousIds] in their exact slots so playing a song NEVER teleports
+ *   or reshuffles the Quick Play grid under the user's finger.
+ * - Fills empty slots from pinned songs, [playedSnapshot] (sampled once on freeze), and then
+ *   remaining library songs ordered deterministically by [dayKey], preferring distinct albums first.
+ */
+internal fun selectStableQuickPlayTracks(
+    libraryTracks: List<Track>,
+    playedSnapshot: List<Track>,
+    dayKey: String,
+    previousIds: List<Int> = emptyList(),
+    limit: Int = 6,
+): List<Track> {
+    if (libraryTracks.isEmpty() || limit <= 0) return emptyList()
+    val byId = libraryTracks.associateBy { it.id }
+
+    fun albumKey(track: Track): String {
+        val album = track.album.trim()
+        return if (album.isEmpty()) "track:${track.id}"
+        else "${track.artist.trim()}/$album".lowercase()
+    }
+
+    val picks = LinkedHashMap<Int, Track>(limit)
+    // 1. Preserve surviving previously shown slots in exact order
+    for (id in previousIds) {
+        if (picks.size >= limit) break
+        byId[id]?.let { picks.putIfAbsent(it.id, it) }
+    }
+    if (picks.size >= limit) return picks.values.toList()
+
+    val usedAlbums = picks.values.mapTo(HashSet()) { albumKey(it) }
+    val deferredRepeats = ArrayList<Track>()
+
+    fun tryAdd(track: Track) {
+        if (picks.size >= limit || picks.containsKey(track.id)) return
+        if (usedAlbums.add(albumKey(track))) {
+            picks[track.id] = track
+        } else {
+            deferredRepeats.add(track)
+        }
+    }
+
+    // 2. Pinned tracks and initial recent snapshot
+    for (track in libraryTracks) {
+        if (track.isPinned) tryAdd(track)
+    }
+    for (track in playedSnapshot) {
+        byId[track.id]?.let { tryAdd(it) }
+    }
+
+    // 3. Remaining library pool sorted deterministically for the day
+    val remaining = libraryTracks
+        .asSequence()
+        .filter { !picks.containsKey(it.id) }
+        .map { track -> Triple(stableDailyTextHash("$dayKey|${track.id}"), track.id, track) }
+        .sortedWith(compareBy<Triple<UInt, Int, Track>> { it.first }.thenBy { it.second })
+        .map { it.third }
+        .toList()
+
+    for (track in remaining) {
+        if (picks.size >= limit) break
+        tryAdd(track)
+    }
+    for (track in deferredRepeats) {
+        if (picks.size >= limit) break
+        picks.putIfAbsent(track.id, track)
+    }
+    return picks.values.toList()
+}
+
+/**
+ * Selects stable Hero carousel picks without prepending `currentTrack` on every song tap
+ * (preventing pager reset and black flashes).
+ */
+internal fun selectStableHeroTracks(
+    libraryTracks: List<Track>,
+    playedSnapshot: List<Track>,
+    dayKey: String,
+    previousIds: List<Int> = emptyList(),
+    limit: Int = 6,
+): List<Track> = selectStableQuickPlayTracks(
+    libraryTracks = libraryTracks,
+    playedSnapshot = playedSnapshot,
+    dayKey = dayKey,
+    previousIds = previousIds,
+    limit = limit,
+)
+
+/**
+ * Pure Mornye v5.6.1 `HomeStage` (`lib/widgets/home_stage/home_stage.dart`,
+ * `home_tab_quick.dart`, `playing_tile.dart`, `progress_wave.dart`, `mark_title_latch.dart`).
  *
  * Preserves CI required `testTag`s (`home_liked_button`, `home_recent_button`, `home_settings_button`)
  * and user-enabled custom `EdgeBlurredCoverBanner` without adding any forbidden strings or
@@ -114,11 +263,15 @@ fun MaterialHomeStageScreen(
     bottomInset: PaddingValues = PaddingValues(),
 ) {
     val scheme = MaterialTheme.colorScheme
+    val isDark = scheme.surface.luminance() < 0.5f
     val reduceMotion = LocalReduceMotion.current
+    val animSpeed = LocalAnimationSpeed.current
+
     val tracks by trackViewModel.tracks.collectAsStateWithLifecycle()
     val playlists by trackViewModel.playlists.collectAsStateWithLifecycle()
     val currentTrack by trackViewModel.currentTrack.collectAsStateWithLifecycle()
     val isPlaying by trackViewModel.isPlaying.collectAsStateWithLifecycle(initialValue = false)
+    val isBuffering by trackViewModel.isBuffering.collectAsStateWithLifecycle(initialValue = false)
     val recentTracks by trackViewModel.recentTracks.collectAsStateWithLifecycle()
     val likedTracks by trackViewModel.favoriteTracks.collectAsStateWithLifecycle()
     val profileViewModel: ProfileViewModel = viewModel()
@@ -134,6 +287,17 @@ fun MaterialHomeStageScreen(
     val coverEdgeBlur by themeViewModel.coverEdgeBlur.collectAsStateWithLifecycle()
     val coverOpacity by themeViewModel.coverBannerOpacity.collectAsStateWithLifecycle()
     val coverHeight by themeViewModel.coverBannerHeight.collectAsStateWithLifecycle()
+
+    // Check custom cover file off main thread to avoid UI jank during composition
+    val coverPhotoFile by produceState<File?>(initialValue = null, coverPhotoPath, coverEnabled) {
+        value = if (!coverEnabled || coverPhotoPath.isNullOrBlank()) {
+            null
+        } else {
+            withContext(Dispatchers.IO) {
+                coverPhotoPath?.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() }
+            }
+        }
+    }
 
     var showEqualizer by remember { mutableStateOf(false) }
     if (showEqualizer) {
@@ -159,32 +323,92 @@ fun MaterialHomeStageScreen(
         if (firstName != null) "$stem, $firstName" else stem
     }
 
-    // Build swipeable hero stage picks from real user library (zero demo data)
-    val heroPicks = remember(currentTrack, recentTracks, tracks) {
-        val ordered = buildList {
-            currentTrack?.let { add(it) }
-            addAll(recentTracks)
-            addAll(tracks)
-        }.distinctBy { it.id }.take(6)
-        ordered
-    }
-    val quickPlayTracks = remember(tracks, recentTracks) {
-        val pinned = tracks.filter { it.isPinned }
-        (pinned + recentTracks + tracks).distinctBy { it.id }.take(6)
+    // Freeze Quick Play & Hero slots per day/library-set so playing songs NEVER reshuffles tiles or flashes Hero!
+    val dayKey = remember { currentListeningDayKey() }
+    val trackIdSignature = remember(tracks) { tracks.map { it.id }.toSet() }
+    var quickPlaySlotIds by remember { mutableStateOf<List<Int>>(emptyList()) }
+    var heroSlotIds by remember { mutableStateOf<List<Int>>(emptyList()) }
+    var frozenDay by remember { mutableStateOf(dayKey) }
+
+    val quickPlayTracks = remember(trackIdSignature, dayKey) {
+        val prev = if (frozenDay == dayKey) quickPlaySlotIds else emptyList()
+        val picked = selectStableQuickPlayTracks(
+            libraryTracks = tracks,
+            playedSnapshot = recentTracks,
+            dayKey = dayKey,
+            previousIds = prev,
+            limit = 6,
+        )
+        quickPlaySlotIds = picked.map { it.id }
+        frozenDay = dayKey
+        picked
+    }.let { frozen ->
+        // Keep latest Track metadata (favorite flag, duration) while preserving exact fixed slot ordering
+        val liveById = tracks.associateBy { it.id }
+        frozen.mapNotNull { liveById[it.id] }
     }
 
-    val infinitySpin = rememberInfiniteTransition(label = "cookieSpin")
-    val cookieAngle by if (reduceMotion || !isPlaying) {
-        remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    val heroPicks = remember(trackIdSignature, dayKey) {
+        val prev = if (frozenDay == dayKey) heroSlotIds else emptyList()
+        val picked = selectStableHeroTracks(
+            libraryTracks = tracks,
+            playedSnapshot = recentTracks,
+            dayKey = dayKey,
+            previousIds = prev,
+            limit = 6,
+        )
+        heroSlotIds = picked.map { it.id }
+        picked
+    }.let { frozen ->
+        val liveById = tracks.associateBy { it.id }
+        frozen.mapNotNull { liveById[it.id] }
+    }
+
+    // Shared continuous playing phase (exact Mornye PlayingPhase: 21s turn, 770ms wave)
+    val shouldAnimatePhase = isPlaying && !reduceMotion
+    val turnPhase = remember { mutableFloatStateOf(0f) }
+    val wavePhase = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(shouldAnimatePhase, animSpeed) {
+        if (!shouldAnimatePhase) return@LaunchedEffect
+        var prevNanos = 0L
+        val turnPeriod = 21f
+        val wavePeriod = 0.77f
+        while (isActive) {
+            withFrameNanos { nanos ->
+                val dt = if (prevNanos == 0L) 0.016f else ((nanos - prevNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                prevNanos = nanos
+                val scaledDt = dt * animSpeed.coerceIn(0.5f, 2f)
+                turnPhase.floatValue = (turnPhase.floatValue + scaledDt / turnPeriod) % 1f
+                wavePhase.floatValue = (wavePhase.floatValue + scaledDt / wavePeriod) % 1f
+            }
+        }
+    }
+
+    val listState = rememberLazyListState()
+    val latchThresholdPx = with(LocalDensity.current) { 52.dp.toPx() }
+    val isTopBarLatched by remember {
+        derivedStateOf {
+            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > latchThresholdPx
+        }
+    }
+    val latchProgress by animateFloatAsState(
+        targetValue = if (isTopBarLatched) 1f else 0f,
+        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.9f, stiffness = 360f),
+        label = "markTitleLatch",
+    )
+
+    val heroSpin = rememberInfiniteTransition(label = "heroCookieSpin")
+    val heroCookieAngle by if (reduceMotion || !isPlaying) {
+        remember { mutableFloatStateOf(0f) }
     } else {
-        infinitySpin.animateFloat(
+        heroSpin.animateFloat(
             initialValue = 0f,
             targetValue = 360f,
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 12_000, easing = LinearEasing),
+                animation = tween(durationMillis = 21_000, easing = LinearEasing),
                 repeatMode = RepeatMode.Restart,
             ),
-            label = "cookieSpinAngle",
+            label = "heroCookieSpinAngle",
         )
     }
 
@@ -194,47 +418,25 @@ fun MaterialHomeStageScreen(
             .background(scheme.surface),
     ) {
         SnowBackdrop()
-        LazyColumn(
+
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing),
-            contentPadding = PaddingValues(bottom = bottomInset.calculateBottomPadding() + 24.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-        // 1. Top bar: brand mark + liked/recent/settings (preserving CI testTags) + circular profile avatar
-        item(key = "stage-topbar") {
+            // 1. Pinned Top Bar with Mornye MarkTitleLatch (brand mark <-> "Home") + action buttons
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .padding(top = 10.dp),
+                    .background(scheme.surface.copy(alpha = (0.94f * latchProgress).coerceIn(0f, 0.94f)))
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(SoftShapeOutline(SoftShape.COOKIE9))
-                            .background(scheme.primary),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.ic_launcher_foreground),
-                            contentDescription = "Geet",
-                            colorFilter = ColorFilter.tint(scheme.onPrimary),
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
-                    Text(
-                        text = "Geet",
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                        color = scheme.onSurface,
-                    )
-                }
+                MarkTitleLatchHeader(
+                    progress = latchProgress,
+                    title = "Home",
+                )
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -278,338 +480,442 @@ fun MaterialHomeStageScreen(
                     }
                 }
             }
-        }
 
-        // 2. Bold expressive greeting & live library count subtitle
-        item(key = "stage-greeting") {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(top = 4.dp, bottom = bottomInset.calculateBottomPadding() + 24.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
-                Text(
-                    text = greeting,
-                    style = MaterialTheme.typography.headlineMedium.copy(
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = (-0.6).sp,
-                    ),
-                    color = scheme.onSurface,
-                )
-                Text(
-                    text = if (tracks.isEmpty()) "Import local music to start listening" else formatMaterialLibraryStats(tracks),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = scheme.onSurfaceVariant,
-                )
-            }
-        }
-
-        // 3. Optional user-enabled custom Home Cover (EdgeBlurredCoverBanner, zero overlay buttons)
-        val hasCoverFile = !coverPhotoPath.isNullOrBlank()
-        if (coverEnabled && hasCoverFile) {
-            item(key = "stage-custom-cover") {
-                val coverPhotoFile = remember(coverPhotoPath) {
-                    coverPhotoPath?.takeIf { it.isNotBlank() }?.let { java.io.File(it) }?.takeIf { it.exists() }
-                }
-                if (coverPhotoFile != null) {
-                    EdgeBlurredCoverBanner(
-                        photoFile = coverPhotoFile,
-                        edgeFade = coverEdgeFade,
-                        edgeBlur = coverEdgeBlur,
-                        opacity = coverOpacity,
-                        height = coverHeight.heightDp.dp,
-                        backgroundColor = scheme.surface,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
-        }
-
-        // 4. Swipeable Hero Stage Carousel (~28dp radius, peeking next card) anchored by rotating SoftShape.COOKIE12 Play FAB
-        if (heroPicks.isNotEmpty()) {
-            item(key = "stage-hero-carousel") {
-                val pagerState = rememberPagerState(pageCount = { heroPicks.size })
-                HorizontalPager(
-                    state = pagerState,
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    pageSpacing = 10.dp,
-                    modifier = Modifier.fillMaxWidth(),
-                ) { page ->
-                    val pick = heroPicks[page]
-                    val isThisPlaying = currentTrack?.id == pick.id && isPlaying
-                    val context = LocalContext.current
-                    val palette = rememberArtworkPalette(context, pick.coverUrl, scheme.primaryContainer)
-                    val cardAccent = palette.dominant
-                    val fabBg = if (pick.coverUrl.isNotBlank()) palette.vibrant else scheme.primary
-                    val fabContent = if (fabBg.luminance() > 0.55f) Color(0xFF1A1A1F) else Color.White
-
-                    val pageOffset = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
-                    val scale = 1f - 0.04f * abs(pageOffset).coerceIn(0f, 1f)
-
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(228.dp)
-                            .graphicsLayer {
-                                scaleX = scale
-                                scaleY = scale
-                            },
-                    ) {
-                        Surface(
-                            onClick = { trackViewModel.playTrack(pick) },
-                            shape = RoundedCornerShape(28.dp),
-                            color = cardAccent.copy(alpha = 0.25f),
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(bottom = 10.dp),
-                        ) {
-                            Box(Modifier.fillMaxSize()) {
-                                if (pick.coverUrl.isNotBlank()) {
-                                    AsyncImage(
-                                        model = pick.coverUrl,
-                                        contentDescription = pick.title,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize(),
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .background(
-                                                Brush.verticalGradient(
-                                                    colors = listOf(
-                                                        Color.Black.copy(alpha = 0.08f),
-                                                        Color.Black.copy(alpha = 0.35f),
-                                                        Color.Black.copy(alpha = 0.80f),
-                                                    ),
-                                                ),
-                                            ),
-                                    )
-                                } else {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .background(
-                                                Brush.linearGradient(
-                                                    listOf(scheme.primaryContainer, scheme.tertiaryContainer),
-                                                ),
-                                            ),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Icon(
-                                            Icons.Rounded.MusicNote,
-                                            contentDescription = null,
-                                            tint = scheme.onPrimaryContainer.copy(alpha = 0.55f),
-                                            modifier = Modifier.size(64.dp),
-                                        )
-                                    }
-                                }
-
-                                Column(
-                                    modifier = Modifier
-                                        .align(Alignment.BottomStart)
-                                        .padding(start = 20.dp, end = 88.dp, bottom = 18.dp),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                                ) {
-                                    Text(
-                                        text = if (isThisPlaying) "NOW PLAYING" else if (page == 0) "JUMP BACK IN" else "FROM YOUR LIBRARY",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            letterSpacing = 0.8.sp,
-                                        ),
-                                        color = Color.White.copy(alpha = 0.82f),
-                                    )
-                                    Text(
-                                        text = pick.title,
-                                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = Color.White,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = pick.artist.ifBlank { "Unknown artist" },
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = Color.White.copy(alpha = 0.82f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
-                        }
-
-                        // Anchored 12-scallop M3E cookie12 Play FAB overhanging bottom-right corner
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(end = 16.dp)
-                                .size(62.dp)
-                                .graphicsLayer {
-                                    rotationZ = if (isThisPlaying) cookieAngle else 0f
-                                }
-                                .clip(SoftShapeOutline(SoftShape.COOKIE12))
-                                .background(fabBg)
-                                .clickable {
-                                    if (currentTrack?.id == pick.id) trackViewModel.togglePlayPause()
-                                    else trackViewModel.playTrack(pick)
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = if (isThisPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                contentDescription = if (isThisPlaying) "Pause" else "Play",
-                                tint = fabContent,
-                                modifier = Modifier
-                                    .size(30.dp)
-                                    .graphicsLayer {
-                                        rotationZ = if (isThisPlaying) -cookieAngle else 0f
-                                    },
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // 5. Horizontal row of tonal pill shortcut chips (Shuffle library, Equalizer, Liked songs, Recently played)
-        item(key = "stage-shortcuts") {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                HomeShortcutPill(
-                    icon = Icons.Rounded.Shuffle,
-                    label = "Shuffle library",
-                    onClick = {
-                        if (tracks.isNotEmpty()) trackViewModel.playQueue(tracks.shuffled(), 0)
-                        else onNavigateToDownloaded()
-                    },
-                )
-                HomeShortcutPill(
-                    icon = Icons.Rounded.Equalizer,
-                    label = "Equalizer",
-                    onClick = { showEqualizer = true },
-                )
-                HomeShortcutPill(
-                    icon = Icons.Rounded.Favorite,
-                    label = if (likedTracks.isNotEmpty()) "Liked (${likedTracks.size})" else "Liked",
-                    onClick = onNavigateToLiked,
-                )
-                HomeShortcutPill(
-                    icon = Icons.Rounded.History,
-                    label = "Recently played",
-                    onClick = onNavigateToRecent,
-                )
-            }
-        }
-
-        // 6. 2-column Quick play grid of compact tonal track cards (~14dp corners, 44dp cover, live indicator)
-        if (quickPlayTracks.isNotEmpty()) {
-            item(key = "stage-quickplay") {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    MaterialSectionHeader(
-                        title = "Quick play",
-                        actionLabel = "Library",
-                        onAction = onNavigateToDownloaded,
-                    )
+                // 2. Bold expressive greeting & live library count subtitle
+                item(key = "stage-greeting") {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                            .padding(horizontal = 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
-                        quickPlayTracks.chunked(2).forEach { pair ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                pair.forEach { track ->
-                                    val active = currentTrack?.id == track.id
-                                    QuickPlayTile(
-                                        track = track,
-                                        active = active,
-                                        isPlaying = active && isPlaying,
-                                        onClick = {
-                                            if (active) trackViewModel.togglePlayPause()
-                                            else trackViewModel.playTrack(track)
-                                        },
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                }
-                                if (pair.size == 1) Spacer(Modifier.weight(1f))
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 7. Your Playlists shelf with real playlist artwork resolution
-        if (playlists.isNotEmpty()) {
-            item(key = "stage-playlists") {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    MaterialSectionHeader(
-                        title = "Your playlists",
-                        actionLabel = "See all",
-                        onAction = onNavigateToPlaylists,
-                    )
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        itemsIndexed(playlists, key = { _, p -> "stage_pl_${p.id}" }) { _, playlist ->
-                            HomeStagePlaylistCard(
-                                playlist = playlist,
-                                trackViewModel = trackViewModel,
-                                onClick = { onNavigateToPlaylist(playlist.id.toLong()) },
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Empty state if no songs imported yet
-        if (tracks.isEmpty()) {
-            item(key = "stage-empty") {
-                Surface(
-                    onClick = onNavigateToDownloaded,
-                    shape = RoundedCornerShape(24.dp),
-                    color = materialGroupColor(scheme),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(56.dp)
-                                .clip(SoftShapeOutline(SoftShape.CLOVER))
-                                .background(scheme.primaryContainer),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(28.dp))
-                        }
                         Text(
-                            text = "Your library is ready",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            text = greeting,
+                            style = MaterialTheme.typography.headlineMedium.copy(
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = (-0.6).sp,
+                            ),
                             color = scheme.onSurface,
                         )
                         Text(
-                            text = "Tap here to import local songs and albums into Geet.",
-                            style = MaterialTheme.typography.bodySmall,
+                            text = if (tracks.isEmpty()) "Import local music to start listening" else formatMaterialLibraryStats(tracks),
+                            style = MaterialTheme.typography.bodyMedium,
                             color = scheme.onSurfaceVariant,
                         )
+                    }
+                }
+
+                // 3. Optional user-enabled custom Home Cover (EdgeBlurredCoverBanner, zero overlay buttons)
+                val resolvedCoverFile = coverPhotoFile
+                if (coverEnabled && resolvedCoverFile != null) {
+                    item(key = "stage-custom-cover") {
+                        EdgeBlurredCoverBanner(
+                            photoFile = resolvedCoverFile,
+                            edgeFade = coverEdgeFade,
+                            edgeBlur = coverEdgeBlur,
+                            opacity = coverOpacity,
+                            height = coverHeight.heightDp.dp,
+                            backgroundColor = scheme.surface,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+
+                // 4. Swipeable Hero Stage Carousel (stable ordering — zero black flash on track change)
+                if (heroPicks.isNotEmpty()) {
+                    item(key = "stage-hero-carousel") {
+                        val pagerState = rememberPagerState(pageCount = { heroPicks.size })
+                        val context = LocalContext.current
+                        HorizontalPager(
+                            state = pagerState,
+                            key = { heroPicks[it].id },
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            pageSpacing = 10.dp,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { page ->
+                            val pick = heroPicks[page]
+                            val isThisCurrent = currentTrack?.id == pick.id
+                            val isThisPlaying = isThisCurrent && isPlaying
+                            val palette = rememberArtworkPalette(
+                                context = context,
+                                imageUrl = pick.coverUrl,
+                                defaultColor = scheme.primaryContainer,
+                            )
+                            val fabBg by animateColorAsState(
+                                targetValue = if (pick.coverUrl.isNotBlank()) palette.vibrant else scheme.primary,
+                                animationSpec = tween(durationMillis = if (reduceMotion) 0 else 320),
+                                label = "heroFabBg",
+                            )
+                            val fabContent = if (fabBg.luminance() > 0.55f) Color(0xFF1A1A1F) else Color.White
+
+                            val pageOffset = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
+                            val scale = 1f - 0.04f * abs(pageOffset).coerceIn(0f, 1f)
+
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(228.dp)
+                                    .graphicsLayer {
+                                        scaleX = scale
+                                        scaleY = scale
+                                    },
+                            ) {
+                                Surface(
+                                    onClick = {
+                                        if (isThisCurrent) trackViewModel.togglePlayPause()
+                                        else trackViewModel.playQueue(heroPicks, page)
+                                    },
+                                    shape = RoundedCornerShape(28.dp),
+                                    color = palette.dominant.copy(alpha = 0.28f),
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(bottom = 10.dp),
+                                ) {
+                                    Box(Modifier.fillMaxSize()) {
+                                        // Warm gradient backdrop stays visible beneath AsyncImage crossfade -> zero dark flash
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .background(
+                                                    Brush.linearGradient(
+                                                        listOf(scheme.primaryContainer, scheme.tertiaryContainer),
+                                                    ),
+                                                ),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            if (pick.coverUrl.isBlank()) {
+                                                Icon(
+                                                    Icons.Rounded.MusicNote,
+                                                    contentDescription = null,
+                                                    tint = scheme.onPrimaryContainer.copy(alpha = 0.55f),
+                                                    modifier = Modifier.size(64.dp),
+                                                )
+                                            }
+                                        }
+                                        if (pick.coverUrl.isNotBlank()) {
+                                            val request = remember(context, pick.id, pick.coverUrl) {
+                                                ImageRequest.Builder(context)
+                                                    .data(pick.coverUrl)
+                                                    .crossfade(220)
+                                                    .build()
+                                            }
+                                            AsyncImage(
+                                                model = request,
+                                                contentDescription = pick.title,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize(),
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .background(
+                                                        Brush.verticalGradient(
+                                                            colors = listOf(
+                                                                Color.Black.copy(alpha = 0.08f),
+                                                                Color.Black.copy(alpha = 0.32f),
+                                                                Color.Black.copy(alpha = 0.78f),
+                                                            ),
+                                                        ),
+                                                    ),
+                                            )
+                                        }
+
+                                        Column(
+                                            modifier = Modifier
+                                                .align(Alignment.BottomStart)
+                                                .padding(start = 20.dp, end = 88.dp, bottom = 18.dp),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                                        ) {
+                                            Text(
+                                                text = if (isThisPlaying) "NOW PLAYING" else if (page == 0) "JUMP BACK IN" else "FROM YOUR LIBRARY",
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontWeight = FontWeight.Bold,
+                                                    letterSpacing = 0.8.sp,
+                                                ),
+                                                color = Color.White.copy(alpha = 0.84f),
+                                            )
+                                            Text(
+                                                text = pick.title,
+                                                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = Color.White,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Text(
+                                                text = pick.artist.ifBlank { "Unknown artist" },
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = Color.White.copy(alpha = 0.84f),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                }
+
+                                // Anchored 12-scallop M3E cookie12 Play/Pause FAB with clean MaterialGlyphSwap
+                                val fabInteraction = remember { MutableInteractionSource() }
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .padding(end = 16.dp)
+                                        .size(62.dp)
+                                        .materialPressGive(fabInteraction, pressedScale = 0.92f)
+                                        .graphicsLayer {
+                                            rotationZ = if (isThisPlaying) heroCookieAngle else 0f
+                                        }
+                                        .clip(SoftShapeOutline(SoftShape.COOKIE12))
+                                        .background(fabBg)
+                                        .clickable(
+                                            interactionSource = fabInteraction,
+                                            indication = null,
+                                        ) {
+                                            if (isThisCurrent) trackViewModel.togglePlayPause()
+                                            else trackViewModel.playQueue(heroPicks, page)
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Box(
+                                        modifier = Modifier.graphicsLayer {
+                                            rotationZ = if (isThisPlaying) -heroCookieAngle else 0f
+                                        },
+                                    ) {
+                                        MaterialGlyphSwap(targetState = isThisPlaying) { playing ->
+                                            Icon(
+                                                imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                                contentDescription = if (playing) "Pause" else "Play",
+                                                tint = fabContent,
+                                                modifier = Modifier.size(30.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 5. Horizontal row of tonal pill shortcut chips
+                item(key = "stage-shortcuts") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        HomeShortcutPill(
+                            icon = Icons.Rounded.Shuffle,
+                            label = "Shuffle library",
+                            onClick = {
+                                if (tracks.isNotEmpty()) trackViewModel.playQueue(tracks.shuffled(), 0)
+                                else onNavigateToDownloaded()
+                            },
+                        )
+                        HomeShortcutPill(
+                            icon = Icons.Rounded.Equalizer,
+                            label = "Equalizer",
+                            onClick = { showEqualizer = true },
+                        )
+                        HomeShortcutPill(
+                            icon = Icons.Rounded.Favorite,
+                            label = if (likedTracks.isNotEmpty()) "Liked (${likedTracks.size})" else "Liked",
+                            onClick = onNavigateToLiked,
+                        )
+                        HomeShortcutPill(
+                            icon = Icons.Rounded.History,
+                            label = "Recently played",
+                            onClick = onNavigateToRecent,
+                        )
+                    }
+                }
+
+                // 6. Mornye 2-column expanding Quick Play rows (fixed slots, rotating cookie9 cover, live ProgressWave)
+                if (quickPlayTracks.isNotEmpty()) {
+                    item(key = "stage-quickplay") {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            MaterialSectionHeader(
+                                title = "Quick play",
+                                actionLabel = "Library",
+                                onAction = onNavigateToDownloaded,
+                            )
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                quickPlayTracks.chunked(2).forEachIndexed { rowIdx, pair ->
+                                    QuickPlaySharedRow(
+                                        pair = pair,
+                                        rowStartIndex = rowIdx * 2,
+                                        currentTrackId = currentTrack?.id,
+                                        isPlaying = isPlaying,
+                                        isBuffering = isBuffering,
+                                        isDark = isDark,
+                                        turnPhase = turnPhase,
+                                        wavePhase = wavePhase,
+                                        trackViewModel = trackViewModel,
+                                        onPlayTrackAt = { idx ->
+                                            trackViewModel.playQueue(quickPlayTracks, idx)
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 7. Your Playlists shelf with real playlist artwork resolution
+                if (playlists.isNotEmpty()) {
+                    item(key = "stage-playlists") {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            MaterialSectionHeader(
+                                title = "Your playlists",
+                                actionLabel = "See all",
+                                onAction = onNavigateToPlaylists,
+                            )
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                itemsIndexed(playlists, key = { _, p -> "stage_pl_${p.id}" }) { _, playlist ->
+                                    HomeStagePlaylistCard(
+                                        playlist = playlist,
+                                        trackViewModel = trackViewModel,
+                                        onClick = { onNavigateToPlaylist(playlist.id.toLong()) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Empty state if no songs imported yet
+                if (tracks.isEmpty()) {
+                    item(key = "stage-empty") {
+                        Surface(
+                            onClick = onNavigateToDownloaded,
+                            shape = RoundedCornerShape(24.dp),
+                            color = materialGroupColor(scheme),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(56.dp)
+                                        .clip(SoftShapeOutline(SoftShape.CLOVER))
+                                        .background(scheme.primaryContainer),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(28.dp))
+                                }
+                                Text(
+                                    text = "Your library is ready",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = scheme.onSurface,
+                                )
+                                Text(
+                                    text = "Tap here to import local songs and albums into Geet.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = scheme.onSurfaceVariant,
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
     }
+}
+
+/**
+ * Port of Mornye's `MarkTitleLatch` + `MarkTitle` (`lib/widgets/motion/mark_title_latch.dart`):
+ * morphs cleanly between the GEET cookie9 brand mark (`progress = 0`) and the page title (`progress = 1`)
+ * with zero extra layers at rest.
+ */
+@Composable
+private fun MarkTitleLatchHeader(
+    progress: Float,
+    title: String,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val t = progress.coerceIn(0f, 1f)
+    val markAlpha = ((1f - 0.1f - t) / 0.55f).coerceIn(0f, 1f)
+    val titleAlpha = ((t - 0.1f) / 0.55f).coerceIn(0f, 1f)
+    val markScale = 1f - 0.25f * t
+    val titleBlurDp = (1f - t) * (1f - t) * 2.2f
+
+    Box(
+        modifier = Modifier.height(38.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        if (markAlpha > 0.01f) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.graphicsLayer {
+                    alpha = markAlpha
+                    scaleX = markScale
+                    scaleY = markScale
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && t > 0.01f && t < 0.99f) {
+                        val b = (t * 2.4f * density).coerceAtLeast(0.1f)
+                        renderEffect = BlurEffect(b, b, TileMode.Decal)
+                    } else {
+                        renderEffect = null
+                    }
+                },
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(SoftShapeOutline(SoftShape.COOKIE9))
+                        .background(scheme.primary),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_launcher_foreground),
+                        contentDescription = "Geet",
+                        colorFilter = ColorFilter.tint(scheme.onPrimary),
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+                Text(
+                    text = "Geet",
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                )
+            }
+        }
+        if (titleAlpha > 0.01f) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                color = scheme.onSurface,
+                maxLines = 1,
+                modifier = Modifier.graphicsLayer {
+                    alpha = titleAlpha
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && titleBlurDp > 0.05f && t < 0.99f) {
+                        val b = titleBlurDp * density
+                        renderEffect = BlurEffect(b, b, TileMode.Decal)
+                    } else {
+                        renderEffect = null
+                    }
+                },
+            )
+        }
     }
 }
 
@@ -620,10 +926,13 @@ private fun HomeShortcutPill(
     onClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
     Surface(
         onClick = onClick,
+        interactionSource = interaction,
         shape = CircleShape,
         color = scheme.surfaceContainerHigh,
+        modifier = Modifier.materialPressGive(interaction, pressedScale = 0.96f),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -641,60 +950,379 @@ private fun HomeShortcutPill(
     }
 }
 
+/**
+ * Port of Mornye's `SharedRun` 2-tile expanding Quick Play row:
+ * - At rest: 50% / 50% split with `4.dp` gap, `14.dp` corners, square cover + 2-line title.
+ * - Active: expands horizontally to `rowWidth - extent - gap`, morphing cover into slowly rotating
+ *   `SoftShape.COOKIE9`, tinting container to artwork-derived `primaryContainer`, revealing 1-line
+ *   title + live `ProgressWave` + right-aligned tabular elapsed clock.
+ * - Neighbor: smoothly squishes into an `extent × extent` cover-only tile fading out its text.
+ */
 @Composable
-private fun QuickPlayTile(
+private fun QuickPlaySharedRow(
+    pair: List<Track>,
+    rowStartIndex: Int,
+    currentTrackId: Int?,
+    isPlaying: Boolean,
+    isBuffering: Boolean,
+    isDark: Boolean,
+    turnPhase: androidx.compose.runtime.FloatState,
+    wavePhase: androidx.compose.runtime.FloatState,
+    trackViewModel: TrackViewModel,
+    onPlayTrackAt: (Int) -> Unit,
+) {
+    val reduceMotion = LocalReduceMotion.current
+    val animSpeed = LocalAnimationSpeed.current
+    val tileExtent = 60.dp
+    val gapDp = 4.dp
+
+    val springSpec = remember(reduceMotion, animSpeed) {
+        if (reduceMotion) snap<Float>()
+        else spring(dampingRatio = 0.82f, stiffness = 280f * animSpeed.coerceIn(0.6f, 1.8f))
+    }
+
+    val is0Current = pair.isNotEmpty() && currentTrackId == pair[0].id
+    val is1Current = pair.size > 1 && currentTrackId == pair[1].id
+
+    val expand0 by animateFloatAsState(if (is0Current) 1f else 0f, animationSpec = springSpec, label = "qpExpand0")
+    val expand1 by animateFloatAsState(if (is1Current) 1f else 0f, animationSpec = springSpec, label = "qpExpand1")
+
+    Layout(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(tileExtent),
+        content = {
+            pair.forEachIndexed { localIdx, track ->
+                val active = currentTrackId == track.id
+                val expand = if (localIdx == 0) expand0 else expand1
+                ExpandingQuickPlayTile(
+                    track = track,
+                    active = active,
+                    isPlaying = active && isPlaying,
+                    isBuffering = active && isBuffering,
+                    isDark = isDark,
+                    expand = expand,
+                    extent = tileExtent,
+                    turnPhase = turnPhase,
+                    wavePhase = wavePhase,
+                    trackViewModel = trackViewModel,
+                    onClick = {
+                        if (active) trackViewModel.togglePlayPause()
+                        else onPlayTrackAt(rowStartIndex + localIdx)
+                    },
+                )
+            }
+        },
+    ) { measurables, constraints ->
+        val gapPx = gapDp.roundToPx()
+        val extentPx = tileExtent.roundToPx()
+        val totalW = constraints.maxWidth
+        if (measurables.size == 1) {
+            val restW = ((totalW - gapPx) / 2f).roundToInt().coerceAtLeast(extentPx)
+            val w0 = (restW + (totalW - restW) * expand0.coerceIn(0f, 1f)).roundToInt().coerceIn(extentPx, totalW)
+            val p0 = measurables[0].measure(Constraints.fixed(w0, extentPx))
+            return@Layout layout(totalW, extentPx) { p0.placeRelative(0, 0) }
+        }
+        val t0 = expand0.coerceIn(0f, 1f)
+        val t1 = expand1.coerceIn(0f, 1f)
+        val restW = (totalW - gapPx) * 0.5f
+        val maxActiveW = (totalW - extentPx - gapPx).coerceAtLeast(extentPx).toFloat()
+        val rawW0 = restW + (maxActiveW - restW) * t0 - (restW - extentPx) * t1
+        val w0 = rawW0.roundToInt().coerceIn(extentPx, (totalW - extentPx - gapPx).coerceAtLeast(extentPx))
+        val w1 = (totalW - gapPx - w0).coerceAtLeast(extentPx)
+
+        val p0 = measurables[0].measure(Constraints.fixed(w0, extentPx))
+        val p1 = measurables[1].measure(Constraints.fixed(w1, extentPx))
+        layout(totalW, extentPx) {
+            p0.placeRelative(0, 0)
+            p1.placeRelative(w0 + gapPx, 0)
+        }
+    }
+}
+
+@Composable
+private fun ExpandingQuickPlayTile(
     track: Track,
     active: Boolean,
     isPlaying: Boolean,
+    isBuffering: Boolean,
+    isDark: Boolean,
+    expand: Float,
+    extent: Dp,
+    turnPhase: androidx.compose.runtime.FloatState,
+    wavePhase: androidx.compose.runtime.FloatState,
+    trackViewModel: TrackViewModel,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    val along = expand.coerceIn(0f, 1f)
+    val colored = active || along > 0.01f
+
+    val artPalette = if (colored && track.coverUrl.isNotBlank()) {
+        rememberArtworkPalette(
+            context = context,
+            imageUrl = track.coverUrl,
+            defaultColor = scheme.primary,
+        )
+    } else null
+
+    val targetScheme = remember(artPalette?.dominant, isDark, scheme) {
+        if (artPalette != null && track.coverUrl.isNotBlank()) {
+            buildSeededMaterialColorScheme(artPalette.dominant, darkTheme = isDark)
+        } else {
+            scheme
+        }
+    }
+
+    val containerColor = lerp(scheme.surfaceContainerLow, targetScheme.primaryContainer, along)
+    val contentColor = lerp(scheme.onSurface, targetScheme.onPrimaryContainer, along)
+    val cornerRadius = (14f + 6f * along).dp
+    val interaction = remember { MutableInteractionSource() }
+
+    val density = LocalDensity.current
+    val extentPx = with(density) { extent.toPx() }
+    val showOverlayDisc = along > 0.5f && (isBuffering || !isPlaying)
+    val overlayAlpha by animateFloatAsState(
+        targetValue = if (showOverlayDisc) 1f else 0f,
+        animationSpec = tween(durationMillis = if (LocalReduceMotion.current) 0 else 180),
+        label = "qpDiscAlpha",
+    )
+
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
-        color = if (active) scheme.primaryContainer else materialGroupColor(scheme),
-        modifier = modifier.height(60.dp),
+        interactionSource = interaction,
+        shape = RoundedCornerShape(cornerRadius),
+        color = containerColor,
+        modifier = Modifier
+            .fillMaxSize()
+            .materialPressGive(interaction, pressedScale = 0.975f),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            TrackCover(
-                coverUrl = track.coverUrl,
-                contentDescription = track.title,
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(10.dp)),
-            )
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = track.title,
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                    color = if (active) scheme.onPrimaryContainer else scheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = track.artist.ifBlank { "Unknown" },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (active) scheme.onPrimaryContainer.copy(alpha = 0.78f) else scheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+        androidx.compose.foundation.layout.BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val tileWidthPx = with(density) { maxWidth.toPx() }
+            val textOpacity = ((tileWidthPx - extentPx - with(density) { 34.dp.toPx() }) /
+                with(density) { 50.dp.toPx() }).coerceIn(0f, 1f)
+
+            // Flush-start cover -> padded rotating SoftShape.COOKIE9 while expanded
+            val coverPadStart = (4f * along).dp
+            val coverSide = extent * (1f - 0.18f * along)
+            val turnRad = turnPhase.floatValue * (2f * PI.toFloat())
+            val coverShape = remember(along, turnRad) {
+                if (along < 0.02f) {
+                    RoundedCornerShape(topStart = 14.dp, bottomStart = 14.dp)
+                } else {
+                    SoftShapeOutline(
+                        shape = SoftShape.ROUND_SQUARE,
+                        toShape = SoftShape.COOKIE9,
+                        morphFraction = along,
+                        rotationRad = if (along > 0.05f) turnRad else 0f,
+                    )
+                }
             }
-            if (isPlaying) {
-                Icon(
-                    imageVector = Icons.Rounded.GraphicEq,
-                    contentDescription = "Playing",
-                    tint = scheme.primary,
-                    modifier = Modifier.size(16.dp),
-                )
+
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .padding(start = coverPadStart)
+                    .size(extent),
+                contentAlignment = Alignment.Center,
+            ) {
+                androidx.compose.runtime.key(track.id, track.coverUrl) {
+                    TrackCover(
+                        coverUrl = track.coverUrl,
+                        contentDescription = track.title,
+                        modifier = Modifier
+                            .size(coverSide)
+                            .clip(coverShape),
+                    )
+                }
+                if (overlayAlpha > 0.01f) {
+                    val discSize = coverSide * 0.62f
+                    Box(
+                        modifier = Modifier
+                            .size(discSize)
+                            .graphicsLayer { alpha = overlayAlpha }
+                            .clip(CircleShape)
+                            .background(targetScheme.primaryContainer.copy(alpha = 0.76f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        MaterialGlyphSwap(targetState = isBuffering to isPlaying) { (loading, playing) ->
+                            if (loading) {
+                                MaterialScallopedLoadingIndicator(
+                                    size = discSize * 0.60f,
+                                    color = targetScheme.onPrimaryContainer,
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    contentDescription = if (playing) "Pause" else "Play",
+                                    tint = targetScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(discSize * 0.72f),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Title + (active) mini ProgressWave & right-aligned tabular elapsed time
+            if (textOpacity > 0.02f) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(
+                            start = extent + 10.dp + (4f * along).dp,
+                            end = 12.dp,
+                        )
+                        .graphicsLayer { alpha = textOpacity },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Text(
+                            text = track.title,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                lineHeight = 18.sp,
+                            ),
+                            color = contentColor,
+                            maxLines = if (along < 0.5f) 2 else 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (along > 0.08f) {
+                            Spacer(Modifier.height((2f * along).dp))
+                            QuickPlayLiveWaveAndClock(
+                                trackDurationMs = track.durationMs,
+                                isPlaying = isPlaying,
+                                color = contentColor,
+                                wavePhase = wavePhase,
+                                alpha = along,
+                                trackViewModel = trackViewModel,
+                                showClock = false,
+                            )
+                        }
+                    }
+                    if (along > 0.15f) {
+                        Spacer(Modifier.width(8.dp))
+                        QuickPlayLiveWaveAndClock(
+                            trackDurationMs = track.durationMs,
+                            isPlaying = isPlaying,
+                            color = contentColor,
+                            wavePhase = wavePhase,
+                            alpha = along,
+                            trackViewModel = trackViewModel,
+                            showClock = true,
+                        )
+                    }
+                }
             }
         }
+    }
+}
+
+/**
+ * Isolated observer for `playbackPositionMs` so 32ms playback ticks NEVER recompose the Home screen.
+ * Ports Mornye's `ProgressWavePainter` (`stroke = 3.5.dp`, `wavelength = 20.dp`, `taper = 9.dp`,
+ * `period = 770ms`, flattening smoothly to straight line when paused).
+ */
+@Composable
+private fun QuickPlayLiveWaveAndClock(
+    trackDurationMs: Long,
+    isPlaying: Boolean,
+    color: Color,
+    wavePhase: androidx.compose.runtime.FloatState,
+    alpha: Float,
+    trackViewModel: TrackViewModel,
+    showClock: Boolean,
+) {
+    val positionMs by trackViewModel.playbackPositionMs.collectAsStateWithLifecycle(initialValue = 0L)
+    if (showClock) {
+        Text(
+            text = formatMaterialMs(positionMs),
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontWeight = FontWeight.SemiBold,
+                fontFeatureSettings = "tnum",
+            ),
+            color = color,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.graphicsLayer { this.alpha = alpha },
+        )
+        return
+    }
+
+    val reduceMotion = LocalReduceMotion.current
+    val swell by animateFloatAsState(
+        targetValue = if (isPlaying && !reduceMotion) 1f else 0f,
+        animationSpec = tween(durationMillis = if (reduceMotion) 0 else 260),
+        label = "qpWaveSwell",
+    )
+    val frac = if (trackDurationMs > 0L) {
+        (positionMs.toFloat() / trackDurationMs.toFloat()).coerceIn(0f, 1f)
+    } else 0f
+
+    Canvas(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(14.dp)
+            .graphicsLayer { this.alpha = alpha },
+    ) {
+        val strokePx = 3.5.dp.toPx()
+        val cy = size.height * 0.5f
+        val left = strokePx * 0.5f
+        val right = size.width - strokePx * 0.5f
+        if (right <= left) return@Canvas
+        val endX = left + (right - left) * frac
+
+        if (endX + strokePx * 2f < right) {
+            drawLine(
+                color = color.copy(alpha = 0.30f),
+                start = Offset(endX + strokePx * 2f, cy),
+                end = Offset(right, cy),
+                strokeWidth = strokePx,
+                cap = StrokeCap.Round,
+            )
+        }
+        val amp = strokePx * 0.85f * swell
+        if (amp < 0.05f || endX <= left) {
+            drawLine(
+                color = color,
+                start = Offset(left, cy),
+                end = Offset(endX, cy),
+                strokeWidth = strokePx,
+                cap = StrokeCap.Round,
+            )
+            return@Canvas
+        }
+        val waveLen = 20.dp.toPx()
+        val step = 1.5.dp.toPx()
+        val taper = 9.dp.toPx()
+        val angleStep = (step / waveLen * 2.0 * PI).toFloat()
+        val sinStep = sin(angleStep)
+        val cosStep = cos(angleStep)
+        val phaseAngle = -wavePhase.floatValue * (2f * PI.toFloat())
+        var s = sin(phaseAngle)
+        var c = cos(phaseAngle)
+        val path = Path().apply {
+            moveTo(left, cy)
+            var x = left
+            while (x < endX) {
+                val near = min(1f, min(x - left, endX - x) / taper).coerceAtLeast(0f)
+                lineTo(x, cy + s * amp * near)
+                val nextS = s * cosStep + c * sinStep
+                c = c * cosStep - s * sinStep
+                s = nextS
+                x += step
+            }
+            lineTo(endX, cy)
+        }
+        drawPath(
+            path = path,
+            color = color,
+            style = Stroke(width = strokePx, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
     }
 }
 
@@ -710,12 +1338,14 @@ private fun HomeStagePlaylistCard(
     val covers = remember(playlist.customArtworkUri, plTracks) {
         resolveMaterialPlaylistCovers(playlist.customArtworkUri, plTracks)
     }
+    val interaction = remember { MutableInteractionSource() }
 
     Column(
         modifier = Modifier
             .width(136.dp)
+            .materialPressGive(interaction, pressedScale = 0.96f)
             .clip(RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick),
+            .clickable(interactionSource = interaction, indication = androidx.compose.material3.ripple(), onClick = onClick),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         MaterialCollageArt(

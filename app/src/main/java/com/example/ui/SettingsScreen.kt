@@ -79,7 +79,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -476,100 +479,111 @@ fun SettingsScreen(
         )
     }
 
-    // SettingsPlaceHeroHost state (tile root Rect -> flying picture card -> collapsible header)
+    // Unified SettingsPlaceStage state (keeps root mounted underneath; single Animatable openProgress 0 -> 1)
     val tileBounds = remember { androidx.compose.runtime.mutableStateMapOf<SettingsRoute, androidx.compose.ui.geometry.Rect>() }
-    val heroAnim = remember { androidx.compose.animation.core.Animatable(0f) }
-    var heroRoute by remember { mutableStateOf<SettingsRoute?>(null) }
-    var heroSourceRect by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
-    var heroOpening by remember { mutableStateOf(true) }
+    val openProgress = remember { androidx.compose.animation.core.Animatable(0f) }
+    var stageRootOrigin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    var stageOriginRoute by remember { mutableStateOf<SettingsRoute?>(null) }
+    var stageSourceRect by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+    var isStageFlying by remember { mutableStateOf(false) }
+    var flightJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
 
-    fun launchHero(route: SettingsRoute, opening: Boolean) {
-        if (!isMaterial || reduceMotion) return
-        val rect = tileBounds[route] ?: return
-        heroRoute = route
-        heroSourceRect = rect
-        heroOpening = opening
-        scope.launch {
-            if (opening) {
-                heroAnim.snapTo(0f)
-                heroAnim.animateTo(1f, spring(dampingRatio = 0.88f, stiffness = 150f))
-            } else {
-                heroAnim.snapTo(1f)
-                heroAnim.animateTo(0f, spring(dampingRatio = 1.0f, stiffness = 210f))
-            }
-            heroRoute = null
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose {
+            flightJob?.cancel()
+            flightJob = null
+            isStageFlying = false
         }
     }
 
     fun navigateTo(route: SettingsRoute) {
-        if (backStack.lastOrNull() != route) {
-            isPopping = false
-            if (backStack.lastOrNull() == SettingsRoute.HOME) {
-                launchHero(route, opening = true)
+        if (backStack.lastOrNull() == route) return
+        val fromHome = backStack.lastOrNull() == SettingsRoute.HOME
+        isPopping = false
+        if (isMaterial && fromHome) {
+            flightJob?.cancel()
+            stageOriginRoute = route
+            stageSourceRect = tileBounds[route]
+            backStack.add(route)
+            if (reduceMotion || stageSourceRect == null) {
+                isStageFlying = false
+                flightJob = scope.launch { openProgress.snapTo(1f) }
+            } else {
+                isStageFlying = true
+                val speed = animSpeed.coerceIn(0.6f, 1.8f)
+                flightJob = scope.launch {
+                    try {
+                        openProgress.snapTo(0f)
+                        openProgress.animateTo(
+                            targetValue = 1f,
+                            animationSpec = spring(dampingRatio = 0.88f, stiffness = 150f * speed),
+                        )
+                    } finally {
+                        isStageFlying = false
+                        flightJob = null
+                    }
+                }
             }
+        } else {
             backStack.add(route)
         }
     }
 
     fun popRoute() {
-        if (backStack.size > 1) {
-            isPopping = true
-            val departing = backStack.removeAt(backStack.lastIndex)
-            if (backStack.lastOrNull() == SettingsRoute.HOME) {
-                launchHero(departing, opening = false)
+        if (!shouldPopSettingsRoute(backStack.size)) {
+            onNavigateBack()
+            return
+        }
+        isPopping = true
+        val returningHome = backStack.size == 2 && backStack.firstOrNull() == SettingsRoute.HOME
+        if (isMaterial && returningHome) {
+            val departing = backStack.last()
+            flightJob?.cancel()
+            stageOriginRoute = departing
+            stageSourceRect = tileBounds[departing]
+            if (reduceMotion || stageSourceRect == null) {
+                isStageFlying = false
+                backStack.removeAt(backStack.lastIndex)
+                stageOriginRoute = null
+                flightJob = scope.launch { openProgress.snapTo(0f) }
+            } else {
+                isStageFlying = true
+                val speed = animSpeed.coerceIn(0.6f, 1.8f)
+                flightJob = scope.launch {
+                    try {
+                        if (openProgress.value <= 0.01f) openProgress.snapTo(1f)
+                        openProgress.animateTo(
+                            targetValue = 0f,
+                            animationSpec = spring(dampingRatio = 1.0f, stiffness = 210f * speed),
+                        )
+                    } finally {
+                        if (backStack.size > 1 && backStack.lastOrNull() == departing) {
+                            backStack.removeAt(backStack.lastIndex)
+                        }
+                        stageOriginRoute = null
+                        isStageFlying = false
+                        flightJob = null
+                    }
+                }
             }
         } else {
-            onNavigateBack()
+            backStack.removeAt(backStack.lastIndex)
         }
     }
 
-    BackHandler(enabled = true) {
+    // Only intercept system Back when Settings has an internal sub-route; let NavHost handle root exit cleanly!
+    BackHandler(enabled = shouldPopSettingsRoute(backStack.size)) {
         popRoute()
     }
 
-    com.example.ui.material.PlaceMotionHost {
-        androidx.compose.runtime.CompositionLocalProvider(
-            com.example.ui.material.LocalSettingsPlaceFacts provides placeFacts,
-        ) {
-            Box(modifier = Modifier.fillMaxSize()) {
-                AnimatedContent(
-                    targetState = currentRoute,
-                    transitionSpec = {
-                        if (isMaterial) Motion.materialPageTransform(forward = !isPopping, reduceMotion = reduceMotion, speed = animSpeed)
-                        else Motion.pearPageTransform(forward = !isPopping, reduceMotion = reduceMotion, speed = animSpeed)
-                    },
-                    label = "geetSettingsNavigation",
-                ) { route ->
-                    when (route) {
-                        SettingsRoute.HOME -> if (isMaterial) {
-                            com.example.ui.material.MaterialSettingsPlacesRoot(
-                                themeViewModel = themeViewModel,
-                                profileViewModel = profileViewModel,
-                                settingsRepository = settingsRepository,
-                                themePreferences = themePreferences,
-                                trackViewModel = trackViewModel,
-                                onNavigateBack = onNavigateBack,
-                                onNavigateTo = { navigateTo(it) },
-                                onRegisterTileBounds = { r, rect -> tileBounds[r] = rect },
-                            )
-                        } else {
-                            SettingsHomeScreen(
-                                themeViewModel = themeViewModel,
-                                profileViewModel = profileViewModel,
-                                settingsRepository = settingsRepository,
-                                themePreferences = themePreferences,
-                                trackViewModel = trackViewModel,
-                                onNavigateBack = onNavigateBack,
-                                onNavigateTo = { navigateTo(it) },
-                            )
-                        }
-
+    @Composable
+    fun renderSubRoute(route: SettingsRoute) {
+        when (route) {
             SettingsRoute.PROFILE -> ProfileSettingsScreen(
                 profileViewModel = profileViewModel,
                 onBack = { popRoute() },
             )
-
             SettingsRoute.APPEARANCE -> ExpandedAppearanceSettingsScreen(
                 themeViewModel = themeViewModel,
                 settingsRepository = settingsRepository,
@@ -578,123 +592,236 @@ fun SettingsScreen(
                 onOpenCoverPhoto = { navigateTo(SettingsRoute.COVER_PHOTO) },
                 onOpenLiquidGlass = { navigateTo(SettingsRoute.LIQUID_GLASS) },
             )
-
             SettingsRoute.COLOR_PALETTE -> ColorPaletteScreen(
                 themeViewModel = themeViewModel,
                 onBack = { popRoute() },
             )
-
             SettingsRoute.COVER_PHOTO -> CoverPhotoSettingsScreen(
                 themeViewModel = themeViewModel,
                 onBack = { popRoute() },
             )
-
             SettingsRoute.LYRICS -> LyricsSettingsScreen(
                 settingsRepository = settingsRepository,
                 onNavigateBack = { popRoute() },
             )
-
             SettingsRoute.LIQUID_GLASS -> GlassEffectSettingsScreen(
                 settingsRepository = settingsRepository,
                 themePreferences = themePreferences,
                 onNavigateBack = { popRoute() },
             )
-
             SettingsRoute.PLAYER_AUDIO -> PlayerAudioSettingsScreen(
                 settingsRepository = settingsRepository,
                 trackViewModel = trackViewModel,
                 onNavigateBack = { popRoute() },
             )
-
             SettingsRoute.LOCAL_LIBRARY -> LocalLibrarySettingsScreen(
                 settingsRepository = settingsRepository,
                 trackViewModel = trackViewModel,
                 onNavigateBack = { popRoute() },
             )
-
             SettingsRoute.PLAYBACK_QUEUE -> PlaybackQueueSettingsScreen(
                 settingsRepository = settingsRepository,
                 trackViewModel = trackViewModel,
                 onNavigateBack = { popRoute() },
             )
-
             SettingsRoute.STORAGE_CACHE -> ExpandedStorageCacheSettingsScreen(
                 onNavigateBack = { popRoute() },
             )
-
             SettingsRoute.PRIVACY_DATA -> PrivacyDataSettingsScreen(
                 settingsRepository = settingsRepository,
                 onNavigateBack = { popRoute() },
                 onOpenLocalHistory = { navigateTo(SettingsRoute.HISTORY) },
             )
-
             SettingsRoute.HISTORY -> LocalHistorySettingsScreen(
                 onBack = { popRoute() },
             )
-
             SettingsRoute.BACKUP_RESTORE -> BackupRestoreSettingsScreen(
                 settingsRepository = settingsRepository,
                 onNavigateBack = { popRoute() },
             )
-
             SettingsRoute.ABOUT -> ExpandedAboutSettingsScreen(
                 onNavigateBack = { popRoute() },
             )
+            SettingsRoute.HOME -> Unit
         }
     }
 
-                // Flying SettingsPlaceHeroOverlay (22dp tile -> 24dp collapsible header slot)
-                val flyingRoute = heroRoute
-                val fromRect = heroSourceRect
-                if (isMaterial && flyingRoute != null && fromRect != null) {
-                    val density = androidx.compose.ui.platform.LocalDensity.current
-                    val config = androidx.compose.ui.platform.LocalConfiguration.current
-                    val statusTopPx = with(density) {
-                        androidx.compose.foundation.layout.WindowInsets.statusBars.getTop(density).toFloat()
-                    }
-                    val targetRect = with(density) {
-                        val margin = 16.dp.toPx()
-                        val width = config.screenWidthDp.dp.toPx() - margin * 2f
-                        val top = statusTopPx + 64.dp.toPx()
-                        val height = 226.dp.toPx()
-                        androidx.compose.ui.geometry.Rect(margin, top, margin + width, top + height)
-                    }
-                    val t = heroAnim.value.coerceIn(0f, 1f)
-                    val curLeft = fromRect.left + (targetRect.left - fromRect.left) * t
-                    val curTop = fromRect.top + (targetRect.top - fromRect.top) * t
-                    val curW = fromRect.width + (targetRect.width - fromRect.width) * t
-                    val curH = fromRect.height + (targetRect.height - fromRect.height) * t
-                    val curCorner = (22f + 2f * t).dp
-                    val fadeAlpha = if (heroOpening) (1f - ((t - 0.85f) / 0.15f).coerceIn(0f, 1f)) else ((t / 0.18f).coerceIn(0f, 1f))
-                    val wDp = with(density) { curW.coerceAtLeast(1f).toDp() }
-                    val hDp = with(density) { curH.coerceAtLeast(1f).toDp() }
-
-                    Surface(
-                        shape = RoundedCornerShape(curCorner),
-                        color = com.example.ui.theme.materialGroupColor(MaterialTheme.colorScheme),
-                        shadowElevation = (10f * fadeAlpha).dp,
-                        modifier = Modifier
-                            .offset { IntOffset(curLeft.roundToInt(), curTop.roundToInt()) }
-                            .size(width = wDp, height = hDp)
-                            .clip(RoundedCornerShape(curCorner)),
-                    ) {
-                        com.example.ui.material.MaterialSettingsPlacePicture(
-                            route = flyingRoute,
-                            settings = sState,
-                            themeMode = tMode,
-                            eqEnabled = placeFacts.eqEnabled,
-                            eqGains = placeFacts.eqGains,
-                            coverEnabled = placeFacts.coverEnabled,
-                            trackCount = placeFacts.trackCount,
-                            sampleRateHz = placeFacts.sampleRateHz,
-                            versionName = placeFacts.versionName,
+    com.example.ui.material.PlaceMotionHost {
+        androidx.compose.runtime.CompositionLocalProvider(
+            com.example.ui.material.LocalSettingsPlaceFacts provides placeFacts,
+        ) {
+            if (!isMaterial) {
+                // Liquid Glass appearance path preserved exactly
+                AnimatedContent(
+                    targetState = currentRoute,
+                    transitionSpec = {
+                        Motion.pearPageTransform(forward = !isPopping, reduceMotion = reduceMotion, speed = animSpeed)
+                    },
+                    label = "geetSettingsNavigationRegular",
+                ) { route ->
+                    if (route == SettingsRoute.HOME) {
+                        SettingsHomeScreen(
+                            themeViewModel = themeViewModel,
+                            profileViewModel = profileViewModel,
+                            settingsRepository = settingsRepository,
+                            themePreferences = themePreferences,
+                            trackViewModel = trackViewModel,
+                            onNavigateBack = onNavigateBack,
+                            onNavigateTo = { navigateTo(it) },
                         )
+                    } else {
+                        renderSubRoute(route)
+                    }
+                }
+            } else {
+                // Material mode: Mornye unified SettingsPlaceStage (GrownPageRoute)
+                val open = openProgress.value.coerceIn(0f, 1f)
+                val showSubPage = currentRoute != SettingsRoute.HOME
+                val flying = isStageFlying && stageOriginRoute != null && stageSourceRect != null && open < 0.999f
+                val density = androidx.compose.ui.platform.LocalDensity.current
+                val scheme = MaterialTheme.colorScheme
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .onGloballyPositioned { coords ->
+                            stageRootOrigin = coords.positionInRoot()
+                        },
+                ) {
+                    // Base layer: MaterialSettingsPlacesRoot stays mounted underneath
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                if (showSubPage) {
+                                    val s = 1f - 0.03f * open
+                                    scaleX = s
+                                    scaleY = s
+                                    alpha = (1f - 0.85f * open).coerceIn(0f, 1f)
+                                } else {
+                                    scaleX = 1f
+                                    scaleY = 1f
+                                    alpha = 1f
+                                }
+                            },
+                    ) {
+                        com.example.ui.material.MaterialSettingsPlacesRoot(
+                            themeViewModel = themeViewModel,
+                            profileViewModel = profileViewModel,
+                            settingsRepository = settingsRepository,
+                            themePreferences = themePreferences,
+                            trackViewModel = trackViewModel,
+                            onNavigateBack = onNavigateBack,
+                            onNavigateTo = { navigateTo(it) },
+                            onRegisterTileBounds = { r, rect -> tileBounds[r] = rect },
+                            hiddenRoute = if (flying) stageOriginRoute else null,
+                        )
+                    }
+
+                    // Active sub-page layer (fades & lifts cleanly without double-sliding!)
+                    if (showSubPage) {
+                        val contentFade = ((open - 0.25f) / 0.60f).coerceIn(0f, 1f)
+                        val slideY = with(density) { 24.dp.toPx() * (1f - open) }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    alpha = if (flying) contentFade else 1f
+                                    translationY = if (flying) slideY else 0f
+                                },
+                        ) {
+                            androidx.compose.runtime.CompositionLocalProvider(
+                                com.example.ui.settings.LocalHideSubscreenHeroCard provides flying,
+                            ) {
+                                AnimatedContent(
+                                    targetState = currentRoute,
+                                    transitionSpec = {
+                                        if (initialState == SettingsRoute.HOME || targetState == SettingsRoute.HOME) {
+                                            androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
+                                        } else {
+                                            Motion.materialPageTransform(forward = !isPopping, reduceMotion = reduceMotion, speed = animSpeed)
+                                        }
+                                    },
+                                    label = "geetMaterialSettingsNested",
+                                ) { nestedRoute ->
+                                    renderSubRoute(nestedRoute)
+                                }
+                            }
+                        }
+                    }
+
+                    // Single shared flying tile -> header card
+                    val flyingRoute = stageOriginRoute
+                    val fromRectRoot = stageSourceRect
+                    if (flying && flyingRoute != null && fromRectRoot != null) {
+                        val config = androidx.compose.ui.platform.LocalConfiguration.current
+                        val fromRect = fromRectRoot.translate(-stageRootOrigin)
+                        val statusTopPx = with(density) {
+                            androidx.compose.foundation.layout.WindowInsets.statusBars.getTop(density).toFloat()
+                        }
+                        val targetRect = with(density) {
+                            val margin = 16.dp.toPx()
+                            val width = config.screenWidthDp.dp.toPx() - margin * 2f
+                            val top = statusTopPx + 66.dp.toPx()
+                            val height = 226.dp.toPx()
+                            androidx.compose.ui.geometry.Rect(margin, top, margin + width, top + height)
+                        }
+                        val curLeft = fromRect.left + (targetRect.left - fromRect.left) * open
+                        val curTop = fromRect.top + (targetRect.top - fromRect.top) * open
+                        val curW = fromRect.width + (targetRect.width - fromRect.width) * open
+                        val curH = fromRect.height + (targetRect.height - fromRect.height) * open
+                        val curCorner = (28f + 2f * open).dp
+                        val baseTileColor = if (flyingRoute == SettingsRoute.APPEARANCE) {
+                            scheme.primaryContainer
+                        } else {
+                            com.example.ui.theme.materialGroupColor(scheme)
+                        }
+                        val curBg = androidx.compose.ui.graphics.lerp(baseTileColor, scheme.primaryContainer, open)
+                        val shape = if (flyingRoute == SettingsRoute.APPEARANCE) {
+                            com.example.ui.material.StageOutlineShape(
+                                cornerDp = curCorner,
+                                buttonRadiusDp = 29.dp,
+                                notchRadiusDp = 37.dp,
+                                notchFactor = (1f - open * 2.2f).coerceIn(0f, 1f),
+                            )
+                        } else {
+                            RoundedCornerShape(curCorner)
+                        }
+                        val wDp = with(density) { curW.coerceAtLeast(1f).toDp() }
+                        val hDp = with(density) { curH.coerceAtLeast(1f).toDp() }
+
+                        Surface(
+                            shape = shape,
+                            color = curBg,
+                            modifier = Modifier
+                                .offset { IntOffset(curLeft.roundToInt(), curTop.roundToInt()) }
+                                .size(width = wDp, height = hDp),
+                        ) {
+                            com.example.ui.material.MaterialSettingsPlacePicture(
+                                route = flyingRoute,
+                                settings = sState,
+                                themeMode = tMode,
+                                eqEnabled = placeFacts.eqEnabled,
+                                eqGains = placeFacts.eqGains,
+                                coverEnabled = placeFacts.coverEnabled,
+                                trackCount = placeFacts.trackCount,
+                                sampleRateHz = placeFacts.sampleRateHz,
+                                versionName = placeFacts.versionName,
+                                openProgress = open,
+                            )
+                        }
                     }
                 }
             }
         }
     }
 }
+
+/**
+ * Pure helper controlling whether Settings intercepts system Back internally or lets the
+ * outer NavHost pop the Settings route.
+ */
+internal fun shouldPopSettingsRoute(backStackSize: Int): Boolean = backStackSize > 1
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

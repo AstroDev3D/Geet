@@ -493,6 +493,59 @@ fun <T> MaterialGlyphSwap(
 }
 
 /**
+ * Port of Mornye's `TurnOnChange` (`lib/widgets/motion/turn_on_change.dart`):
+ * rotates [content] once smoothly (`0 -> 360°`, allowing slight spring overshoot past upright)
+ * on `spring(dampingRatio = 0.8f, stiffness = 150f)` whenever [value] changes and [whenChange] returns true.
+ * Skips initial composition and respects `LocalReduceMotion` + `LocalAnimationSpeed`.
+ */
+@Composable
+fun <T> TurnOnChange(
+    value: T,
+    modifier: Modifier = Modifier,
+    whenChange: (from: T, to: T) -> Boolean = { _, _ -> true },
+    content: @Composable () -> Unit,
+) {
+    val reduceMotion = LocalReduceMotion.current
+    val animSpeed = LocalAnimationSpeed.current
+    val rotation = remember { androidx.compose.animation.core.Animatable(0f) }
+    var previous by remember { mutableStateOf(value) }
+    var initialized by remember { mutableStateOf(false) }
+
+    androidx.compose.runtime.LaunchedEffect(value, reduceMotion) {
+        if (!initialized) {
+            initialized = true
+            previous = value
+            return@LaunchedEffect
+        }
+        val from = previous
+        previous = value
+        if (from == value) return@LaunchedEffect
+        if (reduceMotion || !whenChange(from, value)) {
+            rotation.snapTo(0f)
+            return@LaunchedEffect
+        }
+        rotation.snapTo(0f)
+        rotation.animateTo(
+            targetValue = 360f,
+            animationSpec = spring(
+                dampingRatio = 0.8f,
+                stiffness = 150f * animSpeed.coerceIn(0.6f, 1.8f),
+            ),
+        )
+        rotation.snapTo(0f)
+    }
+
+    Box(
+        modifier = modifier.graphicsLayer {
+            rotationZ = rotation.value
+        },
+        contentAlignment = Alignment.Center,
+    ) {
+        content()
+    }
+}
+
+/**
  * Exact Mornye `ExpressiveSeekTrack` implemented natively in Compose Canvas:
  * - Resting track height `4.dp`, thickens to `8.dp` while dragging.
  * - Vertical bar handle `4×24.dp` grows to `4×32.dp` while dragging.

@@ -37,6 +37,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -47,6 +48,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -208,10 +210,11 @@ class MainActivity : ComponentActivity() {
                 }
 
                 val baseBg = MaterialTheme.colorScheme.background
+                val currentBaseBg by rememberUpdatedState(baseBg)
                 val appBackdrop = rememberLayerBackdrop(
-                    onDraw = remember(baseBg) {
+                    onDraw = remember {
                         {
-                            drawRect(baseBg)
+                            drawRect(currentBaseBg)
                             drawContent()
                         }
                     }
@@ -395,6 +398,15 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
 
+                            val safePopBackStack: () -> Unit = {
+                                val entry = navController.currentBackStackEntry
+                                if (entry?.destination?.route != ROUTE_TABS &&
+                                    entry?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) == true
+                                ) {
+                                    navController.popBackStack()
+                                }
+                            }
+
                             BackHandler(enabled = currentRoute == ROUTE_TABS && pagerState.currentPage != 0 && !playerSheetState.isExpanded) {
                                 selectTab(0)
                             }
@@ -427,13 +439,11 @@ class MainActivity : ComponentActivity() {
                                                 enabled = { rootMenuController.isOverlayVisible },
                                             ),
                                     ) {
-                                        // 1. Content + live continuous backdrop capture
-                                        val backdropModifier = if (captureBackdropEnabled) {
+                                        // 1. Content + live continuous backdrop capture (disabled on hidden-bar routes like Settings/Player)
+                                        val backdropModifier = if (captureBackdropEnabled && (showBottomBar || showMiniPlayer)) {
                                             Modifier
                                                 .fillMaxSize()
-                                                .graphicsLayer()
                                                 .layerBackdrop(backdrop = appBackdrop, frozen = backdropFrozenProvider)
-                                                .graphicsLayer()
                                         } else {
                                             Modifier.fillMaxSize()
                                         }
@@ -557,7 +567,7 @@ class MainActivity : ComponentActivity() {
                                             composable("settings") {
                                                 SettingsScreen(
                                                     themeViewModel = themeViewModel,
-                                                    onNavigateBack = { navController.popBackStack() },
+                                                    onNavigateBack = safePopBackStack,
                                                     trackViewModel = trackViewModel,
                                                 )
                                             }
@@ -566,7 +576,7 @@ class MainActivity : ComponentActivity() {
                                                 if (playlistId != null) {
                                                     PlaylistDetailScreen(
                                                         playlistId = playlistId,
-                                                        onNavigateBack = { navController.popBackStack() },
+                                                        onNavigateBack = safePopBackStack,
                                                         trackViewModel = trackViewModel,
                                                         bottomInset = bottomInset,
                                                     )
@@ -574,20 +584,20 @@ class MainActivity : ComponentActivity() {
                                             }
                                             composable("player") {
                                                 PlayerScreen(
-                                                    onNavigateBack = { navController.popBackStack() },
+                                                    onNavigateBack = safePopBackStack,
                                                     trackViewModel = trackViewModel,
                                                 )
                                             }
                                             composable("liked") {
                                                 LikedScreen(
-                                                    onNavigateBack = { navController.popBackStack() },
+                                                    onNavigateBack = safePopBackStack,
                                                     trackViewModel = trackViewModel,
                                                     bottomInset = bottomInset,
                                                 )
                                             }
                                             composable("recent") {
                                                 RecentScreen(
-                                                    onNavigateBack = { navController.popBackStack() },
+                                                    onNavigateBack = safePopBackStack,
                                                     trackViewModel = trackViewModel,
                                                     bottomInset = bottomInset,
                                                 )

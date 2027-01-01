@@ -149,8 +149,11 @@ fun HomeScreen(
         }
     }
 
-    val coverPhotoFile = remember(coverPhotoPath) {
-        coverPhotoPath?.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() }
+    val coverPhotoFile by androidx.compose.runtime.produceState<File?>(initialValue = null, coverPhotoPath, coverBannerEnabled) {
+        value = if (!coverBannerEnabled || coverPhotoPath.isNullOrBlank()) null
+        else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            coverPhotoPath?.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() }
+        }
     }
     val showCoverBanner = coverBannerEnabled && coverPhotoFile != null
     val backdropCover = currentTrack?.coverUrl?.takeIf { it.isNotBlank() }

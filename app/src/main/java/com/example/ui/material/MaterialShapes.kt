@@ -263,3 +263,146 @@ fun drawSoftShapeInRect(
     val path = buildSoftShapePath(rect.center, r, shape, shape, 0f, rotationRad)
     scope.drawPath(path, color)
 }
+
+/**
+ * Pure Kotlin/Compose port of Mornye's `stageOutline` (`lib/widgets/home_stage/stage_layout.dart`):
+ * rounds all four corners by [cornerPx] and carves a smooth quadratic-Bezier concave circular notch
+ * in the bottom-right corner around [notchCenter] with radius [notchRadiusPx].
+ *
+ * Mirrors horizontally when [rtl] is true so the notch sits in the bottom-left corner.
+ */
+fun buildStageOutlinePath(
+    rect: Rect,
+    cornerPx: Float,
+    notchCenter: Offset,
+    notchRadiusPx: Float,
+    rtl: Boolean = false,
+): Path {
+    val path = Path()
+    if (rect.width <= 0f || rect.height <= 0f) return path
+    val round = minOf(cornerPx.coerceAtLeast(0f), minOf(rect.width, rect.height) * 0.5f)
+
+    // Top edge + top-right corner
+    path.moveTo(rect.left + round, rect.top)
+    path.lineTo(rect.right - round, rect.top)
+    if (round > 0f) {
+        path.arcTo(
+            rect = Rect(rect.right - round * 2f, rect.top, rect.right, rect.top + round * 2f),
+            startAngleDegrees = -90f,
+            sweepAngleDegrees = 90f,
+            forceMoveTo = false,
+        )
+    }
+
+    val dx = rect.right - notchCenter.x
+    val dy = rect.bottom - notchCenter.y
+    val size = notchRadiusPx
+    val hasNotch = size > 6f && kotlin.math.abs(dx) < size && kotlin.math.abs(dy) < size
+
+    if (hasNotch) {
+        val top = notchCenter.y - sqrt((size * size - dx * dx).coerceAtLeast(0f))
+        val side = notchCenter.x - sqrt((size * size - dy * dy).coerceAtLeast(0f))
+        val ease = minOf(20f * (size / 37f).coerceAtLeast(0.5f), size * 0.4f)
+        val from = kotlin.math.atan2((top - notchCenter.y).toDouble(), dx.toDouble())
+        val to = kotlin.math.atan2(dy.toDouble(), (side - notchCenter.x).toDouble())
+        val slip = (ease / size * 1.1f).toDouble()
+        val start = from - slip
+        val endAngle = to + slip - if (to > 0.0) 2.0 * PI else 0.0
+        val sweepDeg = ((endAngle - start) * (180.0 / PI)).toFloat()
+
+        path.lineTo(rect.right, maxOf(rect.top + round, top - ease))
+        path.quadraticTo(
+            rect.right,
+            top,
+            notchCenter.x + size * cos(start).toFloat(),
+            notchCenter.y + size * sin(start).toFloat(),
+        )
+        path.arcTo(
+            rect = Rect(
+                notchCenter.x - size,
+                notchCenter.y - size,
+                notchCenter.x + size,
+                notchCenter.y + size,
+            ),
+            startAngleDegrees = (start * (180.0 / PI)).toFloat(),
+            sweepAngleDegrees = sweepDeg,
+            forceMoveTo = false,
+        )
+        path.quadraticTo(
+            side,
+            rect.bottom,
+            maxOf(rect.left + round, side - ease),
+            rect.bottom,
+        )
+    } else {
+        path.lineTo(rect.right, rect.bottom - round)
+        if (round > 0f) {
+            path.arcTo(
+                rect = Rect(rect.right - round * 2f, rect.bottom - round * 2f, rect.right, rect.bottom),
+                startAngleDegrees = 0f,
+                sweepAngleDegrees = 90f,
+                forceMoveTo = false,
+            )
+        }
+    }
+
+    // Bottom edge + bottom-left corner
+    path.lineTo(rect.left + round, rect.bottom)
+    if (round > 0f) {
+        path.arcTo(
+            rect = Rect(rect.left, rect.bottom - round * 2f, rect.left + round * 2f, rect.bottom),
+            startAngleDegrees = 90f,
+            sweepAngleDegrees = 90f,
+            forceMoveTo = false,
+        )
+    }
+
+    // Left edge + top-left corner
+    path.lineTo(rect.left, rect.top + round)
+    if (round > 0f) {
+        path.arcTo(
+            rect = Rect(rect.left, rect.top, rect.left + round * 2f, rect.top + round * 2f),
+            startAngleDegrees = 180f,
+            sweepAngleDegrees = 90f,
+            forceMoveTo = false,
+        )
+    }
+    path.close()
+
+    if (rtl && hasNotch) {
+        val m = androidx.compose.ui.graphics.Matrix()
+        m.translate(x = rect.left + rect.right, y = 0f)
+        m.scale(x = -1f, y = 1f)
+        path.transform(m)
+    }
+    return path
+}
+
+/**
+ * Compose [Shape] wrapping [buildStageOutlinePath] for the Appearance tile's concave
+ * corner notch around the Sun/Moon toggle button.
+ */
+class StageOutlineShape(
+    private val cornerDp: Dp = 28.dp,
+    private val buttonRadiusDp: Dp = 29.dp,
+    private val notchRadiusDp: Dp = 37.dp,
+    private val notchFactor: Float = 1f,
+) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val cornerPx = with(density) { cornerDp.toPx() }
+        val f = notchFactor.coerceIn(0f, 1f)
+        val rect = Rect(Offset.Zero, size)
+        val notchR = with(density) { notchRadiusDp.toPx() } * f
+        val inset = with(density) { buttonRadiusDp.toPx() } * f
+        val notchCenter = Offset(size.width - inset, size.height - inset)
+        val path = buildStageOutlinePath(
+            rect = rect,
+            cornerPx = cornerPx,
+            notchCenter = notchCenter,
+            notchRadiusPx = notchR,
+            rtl = layoutDirection == LayoutDirection.Rtl,
+        )
+        return Outline.Generic(path)
+    }
+}
+

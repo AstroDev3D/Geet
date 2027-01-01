@@ -5,6 +5,8 @@
 package com.example.ui.settings
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.togetherWith
+import com.example.ui.utils.materialPressGive
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -724,7 +726,7 @@ fun SettingsSubScreenScaffold(
         return
     }
 
-    // Material mode: Mornye collapsible pinned visual header (226dp -> 128dp) + connected PlaceTabs
+    // Material mode: Mornye collapsible pinned visual header (226dp -> 128dp) + connected directional PlaceTabs
     val context = androidx.compose.ui.platform.LocalContext.current
     val settingsRepo = androidx.compose.runtime.remember(context) { com.example.data.settings.GeetSettingsRepository.getInstance(context) }
     val settingsState = settingsRepo.settings.collectAsState().value
@@ -732,16 +734,21 @@ fun SettingsSubScreenScaffold(
     val themeMode = themePrefs.themeMode.collectAsState().value
     val facts = com.example.ui.material.LocalSettingsPlaceFacts.current
     val placeMotion = com.example.ui.material.LocalPlaceMotion.current
+    val hideHeroCard = LocalHideSubscreenHeroCard.current
+    val reduceMotion = com.example.ui.utils.LocalReduceMotion.current
+    val animSpeed = com.example.ui.utils.LocalAnimationSpeed.current
     val route = androidx.compose.runtime.remember(title) { com.example.ui.material.mapSettingsTitleToRoute(title) }
     val tabs = androidx.compose.runtime.remember(route) { com.example.ui.material.placeTabsForRoute(route) }
     val tabState = androidx.compose.runtime.remember(route) { androidx.compose.runtime.mutableIntStateOf(0) }
     val scrollState = rememberScrollState()
-    val maxTravelPx = with(androidx.compose.ui.platform.LocalDensity.current) { 98.dp.toPx() }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val maxTravelPx = with(density) { 98.dp.toPx() }
+    val shiftPx = with(density) { 40.dp.roundToPx() }
     val collapseT = if (scrollable) (scrollState.value / maxTravelPx).coerceIn(0f, 1f) else 0f
     val headerH = (226f - 98f * collapseT).dp
 
     Scaffold(
-        containerColor = scheme.background,
+        containerColor = if (hideHeroCard) Color.Transparent else scheme.background,
         topBar = {
             TopAppBar(
                 title = {
@@ -771,7 +778,7 @@ fun SettingsSubScreenScaffold(
                 },
                 actions = { actions() },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = scheme.background,
+                    containerColor = if (hideHeroCard) Color.Transparent else scheme.background,
                     titleContentColor = scheme.onBackground,
                 ),
             )
@@ -788,29 +795,54 @@ fun SettingsSubScreenScaffold(
                     .widthIn(max = 680.dp)
                     .fillMaxSize(),
             ) {
-                // Pinned collapsible visual hero header
+                // Pinned collapsible visual hero header (30dp primaryContainer matching Mornye SettingsPlacePage)
                 Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = com.example.ui.theme.materialGroupColor(scheme),
+                    shape = RoundedCornerShape(30.dp),
+                    color = scheme.primaryContainer,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp)
                         .padding(top = 2.dp)
-                        .height(headerH),
+                        .height(headerH)
+                        .alpha(if (hideHeroCard) 0f else 1f),
                 ) {
-                    Box(modifier = Modifier.fillMaxSize()) {
-                        com.example.ui.material.MaterialSettingsPlacePicture(
-                            route = route,
-                            settings = settingsState,
-                            themeMode = themeMode,
-                            eqEnabled = facts.eqEnabled,
-                            eqGains = facts.eqGains,
-                            coverEnabled = facts.coverEnabled,
-                            trackCount = facts.trackCount,
-                            activeTabIndex = tabState.intValue,
-                            sampleRateHz = facts.sampleRateHz,
-                            versionName = facts.versionName,
-                        )
+                    androidx.compose.animation.AnimatedContent(
+                        targetState = tabState.intValue,
+                        transitionSpec = {
+                            if (reduceMotion) {
+                                androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
+                            } else {
+                                val dir = if (targetState >= initialState) 1 else -1
+                                val spec = androidx.compose.animation.core.spring<androidx.compose.ui.unit.IntOffset>(
+                                    dampingRatio = 0.85f,
+                                    stiffness = 360f * animSpeed.coerceIn(0.6f, 1.8f),
+                                )
+                                val fadeSpec = androidx.compose.animation.core.tween<Float>(
+                                    durationMillis = (220f / animSpeed.coerceIn(0.6f, 1.8f)).toInt().coerceAtLeast(100),
+                                )
+                                (androidx.compose.animation.slideInHorizontally(spec) { dir * shiftPx } +
+                                    androidx.compose.animation.fadeIn(fadeSpec)) togetherWith
+                                    (androidx.compose.animation.slideOutHorizontally(spec) { -dir * shiftPx } +
+                                        androidx.compose.animation.fadeOut(fadeSpec))
+                            }
+                        },
+                        label = "settingsPlaceHeaderPartChange",
+                    ) { activeTab ->
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            com.example.ui.material.MaterialSettingsPlacePicture(
+                                route = route,
+                                settings = settingsState,
+                                themeMode = themeMode,
+                                eqEnabled = facts.eqEnabled,
+                                eqGains = facts.eqGains,
+                                coverEnabled = facts.coverEnabled,
+                                trackCount = facts.trackCount,
+                                activeTabIndex = activeTab,
+                                sampleRateHz = facts.sampleRateHz,
+                                versionName = facts.versionName,
+                                openProgress = 1f,
+                            )
+                        }
                     }
                 }
 
@@ -824,6 +856,9 @@ fun SettingsSubScreenScaffold(
                     ) {
                         tabs.forEachIndexed { idx, label ->
                             val selected = tabState.intValue == idx
+                            val tabInteraction = androidx.compose.runtime.remember {
+                                androidx.compose.foundation.interaction.MutableInteractionSource()
+                            }
                             val shape = when {
                                 selected -> CircleShape
                                 idx == 0 -> RoundedCornerShape(topStart = 22.dp, bottomStart = 22.dp, topEnd = 6.dp, bottomEnd = 6.dp)
@@ -835,11 +870,13 @@ fun SettingsSubScreenScaffold(
                                     tabState.intValue = idx
                                     placeMotion?.wake()
                                 },
+                                interactionSource = tabInteraction,
                                 shape = shape,
                                 color = if (selected) scheme.primary else com.example.ui.theme.materialGroupColor(scheme),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(44.dp),
+                                    .height(44.dp)
+                                    .materialPressGive(tabInteraction, pressedScale = 0.96f),
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Text(
@@ -858,6 +895,24 @@ fun SettingsSubScreenScaffold(
 
                 androidx.compose.animation.AnimatedContent(
                     targetState = tabState.intValue,
+                    transitionSpec = {
+                        if (reduceMotion) {
+                            androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
+                        } else {
+                            val dir = if (targetState >= initialState) 1 else -1
+                            val spec = androidx.compose.animation.core.spring<androidx.compose.ui.unit.IntOffset>(
+                                dampingRatio = 0.85f,
+                                stiffness = 360f * animSpeed.coerceIn(0.6f, 1.8f),
+                            )
+                            val fadeSpec = androidx.compose.animation.core.tween<Float>(
+                                durationMillis = (200f / animSpeed.coerceIn(0.6f, 1.8f)).toInt().coerceAtLeast(100),
+                            )
+                            (androidx.compose.animation.slideInHorizontally(spec) { dir * shiftPx } +
+                                androidx.compose.animation.fadeIn(fadeSpec)) togetherWith
+                                (androidx.compose.animation.slideOutHorizontally(spec) { -dir * shiftPx } +
+                                    androidx.compose.animation.fadeOut(fadeSpec))
+                        }
+                    },
                     label = "settingsPlaceTabContent",
                     modifier = Modifier.fillMaxSize(),
                 ) { activeTab ->
@@ -882,3 +937,9 @@ fun SettingsSubScreenScaffold(
 }
 
 val LocalSettingsActiveTab = androidx.compose.runtime.compositionLocalOf { 0 }
+
+/**
+ * Set to true by `SettingsScreen`'s unified `SettingsPlaceStage` while the shared flying hero card
+ * is in transit, hiding the sub-screen's own header card slot so there is zero doubled illustration.
+ */
+val LocalHideSubscreenHeroCard = androidx.compose.runtime.compositionLocalOf { false }

@@ -3,14 +3,19 @@ package com.example.ui.material
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.ui.settings.SettingsRoute
 import com.example.ui.utils.LocalAnimationSpeed
 import com.example.ui.utils.LocalReduceMotion
@@ -20,7 +25,7 @@ import kotlinx.coroutines.isActive
  * Shared live phase clock for Mornye's Settings Places illustrations (`PlaceMotion`).
  * - Ticks smoothly via `withFrameNanos` strictly read inside `Canvas` draw scopes.
  * - Rests automatically after 12 seconds idle to save battery; woken by taps, scrolls, or tab changes.
- * - Pauses completely when `LocalReduceMotion` is active.
+ * - Pauses completely when `LocalReduceMotion` is active, on `ON_STOP`, or on dispose.
  */
 private const val PLACE_MOTION_IDLE_SECONDS = 12f
 
@@ -53,12 +58,34 @@ fun PlaceMotionHost(
 ) {
     val reduceMotion = LocalReduceMotion.current
     val animSpeed = LocalAnimationSpeed.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val state = remember { PlaceMotionState() }
+    var isStarted by remember(lifecycleOwner) {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+    }
 
-    LaunchedEffect(state, state.isAwake.value, reduceMotion) {
-        if (!state.isAwake.value || reduceMotion) return@LaunchedEffect
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> {
+                    isStarted = true
+                    state.wake()
+                }
+                Lifecycle.Event.ON_STOP -> isStarted = false
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            isStarted = false
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    LaunchedEffect(state, state.isAwake.value, reduceMotion, isStarted) {
+        if (!isStarted || !state.isAwake.value || reduceMotion) return@LaunchedEffect
         var prevNanos = 0L
-        while (isActive && state.isAwake.value && !reduceMotion) {
+        while (isActive && isStarted && state.isAwake.value && !reduceMotion) {
             withFrameNanos { nanos ->
                 val dt = if (prevNanos == 0L) 0.016f else (nanos - prevNanos) / 1_000_000_000f
                 prevNanos = nanos

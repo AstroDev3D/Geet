@@ -217,8 +217,11 @@ fun MaterialHomeScreen(
     detailsTrack?.let { MaterialTrackDetailsDialog(track = it, onDismiss = { detailsTrack = null }) }
     addPlaylistTrack?.let { MaterialAddToPlaylistDialog(track = it, trackViewModel = trackViewModel, onDismissRequest = { addPlaylistTrack = null }) }
 
-    val coverPhotoFile = remember(coverPhotoPath) {
-        coverPhotoPath?.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() }
+    val coverPhotoFile by androidx.compose.runtime.produceState<File?>(initialValue = null, coverPhotoPath, coverBannerEnabled) {
+        value = if (!coverBannerEnabled || coverPhotoPath.isNullOrBlank()) null
+        else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            coverPhotoPath?.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() }
+        }
     }
     val showCoverBanner = coverBannerEnabled && coverPhotoFile != null
     val greeting = rememberCurrentGreeting()

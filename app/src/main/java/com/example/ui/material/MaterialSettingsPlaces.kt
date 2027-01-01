@@ -47,6 +47,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -72,6 +73,7 @@ import com.example.ui.theme.ThemePreferences
 import com.example.ui.theme.ThemeViewModel
 import com.example.ui.theme.findPaletteInfo
 import com.example.ui.theme.materialGroupColor
+import com.example.ui.utils.materialPressGive
 
 /**
  * Pure Mornye v5.6.1 `SettingsPlacesRoot` (`screens/settings/places`):
@@ -92,6 +94,7 @@ fun MaterialSettingsPlacesRoot(
     onNavigateBack: () -> Unit,
     onNavigateTo: (SettingsRoute) -> Unit,
     onRegisterTileBounds: (SettingsRoute, Rect) -> Unit = { _, _ -> },
+    hiddenRoute: SettingsRoute? = null,
 ) {
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
@@ -249,12 +252,15 @@ fun MaterialSettingsPlacesRoot(
                 } else {
                     // 2. SettingsProfileCard
                     item(key = "places-profile") {
+                        val profileInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                         Surface(
                             onClick = { onNavigateTo(SettingsRoute.PROFILE) },
-                            shape = RoundedCornerShape(22.dp),
+                            interactionSource = profileInteraction,
+                            shape = RoundedCornerShape(24.dp),
                             color = materialGroupColor(scheme),
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .materialPressGive(profileInteraction, pressedScale = 0.975f)
                                 .testTag("settings_category_profile"),
                         ) {
                             Row(
@@ -290,11 +296,19 @@ fun MaterialSettingsPlacesRoot(
                         }
                     }
 
-                    // 3. Bento PlaceGrid (8dp gap, 22dp corners, wide leaders over 2-col pairs)
+                    // 3. Bento PlaceGrid (8dp gap, 28dp corners, wide leaders over 2-col pairs)
                     item(key = "places-grid") {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            // Wide Leader: Appearance w/ COOKIE12 Sun/Moon radial ThemeReveal toggle overlapping right edge
-                            Box(modifier = Modifier.fillMaxWidth()) {
+                            // Wide Leader: Appearance in primaryContainer carved with concave bottom-right notch around 58dp Sun/Moon toggle
+                            val hideAppearance = hiddenRoute == SettingsRoute.APPEARANCE
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .then(
+                                        if (hideAppearance) Modifier.graphicsLayer { alpha = 0f }
+                                        else Modifier
+                                    ),
+                            ) {
                                 PlaceTileCard(
                                     title = "Appearance",
                                     fact = appearanceSummary,
@@ -309,6 +323,16 @@ fun MaterialSettingsPlacesRoot(
                                     sampleRateHz = sampleRateHz,
                                     versionName = versionName,
                                     onRegisterBounds = onRegisterTileBounds,
+                                    containerColor = scheme.primaryContainer,
+                                    titleColor = scheme.onPrimaryContainer,
+                                    factColor = scheme.onPrimaryContainer.copy(alpha = 0.78f),
+                                    shape = StageOutlineShape(
+                                        cornerDp = 28.dp,
+                                        buttonRadiusDp = 29.dp,
+                                        notchRadiusDp = 37.dp,
+                                        notchFactor = 1f,
+                                    ),
+                                    textEndPadding = 166.dp,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .testTag("settings_category_appearance"),
@@ -317,6 +341,7 @@ fun MaterialSettingsPlacesRoot(
                                         onNavigateTo(SettingsRoute.APPEARANCE)
                                     },
                                 )
+                                val btnInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                                 Surface(
                                     onClick = {
                                         placeMotion?.wake()
@@ -329,30 +354,33 @@ fun MaterialSettingsPlacesRoot(
                                             themeViewModel.setThemeMode(targetMode)
                                         }
                                     },
-                                    shape = SoftShapeOutline(SoftShape.COOKIE12),
+                                    interactionSource = btnInteraction,
+                                    shape = CircleShape,
                                     color = scheme.primary,
                                     contentColor = scheme.onPrimary,
-                                    shadowElevation = 4.dp,
+                                    shadowElevation = 2.dp,
                                     modifier = Modifier
-                                        .align(Alignment.CenterEnd)
-                                        .padding(end = 10.dp)
-                                        .size(56.dp)
+                                        .align(Alignment.BottomEnd)
+                                        .size(58.dp)
+                                        .materialPressGive(btnInteraction, pressedScale = 0.90f)
                                         .onGloballyPositioned { coords ->
                                             val p = coords.positionInRoot()
                                             sunMoonCenter = Offset(p.x + coords.size.width * 0.5f, p.y + coords.size.height * 0.5f)
                                         },
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = if (isDarkNow) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                                            contentDescription = "Toggle light / dark theme",
-                                            modifier = Modifier.size(24.dp),
-                                        )
+                                        MaterialGlyphSwap(targetState = isDarkNow) { dark ->
+                                            Icon(
+                                                imageVector = if (dark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                                                contentDescription = "Toggle light / dark theme",
+                                                modifier = Modifier.size(24.dp),
+                                            )
+                                        }
                                     }
                                 }
                             }
 
-                            // Pair: Home Cover Photo + Liquid Glass Studio
+                            // Pair: Home Cover Photo + Lyrics
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 PlaceTileCard(
                                     title = "Cover photo",
@@ -368,6 +396,7 @@ fun MaterialSettingsPlacesRoot(
                                     sampleRateHz = sampleRateHz,
                                     versionName = versionName,
                                     onRegisterBounds = onRegisterTileBounds,
+                                    hidden = hiddenRoute == SettingsRoute.COVER_PHOTO,
                                     modifier = Modifier
                                         .weight(1f)
                                         .testTag("settings_category_cover_photo"),
@@ -396,6 +425,7 @@ fun MaterialSettingsPlacesRoot(
                                     sampleRateHz = sampleRateHz,
                                     versionName = versionName,
                                     onRegisterBounds = onRegisterTileBounds,
+                                    hidden = hiddenRoute == SettingsRoute.LYRICS,
                                     modifier = Modifier
                                         .weight(1f)
                                         .testTag("settings_category_lyrics"),
@@ -418,13 +448,14 @@ fun MaterialSettingsPlacesRoot(
                                 sampleRateHz = sampleRateHz,
                                 versionName = versionName,
                                 onRegisterBounds = onRegisterTileBounds,
+                                hidden = hiddenRoute == SettingsRoute.PLAYBACK_QUEUE,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("settings_category_playback_queue"),
                                 onClick = { placeMotion?.wake(); onNavigateTo(SettingsRoute.PLAYBACK_QUEUE) },
                             )
 
-                            // Pair: Player & Audio (with live EQ bars!) + Local Library
+                            // Pair: Player & Audio (dual-layer pulsing bars!) + Local Library
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 PlaceTileCard(
                                     title = "Player & audio",
@@ -440,6 +471,7 @@ fun MaterialSettingsPlacesRoot(
                                     sampleRateHz = sampleRateHz,
                                     versionName = versionName,
                                     onRegisterBounds = onRegisterTileBounds,
+                                    hidden = hiddenRoute == SettingsRoute.PLAYER_AUDIO,
                                     modifier = Modifier
                                         .weight(1f)
                                         .testTag("settings_category_player_audio"),
@@ -459,6 +491,7 @@ fun MaterialSettingsPlacesRoot(
                                     sampleRateHz = sampleRateHz,
                                     versionName = versionName,
                                     onRegisterBounds = onRegisterTileBounds,
+                                    hidden = hiddenRoute == SettingsRoute.LOCAL_LIBRARY,
                                     modifier = Modifier
                                         .weight(1f)
                                         .testTag("settings_category_local_library"),
@@ -482,6 +515,7 @@ fun MaterialSettingsPlacesRoot(
                                     sampleRateHz = sampleRateHz,
                                     versionName = versionName,
                                     onRegisterBounds = onRegisterTileBounds,
+                                    hidden = hiddenRoute == SettingsRoute.STORAGE_CACHE,
                                     modifier = Modifier
                                         .weight(1f)
                                         .testTag("settings_category_storage_cache"),
@@ -501,6 +535,7 @@ fun MaterialSettingsPlacesRoot(
                                     sampleRateHz = sampleRateHz,
                                     versionName = versionName,
                                     onRegisterBounds = onRegisterTileBounds,
+                                    hidden = hiddenRoute == SettingsRoute.PRIVACY_DATA,
                                     modifier = Modifier
                                         .weight(1f)
                                         .testTag("settings_category_privacy_data"),
@@ -524,6 +559,7 @@ fun MaterialSettingsPlacesRoot(
                                     sampleRateHz = sampleRateHz,
                                     versionName = versionName,
                                     onRegisterBounds = onRegisterTileBounds,
+                                    hidden = hiddenRoute == SettingsRoute.BACKUP_RESTORE,
                                     modifier = Modifier
                                         .weight(1f)
                                         .testTag("settings_category_backup_restore"),
@@ -543,6 +579,7 @@ fun MaterialSettingsPlacesRoot(
                                     sampleRateHz = sampleRateHz,
                                     versionName = versionName,
                                     onRegisterBounds = onRegisterTileBounds,
+                                    hidden = hiddenRoute == SettingsRoute.ABOUT,
                                     modifier = Modifier
                                         .weight(1f)
                                         .testTag("settings_category_about"),
@@ -574,14 +611,24 @@ private fun PlaceTileCard(
     onRegisterBounds: (SettingsRoute, Rect) -> Unit,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    containerColor: Color? = null,
+    titleColor: Color? = null,
+    factColor: Color? = null,
+    shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(28.dp),
+    textEndPadding: Dp = 16.dp,
+    hidden: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(22.dp),
-        color = materialGroupColor(scheme),
+        interactionSource = interaction,
+        shape = shape,
+        color = containerColor ?: materialGroupColor(scheme),
         modifier = modifier
             .height(height)
+            .graphicsLayer { alpha = if (hidden) 0f else 1f }
+            .materialPressGive(interaction, pressedScale = 0.97f)
             .onGloballyPositioned { coords ->
                 onRegisterBounds(route, coords.boundsInRoot())
             },
@@ -597,25 +644,26 @@ private fun PlaceTileCard(
                 trackCount = trackCount,
                 sampleRateHz = sampleRateHz,
                 versionName = versionName,
+                openProgress = 0f,
             )
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                    .padding(start = 18.dp, end = textEndPadding, bottom = 14.dp, top = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = scheme.onSurface,
+                    color = titleColor ?: scheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = fact,
                     style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant,
+                    color = factColor ?: scheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )

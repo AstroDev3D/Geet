@@ -132,12 +132,17 @@ fun MaterialAudioInfoSheet(
         trackViewModel.refreshOutputDevice(context)
     }
 
-    val fileInfo = remember(track.localFilePath) {
-        runCatching {
-            val f = File(track.localFilePath)
-            val bytes = if (f.exists()) f.length() else 0L
-            Triple(f.name.ifBlank { "Unknown file" }, f.extension.uppercase(Locale.US).ifBlank { "AUDIO" }, bytes)
-        }.getOrDefault(Triple("Unknown file", "AUDIO", 0L))
+    val fileInfo by androidx.compose.runtime.produceState(
+        initialValue = Triple("Loading…", "AUDIO", 0L),
+        track.localFilePath,
+    ) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val f = File(track.localFilePath)
+                val bytes = if (f.exists()) f.length() else 0L
+                Triple(f.name.ifBlank { "Unknown file" }, f.extension.uppercase(Locale.US).ifBlank { "AUDIO" }, bytes)
+            }.getOrDefault(Triple("Unknown file", "AUDIO", 0L))
+        }
     }
 
     val sampleRate = track.sampleRate ?: 44_100

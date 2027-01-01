@@ -160,18 +160,19 @@ jobs:
         run: |
           NOTES="Direct non-debuggable Release APK built from GitHub \`main\` (${SHORT_SHA}), Version ${TAG#v}.
 
-          - **Lyrics Tab, Online Lyrics Grabbing (Zarz-LRC, LRCLIB, LyricsPlus) & Soft Fade Edges (v2.8.0):**
-            - Replaced the \`Liquid Glass\` Settings root tile with Mornye's animated **Lyrics** hub (\`Reading | Language | Sources\` connected tabs with live word-by-word scrolling canvas, multi-script romanization preview, and bobbing \`Z / L / P\` provider badges).
-            - Added \`OnlineLyricsRepository\` (local embedded / \`.lrc\` sidecar first -> offline cache -> **Zarz-LRC**, **LRCLIB**, **LyricsPlus** fallbacks) with cancellable per-track fetching, text size (\`75%–150%\`), timing offset (\`-5.0s–+5.0s\`), alignment, keep-screen-on, inline player line toggle, and cache management.
-            - Removed hard opaque lyric overlay bands in \`MaterialLyricsPanel\` and applied a soft \`BlendMode.DstIn\` vertical alpha mask extending behind the top controls.
-          - **Liquid Glass Cleanup & Relocation:**
-            - Removed \`LiveLiquidGlassPreviewCard\` in both Material and Liquid Glass appearances.
-            - Moved \`Liquid Glass\` out of Settings root into **Appearance** (accessible in both modes; search continues resolving cleanly).
-          - **Frosted Glass Blur on Material Navigation Bar & Mini-Player:**
-            - Enabled \`LayerBackdrop\` capture in Material mode when Reduce Dynamic Blur is off and applied true \`24.dp\` frosted \`drawBackdrop\` blur + vibrancy with \`0.56f\` surface tint and crisp \`0.75.dp\` rim border (clean \`0.94f\` fallback below API 31 or reduced transparency).
-            - Enforced visible \`>= 12.dp\` blur floor for \`GlassStyle.BLUR\` in Liquid Glass \`FloatingNavBar\`.
-          - **Track Title & Album Art Sync Fix:**
-            - Eliminated stale async DB overwrites during rapid track/playlist switches via authoritative \`tracksById\`, atomic \`setMediaItems(items, targetIndex, C.TIME_UNSET)\`, cancellable \`trackSyncJob\` guarded by active \`mediaId\`, progress/timeline reconciliation, and strict \`(track.id, coverUrl)\` artwork keying.
+          - **Settings Back-Gesture ANR / Freeze Fix (v2.9.0):**
+            - Replaced continuous root \`GraphicsLayer.record\` in \`ThemeRevealHost\` with on-demand \`PixelCopy\` capture (250ms timeout + \`ON_STOP\` cleanup), eliminating the HWUI RenderThread deadlock during theme flips and predictive back gestures.
+            - Stabilized \`rememberLayerBackdrop\` via \`rememberUpdatedState\`, disabled backdrop capture on hidden-bar routes (\`settings\`, \`player\`, \`welcome\`), and removed redundant nested \`graphicsLayer\` wrappers in \`MainActivity\`.
+            - Scoped \`SettingsScreen\` \`BackHandler\` strictly to \`backStack.size > 1\`, added \`Lifecycle.State.RESUMED\` \`safePopBackStack()\` guards, and paused \`PlaceMotionHost\` frame clocks on \`ON_STOP\`.
+          - **Mornye Home Expanding Quick Play, Stable Hero & \`MarkTitleLatch\`:**
+            - Fixed Quick Play grid reshuffling and Hero card dark flashes by freezing daily slots per library set (\`selectStableQuickPlayTracks\` / \`selectStableHeroTracks\`) with Coil crossfade.
+            - Added Mornye's horizontal expanding \`QuickPlaySharedRow\`, rotating \`SoftShape.COOKIE9\` cover, buffering/pause overlay disc, live mini \`ProgressWave\`, tabular elapsed clock, and scrolling \`MarkTitleLatch\` brand-to-title header.
+          - **Mornye Settings Visuals & Unified \`SettingsPlaceStage\`:**
+            - Upgraded the Appearance tile to \`primaryContainer\` with a quadratic-Bezier \`StageOutlineShape\` concave notch around the circular \`58.dp\` Sun/Moon button and a flush mini black-bezel phone preview.
+            - Upgraded \`Player & audio\` to dual-layer pulsing EQ bars (outer translucent halo + inner pastel pill).
+            - Replaced concurrent double-animations with a single unified \`SettingsPlaceStage\` tile-to-header flight, directional \`PlaceTabs\` (\`PartChange\`), and tactile \`materialPressGive\` feedback.
+          - **Polish & Off-Main-Thread I/O:**
+            - Added Mornye \`TurnOnChange\` 360° spring rotation on Shuffle & Repeat pills and moved file existence/size checks off the main thread in Home, Audio Info, and Song Menu sheets.
           - **Clean production APK:** Built via \`assembleRelease\` (not debuggable) with **v1 + v2 + v3** APK signatures, 16KB page alignment, and the **same permanent certificate** so updates install cleanly in place with zero data loss.
 
           **Note on upgrades:** Releases from \`v2.1.0\` onward share the same signing certificate and update in place. If you still have an older \`<= v2.0.0\` build installed, uninstall it once before installing \`${APK_NAME}\`."

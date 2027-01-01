@@ -789,11 +789,16 @@ private fun DetailsSubPage(track: Track) {
         cm?.setPrimaryClip(ClipData.newPlainText(label, value))
         Toast.makeText(context, "Copied $label", Toast.LENGTH_SHORT).show()
     }
-    val fileSize = remember(track.localFilePath) {
-        runCatching {
-            val f = File(track.localFilePath)
-            if (f.exists()) String.format(Locale.US, "%.2f MB", f.length() / (1024.0 * 1024.0)) else "Unknown"
-        }.getOrDefault("Unknown")
+    val fileSize by androidx.compose.runtime.produceState(
+        initialValue = "Unknown",
+        track.localFilePath,
+    ) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val f = File(track.localFilePath)
+                if (f.exists()) String.format(Locale.US, "%.2f MB", f.length() / (1024.0 * 1024.0)) else "Unknown"
+            }.getOrDefault("Unknown")
+        }
     }
 
     val metadataRows = listOf(

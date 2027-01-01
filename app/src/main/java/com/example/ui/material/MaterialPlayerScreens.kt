@@ -873,7 +873,12 @@ fun MaterialFullPlayer(
                                     modifier = Modifier.size(width = 64.dp, height = 46.dp),
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
-                                        Icon(Icons.Rounded.Shuffle, contentDescription = "Shuffle", modifier = Modifier.size(21.dp))
+                                        TurnOnChange(
+                                            value = shuffle,
+                                            whenChange = { _, next -> next },
+                                        ) {
+                                            Icon(Icons.Rounded.Shuffle, contentDescription = "Shuffle", modifier = Modifier.size(21.dp))
+                                        }
                                     }
                                 }
                                 Surface(
@@ -893,12 +898,17 @@ fun MaterialFullPlayer(
                                     modifier = Modifier.size(width = 64.dp, height = 46.dp),
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
-                                        MaterialGlyphSwap(targetState = repeatMode) { mode ->
-                                            Icon(
-                                                imageVector = if (mode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                                                contentDescription = "Repeat mode",
-                                                modifier = Modifier.size(21.dp),
-                                            )
+                                        TurnOnChange(
+                                            value = repeatMode,
+                                            whenChange = { _, next -> next != RepeatMode.OFF },
+                                        ) {
+                                            MaterialGlyphSwap(targetState = repeatMode) { mode ->
+                                                Icon(
+                                                    imageVector = if (mode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                                                    contentDescription = "Repeat mode",
+                                                    modifier = Modifier.size(21.dp),
+                                                )
+                                            }
                                         }
                                     }
                                 }
