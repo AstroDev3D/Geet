@@ -10,6 +10,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.Track
 import com.example.ui.material.StageOutlineShape
 import com.example.ui.material.buildStageOutlinePath
+import com.example.ui.material.computeLyricsDockClearanceDp
 import com.example.ui.material.selectStableHeroTracks
 import com.example.ui.material.selectStableQuickPlayTracks
 import com.example.ui.material.stableDailyTextHash
@@ -22,10 +23,11 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
 /**
- * Unit tests verifying v2.9.0 fixes:
+ * Unit tests verifying v2.9.0 / v2.9.1 fixes:
  * - Quick Play & Hero slot stability (playing a track never teleports or reshuffles tiles)
  * - `buildStageOutlinePath` / `StageOutlineShape` concave notch path geometry (LTR & RTL, notch 0..1)
  * - `shouldPopSettingsRoute` back-stack interception guard
+ * - `computeLyricsDockClearanceDp` dynamic expanded lyrics clearance
  */
 @RunWith(RobolectricTestRunner::class)
 class HomeAndSettingsMotionUnitTest {
@@ -167,5 +169,12 @@ class HomeAndSettingsMotionUnitTest {
         assertFalse("Settings root (size 1) must NOT intercept system Back", shouldPopSettingsRoute(1))
         assertTrue("First sub-route (size 2) must pop internally", shouldPopSettingsRoute(2))
         assertTrue("Nested sub-route (size 3) must pop internally", shouldPopSettingsRoute(3))
+    }
+
+    @Test
+    fun lyricsDockClearance_preventsOverlapWithTitleAndControls() {
+        assertEquals(12f, computeLyricsDockClearanceDp(controlsHidden = true, measuredDockHeightDp = 352f), 0.01f)
+        assertEquals(368f, computeLyricsDockClearanceDp(controlsHidden = false, measuredDockHeightDp = 0f), 0.01f)
+        assertEquals(360f, computeLyricsDockClearanceDp(controlsHidden = false, measuredDockHeightDp = 352f), 0.01f)
     }
 }

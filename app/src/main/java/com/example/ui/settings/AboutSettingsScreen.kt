@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Gavel
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Person
@@ -257,7 +258,7 @@ fun ExpandedAboutSettingsScreen(
             PreferenceEntry(
                 title = "Copy Repository Link",
                 subtitle = repoUrl,
-                icon = Icons.Outlined.Code,
+                icon = Icons.Outlined.ContentCopy,
                 showChevron = false,
                 testTag = "about_github_copy_row",
                 onClick = {

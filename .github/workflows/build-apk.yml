@@ -160,19 +160,15 @@ jobs:
         run: |
           NOTES="Direct non-debuggable Release APK built from GitHub \`main\` (${SHORT_SHA}), Version ${TAG#v}.
 
+          - **Expanded Lyrics & About Polish (v2.9.1):**
+            - Dynamically measured the Material compact player dock height (\`onSizeChanged\` -> \`computeLyricsDockClearanceDp\`) so the floating **Sync Lyrics** pill and **Lyrics Options** button always sit strictly above the song title, artist, and Favorite heart button with zero overlap.
+            - Added horizontal edge clearance (\`56.dp\`) on the **Sync Lyrics** pill and extra bottom lyric scroll padding (\`88.dp\`) so final lyric lines stay readable above the controls.
+            - Added \`MarqueeSpacing(48.dp)\` and a subtle horizontal \`BlendMode.DstIn\` edge fade to long song titles so wrapped letters no longer slice harshly at the left edge.
+            - Fixed the **Copy Repository Link** icon in both **Material** and **Liquid Glass** About screens to use \`Icons.Outlined.ContentCopy\` (replacing \`PhoneAndroid\` / \`Code\`).
           - **Settings Back-Gesture ANR / Freeze Fix (v2.9.0):**
-            - Replaced continuous root \`GraphicsLayer.record\` in \`ThemeRevealHost\` with on-demand \`PixelCopy\` capture (250ms timeout + \`ON_STOP\` cleanup), eliminating the HWUI RenderThread deadlock during theme flips and predictive back gestures.
-            - Stabilized \`rememberLayerBackdrop\` via \`rememberUpdatedState\`, disabled backdrop capture on hidden-bar routes (\`settings\`, \`player\`, \`welcome\`), and removed redundant nested \`graphicsLayer\` wrappers in \`MainActivity\`.
-            - Scoped \`SettingsScreen\` \`BackHandler\` strictly to \`backStack.size > 1\`, added \`Lifecycle.State.RESUMED\` \`safePopBackStack()\` guards, and paused \`PlaceMotionHost\` frame clocks on \`ON_STOP\`.
-          - **Mornye Home Expanding Quick Play, Stable Hero & \`MarkTitleLatch\`:**
-            - Fixed Quick Play grid reshuffling and Hero card dark flashes by freezing daily slots per library set (\`selectStableQuickPlayTracks\` / \`selectStableHeroTracks\`) with Coil crossfade.
-            - Added Mornye's horizontal expanding \`QuickPlaySharedRow\`, rotating \`SoftShape.COOKIE9\` cover, buffering/pause overlay disc, live mini \`ProgressWave\`, tabular elapsed clock, and scrolling \`MarkTitleLatch\` brand-to-title header.
-          - **Mornye Settings Visuals & Unified \`SettingsPlaceStage\`:**
-            - Upgraded the Appearance tile to \`primaryContainer\` with a quadratic-Bezier \`StageOutlineShape\` concave notch around the circular \`58.dp\` Sun/Moon button and a flush mini black-bezel phone preview.
-            - Upgraded \`Player & audio\` to dual-layer pulsing EQ bars (outer translucent halo + inner pastel pill).
-            - Replaced concurrent double-animations with a single unified \`SettingsPlaceStage\` tile-to-header flight, directional \`PlaceTabs\` (\`PartChange\`), and tactile \`materialPressGive\` feedback.
-          - **Polish & Off-Main-Thread I/O:**
-            - Added Mornye \`TurnOnChange\` 360° spring rotation on Shuffle & Repeat pills and moved file existence/size checks off the main thread in Home, Audio Info, and Song Menu sheets.
+            - Replaced continuous root \`GraphicsLayer.record\` in \`ThemeRevealHost\` with on-demand \`PixelCopy\` capture (250ms timeout + \`ON_STOP\` cleanup), stabilized \`rememberLayerBackdrop\`, disabled backdrop capture on hidden-bar routes, scoped \`SettingsScreen\` \`BackHandler\` strictly to \`backStack.size > 1\`, and paused \`PlaceMotionHost\` frame clocks on \`ON_STOP\`.
+          - **Mornye Home & Settings Upgrades (v2.9.0):**
+            - Fixed Quick Play reshuffling & Hero dark flash, added expanding \`QuickPlaySharedRow\` with rotating \`COOKIE9\` cover & mini \`ProgressWave\`, \`MarkTitleLatch\`, Appearance concave-notch tile, dual-layer pulsing EQ bars, unified \`SettingsPlaceStage\`, directional \`PlaceTabs\`, and \`TurnOnChange\` on Shuffle/Repeat.
           - **Clean production APK:** Built via \`assembleRelease\` (not debuggable) with **v1 + v2 + v3** APK signatures, 16KB page alignment, and the **same permanent certificate** so updates install cleanly in place with zero data loss.
 
           **Note on upgrades:** Releases from \`v2.1.0\` onward share the same signing certificate and update in place. If you still have an older \`<= v2.0.0\` build installed, uninstall it once before installing \`${APK_NAME}\`."

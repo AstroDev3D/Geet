@@ -351,7 +351,7 @@ class OnlineLyricsRepository(context: Context) {
         private const val TIMEOUT_MS = 10_000
         private const val BROWSER_UA =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
-        private const val GEET_USER_AGENT = "GEET-Android/2.9.0 (https://github.com/AstroDev3D/Geet)"
+        private const val GEET_USER_AGENT = "GEET-Android/2.9.1 (https://github.com/AstroDev3D/Geet)"
 
         private val APPLE_INDEX_REGEX = Regex("""/assets/index~[^"' <]+\.js""")
         private val APPLE_TOKEN_REGEX = Regex("""eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+""")

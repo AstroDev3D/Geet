@@ -22,6 +22,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.MarqueeSpacing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
@@ -241,6 +242,7 @@ fun MaterialFullPlayer(
     var inlineLyricsOpen by rememberSaveable { mutableStateOf(false) }
     var lyricsControlsHidden by remember { mutableStateOf(false) }
     var lyricsInteractionSeq by remember { mutableIntStateOf(0) }
+    var measuredDockHeightPx by remember { mutableIntStateOf(0) }
 
     var menuInitialPage by remember { mutableStateOf<SongMenuPage?>(null) }
     var showAudioInfo by remember { mutableStateOf(false) }
@@ -538,7 +540,17 @@ fun MaterialFullPlayer(
             }
 
             // Full-bleed lyrics layer extends behind top chevron / 3-dot buttons with soft DstIn fade
+            // Bottom clearance is dynamically bound to measuredDockHeightPx so Sync Lyrics & Options NEVER overlap the title/heart row.
             if (inlineLyricsOpen) {
+                val measuredDockDp = if (measuredDockHeightPx > 0) with(LocalDensity.current) { measuredDockHeightPx.toDp().value } else 0f
+                val dockSpaceBottom by animateDpAsState(
+                    targetValue = computeLyricsDockClearanceDp(
+                        controlsHidden = lyricsControlsHidden,
+                        measuredDockHeightDp = measuredDockDp,
+                    ).dp,
+                    animationSpec = if (reduceMotion) snap() else tween(260),
+                    label = "lyricsDockClearance",
+                )
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -549,7 +561,6 @@ fun MaterialFullPlayer(
                             translationY = chromeSlideY
                         },
                 ) {
-                    val dockSpaceBottom = if (lyricsControlsHidden) 16.dp else 292.dp
                     MaterialLyricsPanel(
                         rawLyrics = resolvedLyricsText,
                         sourceLabel = resolvedLyricsSource,
@@ -560,7 +571,7 @@ fun MaterialFullPlayer(
                         showRomanization = geetSettings.lyricsShowRomanization,
                         controlsHidden = lyricsControlsHidden,
                         topContentPadding = statusBarTopDp + 56.dp,
-                        bottomContentPadding = if (lyricsControlsHidden) 72.dp else 96.dp,
+                        bottomContentPadding = if (lyricsControlsHidden) 56.dp else 88.dp,
                         onInteraction = {
                             lyricsControlsHidden = false
                             lyricsInteractionSeq++
@@ -657,20 +668,49 @@ fun MaterialFullPlayer(
                     enter = fadeIn(tween(260)) + expandVertically(expandFrom = Alignment.Bottom),
                     exit = fadeOut(tween(340)) + shrinkVertically(shrinkTowards = Alignment.Bottom),
                 ) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onSizeChanged { measuredDockHeightPx = it.height },
+                    ) {
                         // LAYER C: Title (marquee), Artist, Favorite (GlyphSwap), inline lyric preview
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = track.title,
-                                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = scheme.onSurface,
-                                    maxLines = 1,
-                                    modifier = Modifier.basicMarquee(),
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                                        .drawWithContent {
+                                            drawContent()
+                                            drawRect(
+                                                brush = Brush.horizontalGradient(
+                                                    0.00f to Color.Transparent,
+                                                    0.03f to Color.Black,
+                                                    0.94f to Color.Black,
+                                                    1.00f to Color.Transparent,
+                                                ),
+                                                blendMode = BlendMode.DstIn,
+                                            )
+                                        },
+                                ) {
+                                    Text(
+                                        text = track.title,
+                                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = scheme.onSurface,
+                                        maxLines = 1,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .basicMarquee(
+                                                iterations = Int.MAX_VALUE,
+                                                initialDelayMillis = 1800,
+                                                repeatDelayMillis = 2600,
+                                                spacing = MarqueeSpacing(48.dp),
+                                            ),
+                                    )
+                                }
                                 Spacer(Modifier.height(2.dp))
                                 Text(
                                     text = track.artist.ifBlank { "Local Audio" },
@@ -1454,7 +1494,7 @@ private fun MaterialLyricsPanel(
                 brush = Brush.verticalGradient(
                     0.00f to Color.Transparent,
                     0.14f to Color.Black,
-                    0.82f to Color.Black,
+                    0.84f to Color.Black,
                     1.00f to Color.Transparent,
                 ),
                 blendMode = BlendMode.DstIn,
@@ -1525,14 +1565,14 @@ private fun MaterialLyricsPanel(
             }
         }
 
-        // Floating 48dp circular tonal Lyrics Options button on right edge
+        // Floating 48dp circular tonal Lyrics Options button on right edge (strictly above compact player dock)
         AnimatedVisibility(
             visible = !controlsHidden,
             enter = fadeIn(tween(180)),
             exit = fadeOut(tween(180)),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(bottom = 16.dp),
+                .padding(bottom = 12.dp),
         ) {
             FilledTonalIconButton(
                 onClick = {
@@ -1540,16 +1580,18 @@ private fun MaterialLyricsPanel(
                     onOpenOptions()
                 },
                 colors = IconButtonDefaults.filledTonalIconButtonColors(
-                    containerColor = scheme.surfaceContainerHighest.copy(alpha = 0.88f),
+                    containerColor = scheme.surfaceContainerHighest.copy(alpha = 0.90f),
                     contentColor = scheme.onSurface,
                 ),
-                modifier = Modifier.size(48.dp),
+                modifier = Modifier
+                    .size(48.dp)
+                    .testTag("lyrics_options_button"),
             ) {
                 Icon(Icons.Rounded.Tune, contentDescription = "Lyrics options", modifier = Modifier.size(22.dp))
             }
         }
 
-        // Floating "Sync Lyrics" pill positioned cleanly above the bottom alpha fade
+        // Floating "Sync Lyrics" pill centered strictly above the compact dock with clearance for Options button
         if (lines.isNotEmpty() && userScrolled) {
             FilledTonalButton(
                 onClick = {
@@ -1566,14 +1608,30 @@ private fun MaterialLyricsPanel(
                 ),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 16.dp),
+                    .padding(start = 56.dp, end = 56.dp, bottom = 12.dp)
+                    .testTag("lyrics_sync_button"),
             ) {
                 Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Sync Lyrics")
+                Text("Sync Lyrics", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
+}
+
+/**
+ * Pure helper computing the exact bottom clearance of the expanded inline lyrics viewport
+ * so the `Sync Lyrics` pill and `Lyrics Options` button never overlap the title, artist, or heart row.
+ */
+internal fun computeLyricsDockClearanceDp(
+    controlsHidden: Boolean,
+    measuredDockHeightDp: Float,
+    extraGapDp: Float = 8f,
+    fallbackDockHeightDp: Float = 368f,
+): Float = when {
+    controlsHidden -> 12f
+    measuredDockHeightDp > 0f -> measuredDockHeightDp + extraGapDp
+    else -> fallbackDockHeightDp
 }
 
 @Composable

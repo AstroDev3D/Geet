@@ -27,11 +27,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.Palette
-import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.Policy
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.SwapHoriz
@@ -286,7 +286,7 @@ fun MaterialAboutScreen(
                 Triple(Icons.Outlined.Lightbulb, "Request a Feature", "Suggest an idea for Geet") to {
                     launchExternalUrl(context, "$repoUrl/issues/new")
                 },
-                Triple(Icons.Outlined.PhoneAndroid, "Copy Repository Link", repoUrl) to {
+                Triple(Icons.Outlined.ContentCopy, "Copy Repository Link", repoUrl) to {
                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
                     cm?.setPrimaryClip(android.content.ClipData.newPlainText("Geet GitHub Repository", repoUrl))
                     Toast.makeText(context, "Copied repository link", Toast.LENGTH_SHORT).show()
