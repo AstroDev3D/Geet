@@ -23,17 +23,14 @@ class TrackRepository(
     suspend fun renamePlaylist(playlistId: Int, newName: String) = playlistDao.updatePlaylistName(playlistId, newName)
     suspend fun updatePlaylistArtwork(playlistId: Int, artworkUri: String?) = playlistDao.updatePlaylistArtwork(playlistId, artworkUri)
     suspend fun deletePlaylist(playlistId: Int) {
-        playlistDao.deletePlaylistTracks(playlistId)
-        playlistDao.deletePlaylist(playlistId)
+        playlistDao.deletePlaylistAndTracks(playlistId)
     }
     suspend fun addTrackToPlaylist(playlistId: Int, trackId: Int) = playlistDao.addTrackToPlaylist(PlaylistTrackCrossRef(playlistId, trackId))
     suspend fun removeTrackFromPlaylist(playlistId: Int, trackId: Int) = playlistDao.removeTrackFromPlaylist(playlistId, trackId)
     fun getTracksForPlaylist(playlistId: Int): Flow<List<Track>> = playlistDao.getTracksForPlaylist(playlistId)
     
     suspend fun reorderPlaylistTracks(playlistId: Int, trackIds: List<Int>) {
-        trackIds.forEachIndexed { index, trackId ->
-            playlistDao.updateTrackSortOrder(playlistId, trackId, index.toLong())
-        }
+        playlistDao.reorderPlaylistTracks(playlistId, trackIds)
     }
 
     suspend fun insertTrack(track: Track): Long = trackDao.insertTrack(track)
@@ -45,11 +42,22 @@ class TrackRepository(
     suspend fun updateLyrics(id: Int, lyrics: String) = trackDao.updateLyrics(id, lyrics)
     
     suspend fun deleteTrack(track: Track) {
+        playlistDao.deleteTrackFromAllPlaylists(track.id)
         trackDao.deleteTrackById(track.id)
         if (track.storageType == "APP_PRIVATE") {
-            try {
-                java.io.File(track.localFilePath).delete()
-            } catch (e: Exception) {}
+            runCatching {
+                java.io.File(track.localFilePath).takeIf { it.exists() }?.delete()
+            }
+            val coverPath = track.coverUrl.removePrefix("file://").takeIf { it.isNotBlank() }
+            if (coverPath != null) {
+                runCatching {
+                    val coverFile = java.io.File(coverPath)
+                    val audioParent = java.io.File(track.localFilePath).parentFile?.parentFile
+                    if (coverFile.name.startsWith("art_") && (audioParent == null || coverFile.canonicalPath.startsWith(audioParent.canonicalPath))) {
+                        coverFile.delete()
+                    }
+                }
+            }
         }
     }
 

@@ -584,12 +584,12 @@ fun MaterialLibraryScreen(
     val isPlaying by trackViewModel.isPlaying.collectAsStateWithLifecycle()
     val importState by trackViewModel.importState.collectAsStateWithLifecycle(initialValue = ImportState.Idle)
 
-    val prefs = remember { PlaybackPreferences(context) }
-    var selectedTab by remember { mutableStateOf(MatLibraryTab.ALL_TRACKS) }
-    var selectedGroupName by remember { mutableStateOf<String?>(null) }
+    val prefs = remember(context) { PlaybackPreferences.getInstance(context) }
+    var selectedTab by rememberSaveable { mutableStateOf(MatLibraryTab.ALL_TRACKS) }
+    var selectedGroupName by rememberSaveable { mutableStateOf<String?>(null) }
     var sortMode by remember { mutableStateOf(prefs.getSortMode("downloaded")) }
-    var localSearchQuery by remember { mutableStateOf("") }
-    var showSearch by remember { mutableStateOf(false) }
+    var localSearchQuery by rememberSaveable { mutableStateOf("") }
+    var showSearch by rememberSaveable { mutableStateOf(false) }
     var isCoverGrid by rememberSaveable { mutableStateOf(false) }
 
     var menuTrack by remember { mutableStateOf<Track?>(null) }
@@ -641,11 +641,12 @@ fun MaterialLibraryScreen(
         }
     }
     val sorted = remember(filtered, sortMode) { filtered.sortedByMode(sortMode) }
+    val gridRows = remember(sorted) { sorted.chunked(3) }
     val groups = remember(sorted, selectedTab) {
         when (selectedTab) {
             MatLibraryTab.ALL_TRACKS -> emptyList()
             MatLibraryTab.ALBUMS -> sorted.groupBy { it.album.ifBlank { "Unknown Album" } }
-                .entries.sortedBy { it.key.lowercase() }
+                .entries.sortedBy { it.key.lowercase(java.util.Locale.ROOT) }
                 .map { (name, list) ->
                     MatGroupSummary(
                         name = name,
@@ -655,7 +656,7 @@ fun MaterialLibraryScreen(
                     )
                 }
             MatLibraryTab.ARTISTS -> sorted.groupBy { it.artist.ifBlank { "Unknown Artist" } }
-                .entries.sortedBy { it.key.lowercase() }
+                .entries.sortedBy { it.key.lowercase(java.util.Locale.ROOT) }
                 .map { (name, list) ->
                     val albums = list.map { it.album.ifBlank { "Unknown Album" } }.distinct().size
                     MatGroupSummary(
@@ -666,7 +667,7 @@ fun MaterialLibraryScreen(
                     )
                 }
             MatLibraryTab.GENRES -> sorted.groupBy { it.genre.ifBlank { "General" } }
-                .entries.sortedBy { it.key.lowercase() }
+                .entries.sortedBy { it.key.lowercase(java.util.Locale.ROOT) }
                 .map { (name, list) ->
                     MatGroupSummary(
                         name = name,
@@ -677,6 +678,7 @@ fun MaterialLibraryScreen(
                 }
         }
     }
+    val genrePairs = remember(groups) { groups.chunked(2) }
     val activeGroup = remember(groups, selectedGroupName) { selectedGroupName?.let { n -> groups.find { it.name == n } } }
 
     menuTrack?.let { t ->
@@ -733,7 +735,7 @@ fun MaterialLibraryScreen(
                         modifier = Modifier.padding(bottom = 14.dp),
                     )
                 }
-                itemsIndexed(grp.tracks, key = { _, t -> "mg-${grp.name}-${t.id}" }) { idx, track ->
+                itemsIndexed(grp.tracks, key = { _, t -> "mg-${grp.name}-${t.id}" }, contentType = { _, _ -> "track" }) { idx, track ->
                     Column {
                         MaterialTrackRow(
                             track = track,
@@ -875,8 +877,7 @@ fun MaterialLibraryScreen(
                             }
                         } else if (isCoverGrid) {
                             // 3-column Library of Covers with SoftShape clover badge on active item
-                            val rows = sorted.chunked(3)
-                            itemsIndexed(rows, key = { rIdx, _ -> "mlgrid-$rIdx" }) { rIdx, triple ->
+                            itemsIndexed(gridRows, key = { _, triple -> "mlgrid-${triple.firstOrNull()?.id ?: 0}" }, contentType = { _, _ -> "gridRow" }) { rIdx, triple ->
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -944,7 +945,7 @@ fun MaterialLibraryScreen(
                                 }
                             }
                         } else {
-                            itemsIndexed(sorted, key = { _, t -> "mlt-${t.id}" }) { idx, track ->
+                            itemsIndexed(sorted, key = { _, t -> "mlt-${t.id}" }, contentType = { _, _ -> "track" }) { idx, track ->
                                 Column {
                                     MaterialTrackRow(
                                         track = track,
@@ -966,8 +967,7 @@ fun MaterialLibraryScreen(
                                 MaterialEmptyState(Icons.Rounded.LibraryMusic, "No genres yet", "Import music to browse by genre.")
                             }
                         } else {
-                            val pairs = groups.chunked(2)
-                            itemsIndexed(pairs, key = { i, _ -> "gen-row-$i" }) { _, pair ->
+                            itemsIndexed(genrePairs, key = { _, pair -> "gen-row-${pair.firstOrNull()?.name.orEmpty()}" }, contentType = { _, _ -> "genreRow" }) { _, pair ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -991,11 +991,11 @@ fun MaterialLibraryScreen(
                                 MaterialEmptyState(
                                     icon = if (selectedTab == MatLibraryTab.ALBUMS) Icons.Rounded.Album else Icons.Rounded.Person,
                                     title = "Nothing here yet",
-                                    message = "Import audio files to explore ${selectedTab.label.lowercase()}.",
+                                    message = "Import audio files to explore ${selectedTab.label.lowercase(java.util.Locale.ROOT)}.",
                                 )
                             }
                         } else {
-                            itemsIndexed(groups, key = { _, g -> "mg-${selectedTab.name}-${g.name}" }) { idx, g ->
+                            itemsIndexed(groups, key = { _, g -> "mg-${selectedTab.name}-${g.name}" }, contentType = { _, _ -> "group" }) { idx, g ->
                                 Column {
                                     MaterialListActionRow(
                                         title = g.name,
@@ -1025,19 +1025,25 @@ fun MaterialLibraryScreen(
                     }
                 }
 
-                // Alphabetical fast-scroller for long lists
-                val headerCount = 3
-                val scrollerCount = if (selectedTab == MatLibraryTab.ALL_TRACKS) sorted.size else groups.size
+                // Alphabetical fast-scroller for long lists (tracks exact header items + grid row count)
+                val headerCount = (if (importState is ImportState.Importing) 1 else 0) +
+                    2 + // search + segments
+                    (if (selectedTab == MatLibraryTab.ALL_TRACKS) 1 else 0)
+                val scrollerCount = when {
+                    selectedTab == MatLibraryTab.ALL_TRACKS && isCoverGrid -> gridRows.size
+                    selectedTab == MatLibraryTab.ALL_TRACKS -> sorted.size
+                    else -> groups.size
+                }
                 if (selectedTab != MatLibraryTab.GENRES && scrollerCount >= 22) {
                     MaterialFastScroller(
                         listState = listState,
                         itemCount = scrollerCount,
                         headerOffset = headerCount,
                         sectionLabelForIndex = { i ->
-                            val raw = if (selectedTab == MatLibraryTab.ALL_TRACKS) {
-                                sorted.getOrNull(i)?.title
-                            } else {
-                                groups.getOrNull(i)?.name
+                            val raw = when {
+                                selectedTab == MatLibraryTab.ALL_TRACKS && isCoverGrid -> gridRows.getOrNull(i)?.firstOrNull()?.title
+                                selectedTab == MatLibraryTab.ALL_TRACKS -> sorted.getOrNull(i)?.title
+                                else -> groups.getOrNull(i)?.name
                             }
                             raw?.firstOrNull()?.uppercaseChar()?.toString().orEmpty()
                         },
@@ -1067,7 +1073,7 @@ fun MaterialPlaylistsScreen(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val playlists by trackViewModel.playlists.collectAsStateWithLifecycle(initialValue = emptyList())
-    val prefs = remember { PlaybackPreferences(context) }
+    val prefs = remember(context) { PlaybackPreferences.getInstance(context) }
     var sortMode by remember { mutableStateOf(prefs.getSortMode("playlists")) }
 
     val sortedPlaylists = remember(playlists, sortMode) {
@@ -1103,7 +1109,11 @@ fun MaterialPlaylistsScreen(
     }
     if (showCreateFromFiles) {
         AlertDialog(
-            onDismissRequest = { showCreateFromFiles = false },
+            onDismissRequest = {
+                filesPlaylistName = ""
+                selectedUris = emptyList()
+                showCreateFromFiles = false
+            },
             shape = RoundedCornerShape(MaterialTokens.radiusSheet),
             containerColor = scheme.surfaceContainerHigh,
             title = { Text("Create from Audio Files", fontWeight = FontWeight.Bold) },
@@ -1124,11 +1134,20 @@ fun MaterialPlaylistsScreen(
                     onClick = {
                         trackViewModel.createPlaylistWithTracks(filesPlaylistName.trim(), selectedUris)
                         filesPlaylistName = ""
+                        selectedUris = emptyList()
                         showCreateFromFiles = false
                     },
                 ) { Text("Create") }
             },
-            dismissButton = { TextButton(onClick = { showCreateFromFiles = false }) { Text("Cancel") } },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        filesPlaylistName = ""
+                        selectedUris = emptyList()
+                        showCreateFromFiles = false
+                    },
+                ) { Text("Cancel") }
+            },
         )
     }
     editCandidate?.let { pl ->
@@ -1229,7 +1248,7 @@ fun MaterialPlaylistsScreen(
                 Button(onClick = { showCreate = true }, shape = CircleShape, modifier = Modifier.weight(1f).height(46.dp)) {
                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("New Playlist", maxLines = 1, softWrap = false)
+                    Text("New Playlist", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 FilledTonalButton(
                     onClick = { picker.launch(arrayOf("audio/*")) },
@@ -1238,7 +1257,7 @@ fun MaterialPlaylistsScreen(
                 ) {
                     Icon(Icons.Rounded.FolderCopy, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("From Files", maxLines = 1, softWrap = false)
+                    Text("From Files", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -1267,7 +1286,7 @@ fun MaterialPlaylistsScreen(
                 )
             }
         } else {
-            itemsIndexed(sortedPlaylists, key = { _, p -> "mpl-${p.id}" }) { idx, pl ->
+            itemsIndexed(sortedPlaylists, key = { _, p -> "mpl-${p.id}" }, contentType = { _, _ -> "playlist" }) { idx, pl ->
                 val plTracksFlow = remember(pl.id) { trackViewModel.getTracksForPlaylist(pl.id) }
                 val plTracks by plTracksFlow.collectAsStateWithLifecycle(initialValue = emptyList())
                 val covers = remember(pl.customArtworkUri, plTracks) {
@@ -1331,6 +1350,8 @@ fun MaterialPlaylistDetailScreen(
     var showAddSongsSheet by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var sortMode by remember { mutableStateOf<SortMode?>(null) }
+    val canReorder = sortMode == null && searchQuery.isBlank()
+    var reorderDirty by remember { mutableStateOf(false) }
 
     var localTracks by remember { mutableStateOf(emptyList<Track>()) }
     LaunchedEffect(tracks, sortMode, searchQuery) {
@@ -1339,6 +1360,9 @@ fun MaterialPlaylistDetailScreen(
         localTracks = if (q.isBlank()) base else base.filter {
             it.title.contains(q, true) || it.artist.contains(q, true) || it.album.contains(q, true)
         }
+    }
+    LaunchedEffect(canReorder) {
+        if (!canReorder && editing) editing = false
     }
 
     var menuTrack by remember { mutableStateOf<Track?>(null) }
@@ -1460,7 +1484,7 @@ fun MaterialPlaylistDetailScreen(
     val reorderState = rememberReorderableLazyListState(
         listState = listState,
         onMove = { from, to ->
-            if (!editing) return@rememberReorderableLazyListState
+            if (!editing || !canReorder) return@rememberReorderableLazyListState
             val f = from.index - 4
             val t = to.index - 4
             if (f in localTracks.indices && t in localTracks.indices && f != t) {
@@ -1468,7 +1492,13 @@ fun MaterialPlaylistDetailScreen(
                 val item = moved.removeAt(f)
                 moved.add(t, item)
                 localTracks = moved
-                playlist?.let { trackViewModel.reorderPlaylistTracks(it.id, moved.map { tr -> tr.id }) }
+                reorderDirty = true
+            }
+        },
+        onDragEnd = { _, _ ->
+            if (reorderDirty && canReorder) {
+                reorderDirty = false
+                playlist?.let { trackViewModel.reorderPlaylistTracks(it.id, localTracks.map { tr -> tr.id }) }
             }
         },
     )
@@ -1533,6 +1563,7 @@ fun MaterialPlaylistDetailScreen(
                         }
                         FilledTonalButton(
                             onClick = { editing = !editing },
+                            enabled = canReorder,
                             shape = CircleShape,
                             colors = if (editing) ButtonDefaults.filledTonalButtonColors(
                                 containerColor = scheme.primaryContainer,
@@ -1568,7 +1599,7 @@ fun MaterialPlaylistDetailScreen(
                     )
                 }
             } else {
-                itemsIndexed(localTracks, key = { _, t -> "mpd-${t.id}" }) { idx, track ->
+                itemsIndexed(localTracks, key = { _, t -> "mpd-${t.id}" }, contentType = { _, _ -> "track" }) { idx, track ->
                     ReorderableItem(reorderState, key = "mpd-${track.id}") { isDragging ->
                         Column(
                             modifier = Modifier.graphicsLayer {
@@ -1672,7 +1703,7 @@ private fun MaterialCollectionListScreen(
     val currentTrack by trackViewModel.currentTrack.collectAsStateWithLifecycle()
     val isPlaying by trackViewModel.isPlaying.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val prefs = remember { PlaybackPreferences(context) }
+    val prefs = remember(context) { PlaybackPreferences.getInstance(context) }
     var sortMode by remember { mutableStateOf(prefs.getSortMode(prefKey)) }
     var searchQuery by remember { mutableStateOf("") }
 
@@ -1754,7 +1785,7 @@ private fun MaterialCollectionListScreen(
                 )
             }
         } else {
-            itemsIndexed(sorted, key = { _, t -> "mc-$prefKey-${t.id}" }) { idx, track ->
+            itemsIndexed(sorted, key = { _, t -> "mc-$prefKey-${t.id}" }, contentType = { _, _ -> "track" }) { idx, track ->
                 Column {
                     MaterialTrackRow(
                         track = track,
@@ -1780,6 +1811,10 @@ private fun MaterialCollectionListScreen(
 @Composable
 fun MaterialOnboardingScreen(onNavigateNext: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
+    val reduceMotion = LocalReduceMotion.current
+    val animSpeed = LocalAnimationSpeed.current.coerceIn(0.5f, 2f)
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val obMiniShiftPx = with(density) { 18.dp.toPx() }
     val pages = 4
     val pager = rememberPagerState { pages }
     val scope = rememberCoroutineScope()
@@ -1811,12 +1846,19 @@ fun MaterialOnboardingScreen(onNavigateNext: () -> Unit) {
                             )
                         }
                         1 -> {
-                            val shift by rememberInfiniteTransition(label = "obMiniShift").animateFloat(
-                                initialValue = -18f,
-                                targetValue = 18f,
-                                animationSpec = infiniteRepeatable(tween(1500, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-                                label = "obMiniX",
-                            )
+                            val shiftState = if (reduceMotion) {
+                                remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+                            } else {
+                                rememberInfiniteTransition(label = "obMiniShift").animateFloat(
+                                    initialValue = -obMiniShiftPx,
+                                    targetValue = obMiniShiftPx,
+                                    animationSpec = infiniteRepeatable(
+                                        tween((1500f / animSpeed).toInt().coerceAtLeast(400), easing = FastOutSlowInEasing),
+                                        RepeatMode.Reverse,
+                                    ),
+                                    label = "obMiniX",
+                                )
+                            }
                             Surface(
                                 shape = RoundedCornerShape(MaterialTokens.floatingCardRadius),
                                 color = scheme.surfaceContainerHigh,
@@ -1824,7 +1866,7 @@ fun MaterialOnboardingScreen(onNavigateNext: () -> Unit) {
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(72.dp)
-                                    .graphicsLayer { translationX = shift },
+                                    .graphicsLayer { translationX = shiftState.value },
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 14.dp),
@@ -1876,7 +1918,7 @@ fun MaterialOnboardingScreen(onNavigateNext: () -> Unit) {
                                         Surface(
                                             shape = RoundedCornerShape(MaterialTokens.radiusCard),
                                             color = scheme.secondaryContainer,
-                                            modifier = Modifier.weight(1f).height(96.dp),
+                                            modifier = Modifier.weight(1f).heightIn(min = 96.dp),
                                         ) {
                                             Column(
                                                 modifier = Modifier.padding(14.dp),
@@ -1908,8 +1950,8 @@ fun MaterialOnboardingScreen(onNavigateNext: () -> Unit) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     repeat(pages) { i ->
                         val active = pager.currentPage == i
-                        val w by animateDpAsState(if (active) 26.dp else 8.dp, label = "obDotW")
-                        val col by animateColorAsState(if (active) scheme.primary else scheme.outlineVariant, label = "obDotC")
+                        val w by animateDpAsState(if (active) 26.dp else 8.dp, if (reduceMotion) androidx.compose.animation.core.snap() else tween((200f / animSpeed).toInt().coerceAtLeast(60)), label = "obDotW")
+                        val col by animateColorAsState(if (active) scheme.primary else scheme.outlineVariant, if (reduceMotion) androidx.compose.animation.core.snap() else tween((200f / animSpeed).toInt().coerceAtLeast(60)), label = "obDotC")
                         Box(Modifier.height(8.dp).width(w).clip(CircleShape).background(col))
                     }
                 }
@@ -1918,7 +1960,10 @@ fun MaterialOnboardingScreen(onNavigateNext: () -> Unit) {
                 Button(
                     onClick = {
                         if (last) onNavigateNext()
-                        else scope.launch { pager.animateScrollToPage(pager.currentPage + 1) }
+                        else scope.launch {
+                            if (reduceMotion) pager.scrollToPage(pager.currentPage + 1)
+                            else pager.animateScrollToPage(pager.currentPage + 1)
+                        }
                     },
                     shape = CircleShape,
                     modifier = Modifier.fillMaxWidth().height(54.dp),

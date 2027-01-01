@@ -141,6 +141,16 @@ private data class BackupSettingsDto(
     val stopMusicOnTaskClear: Boolean = false,
     val excludedFolderUris: List<String> = emptyList(),
     val historyRetention: String = HistoryRetention.FOREVER.name,
+    val mornyeStyleEnabled: Boolean = true,
+    val mornyeAccent: String = MornyeAccent.RED.name,
+    val mornyeGlassClarity: Float = 0.62f,
+    val mornyeGlassOutlines: Boolean = true,
+    val mornyeFullLiquidGlass: Boolean = true,
+    val mornyeUseCustomAccent: Boolean = true,
+    val appIconVariant: String = "brand",
+    val matchIconToAccent: Boolean = false,
+    val savedShuffleEnabled: Boolean = false,
+    val savedRepeatMode: Int = 0,
 )
 
 private data class BackupDocumentDto(
@@ -243,6 +253,16 @@ object BackupRestoreManager {
                 stopMusicOnTaskClear = s.stopMusicOnTaskClear,
                 excludedFolderUris = s.excludedFolderUris.toList(),
                 historyRetention = s.historyRetention.name,
+                mornyeStyleEnabled = s.mornyeStyleEnabled,
+                mornyeAccent = s.mornyeAccent.name,
+                mornyeGlassClarity = s.mornyeGlassClarity,
+                mornyeGlassOutlines = s.mornyeGlassOutlines,
+                mornyeFullLiquidGlass = s.mornyeFullLiquidGlass,
+                mornyeUseCustomAccent = s.mornyeUseCustomAccent,
+                appIconVariant = s.appIconVariant,
+                matchIconToAccent = s.matchIconToAccent,
+                savedShuffleEnabled = s.savedShuffleEnabled,
+                savedRepeatMode = s.savedRepeatMode,
             ),
             playlists = payload.playlists,
             favoriteTrackUris = payload.favoriteTrackUris,
@@ -250,6 +270,9 @@ object BackupRestoreManager {
         )
         return documentAdapter.toJson(dto)
     }
+
+    private fun finiteIn(value: Float, default: Float, min: Float, max: Float): Float =
+        if (value.isFinite()) value.coerceIn(min, max) else default
 
     fun parseAndValidate(jsonText: String): Result<GeetBackupPayload> = runCatching {
         require(jsonText.isNotBlank()) { "Backup file is empty." }
@@ -269,32 +292,40 @@ object BackupRestoreManager {
             GeetSettingsState(
                 glassGlobalEnabled = sDto.glassGlobalEnabled,
                 glassStyle = parseEnum(sDto.glassStyle, defaults.glassStyle),
-                glassVibrancy = sDto.glassVibrancy.coerceIn(0f, 2f),
-                glassBlurRadius = sDto.glassBlurRadius.coerceIn(0f, 12f),
-                glassLensHeight = sDto.glassLensHeight.coerceIn(0f, 1f),
-                glassLensAmount = sDto.glassLensAmount.coerceIn(0f, 1f),
+                glassVibrancy = finiteIn(sDto.glassVibrancy, defaults.glassVibrancy, 0f, 2f),
+                glassBlurRadius = finiteIn(sDto.glassBlurRadius, defaults.glassBlurRadius, 0f, 12f),
+                glassLensHeight = finiteIn(sDto.glassLensHeight, defaults.glassLensHeight, 0f, 1f),
+                glassLensAmount = finiteIn(sDto.glassLensAmount, defaults.glassLensAmount, 0f, 1f),
                 glassChromaticAberration = sDto.glassChromaticAberration,
                 glassDepthEffect = sDto.glassDepthEffect,
-                glassSurfaceOpacity = sDto.glassSurfaceOpacity.coerceIn(0.10f, 0.95f),
+                glassSurfaceOpacity = finiteIn(sDto.glassSurfaceOpacity, defaults.glassSurfaceOpacity, 0.10f, 0.95f),
                 glassSurfaceTintArgb = sDto.glassSurfaceTintArgb,
                 glassHighlightArgb = sDto.glassHighlightArgb,
-                glassHighlightOpacity = sDto.glassHighlightOpacity.coerceIn(0f, 1f),
+                glassHighlightOpacity = finiteIn(sDto.glassHighlightOpacity, defaults.glassHighlightOpacity, 0f, 1f),
                 glassPuckArgb = sDto.glassPuckArgb,
-                glassPuckOpacity = sDto.glassPuckOpacity.coerceIn(0.15f, 1f),
+                glassPuckOpacity = finiteIn(sDto.glassPuckOpacity, defaults.glassPuckOpacity, 0.15f, 1f),
                 glassTextArgb = sDto.glassTextArgb,
                 glassAdaptiveContrast = sDto.glassAdaptiveContrast,
                 glassNavBarEnabled = sDto.glassNavBarEnabled,
                 glassMiniPlayerEnabled = sDto.glassMiniPlayerEnabled,
                 glassPlayerEnabled = sDto.glassPlayerEnabled,
+                mornyeStyleEnabled = sDto.mornyeStyleEnabled,
+                mornyeAccent = parseEnum(sDto.mornyeAccent, defaults.mornyeAccent),
+                mornyeGlassClarity = finiteIn(sDto.mornyeGlassClarity, defaults.mornyeGlassClarity, 0f, 1f),
+                mornyeGlassOutlines = sDto.mornyeGlassOutlines,
+                mornyeFullLiquidGlass = sDto.mornyeFullLiquidGlass,
+                mornyeUseCustomAccent = sDto.mornyeUseCustomAccent,
+                appIconVariant = com.example.util.AppIcons.normalize(sDto.appIconVariant),
+                matchIconToAccent = sDto.matchIconToAccent,
                 appAppearance = GeetSettingsRepository.parseAppAppearance(sDto.appAppearance, defaults.appAppearance),
                 appFontFamily = parseEnum(sDto.appFontFamily, defaults.appFontFamily),
                 displayDensity = parseEnum(sDto.displayDensity, defaults.displayDensity),
                 defaultStartTab = parseEnum(sDto.defaultStartTab, defaults.defaultStartTab),
                 lyricsAlignment = parseEnum(sDto.lyricsAlignment, defaults.lyricsAlignment),
-                animationSpeed = sDto.animationSpeed.coerceIn(0.5f, 2.0f),
+                animationSpeed = finiteIn(sDto.animationSpeed, defaults.animationSpeed, 0.5f, 2.0f),
                 holidaySnowEnabled = sDto.holidaySnowEnabled,
                 autoFullscreenLyrics = sDto.autoFullscreenLyrics,
-                lyricsTextScale = sDto.lyricsTextScale.coerceIn(0.75f, 1.50f),
+                lyricsTextScale = finiteIn(sDto.lyricsTextScale, defaults.lyricsTextScale, 0.75f, 1.50f),
                 lyricsKeepScreenOn = sDto.lyricsKeepScreenOn,
                 lyricsOffsetMs = sDto.lyricsOffsetMs.coerceIn(-5000, 5000),
                 playerShowLyricLine = sDto.playerShowLyricLine,
@@ -308,12 +339,14 @@ object BackupRestoreManager {
                 compactMiniPlayer = sDto.compactMiniPlayer,
                 keepScreenOnPlayer = sDto.keepScreenOnPlayer,
                 skipSilence = sDto.skipSilence,
-                defaultPlaybackSpeed = sDto.defaultPlaybackSpeed.coerceIn(0.5f, 2.0f),
+                defaultPlaybackSpeed = finiteIn(sDto.defaultPlaybackSpeed, defaults.defaultPlaybackSpeed, 0.5f, 2.0f),
                 seekIntervalSeconds = sDto.seekIntervalSeconds.coerceIn(5, 60),
                 confirmLoudVolume = sDto.confirmLoudVolume,
                 loudVolumeThreshold = sDto.loudVolumeThreshold.coerceIn(50, 95),
                 finePlayerVolume = sDto.finePlayerVolume,
                 rememberShuffleRepeat = sDto.rememberShuffleRepeat,
+                savedShuffleEnabled = sDto.savedShuffleEnabled,
+                savedRepeatMode = sDto.savedRepeatMode.coerceIn(0, 2),
                 preventDuplicateQueue = sDto.preventDuplicateQueue,
                 autoSkipFailedTracks = sDto.autoSkipFailedTracks,
                 stopMusicOnTaskClear = sDto.stopMusicOnTaskClear,
@@ -329,15 +362,15 @@ object BackupRestoreManager {
                 eqEnabled = raw.eqEnabled,
                 eqPreset = raw.eqPreset.ifBlank { "Off" },
                 eqBandCount = com.example.service.EqBandTables.normalizeCount(raw.eqBandCount),
-                eqBands = raw.eqBands.map { it.coerceIn(-12f, 12f) },
+                eqBands = raw.eqBands.map { finiteIn(it, 0f, -12f, 12f) },
                 eqParametricMode = raw.eqParametricMode,
                 eqParametricFilters = raw.eqParametricFilters.filter { it.isNotBlank() }.take(32),
-                eqPreampDb = raw.eqPreampDb.coerceIn(-12f, 12f),
-                globalGainDb = raw.globalGainDb.coerceIn(-12f, 12f),
+                eqPreampDb = finiteIn(raw.eqPreampDb, 0f, -12f, 12f),
+                globalGainDb = finiteIn(raw.globalGainDb, 0f, -12f, 12f),
                 bassBoostStrength = raw.bassBoostStrength.coerceIn(0, 1000),
                 virtualizerStrength = raw.virtualizerStrength.coerceIn(0, 1000),
                 soundCheckEnabled = raw.soundCheckEnabled,
-                customPresets = raw.customPresets.mapValues { (_, vals) -> vals.map { it.coerceIn(-12f, 12f) } },
+                customPresets = raw.customPresets.mapValues { (_, vals) -> vals.map { finiteIn(it, 0f, -12f, 12f) } },
             )
         } ?: BackupEqualizerDto()
 
@@ -426,7 +459,10 @@ object BackupRestoreManager {
             )
 
             val serialized = serialize(payload)
-            context.contentResolver.openOutputStream(destinationUri)?.bufferedWriter()?.use { writer ->
+            val stream = runCatching {
+                context.contentResolver.openOutputStream(destinationUri, "wt")
+            }.getOrNull() ?: context.contentResolver.openOutputStream(destinationUri)
+            stream?.bufferedWriter(Charsets.UTF_8)?.use { writer ->
                 writer.write(serialized)
             } ?: error("Unable to open destination file for writing.")
 
@@ -437,8 +473,20 @@ object BackupRestoreManager {
     suspend fun readFromUri(context: Context, sourceUri: Uri): Result<GeetBackupPayload> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val text = context.contentResolver.openInputStream(sourceUri)?.bufferedReader()?.use { it.readText() }
-                    ?: error("Unable to read selected backup file.")
+                val maxBytes = 10 * 1024 * 1024
+                val text = context.contentResolver.openInputStream(sourceUri)?.use { input ->
+                    val out = java.io.ByteArrayOutputStream()
+                    val buf = ByteArray(8192)
+                    var total = 0
+                    while (true) {
+                        val read = input.read(buf)
+                        if (read < 0) break
+                        total += read
+                        require(total <= maxBytes) { "Backup file exceeds 10 MB limit." }
+                        out.write(buf, 0, read)
+                    }
+                    out.toString(Charsets.UTF_8.name())
+                } ?: error("Unable to read selected backup file.")
                 parseAndValidate(text).getOrThrow()
             }
         }
@@ -449,8 +497,8 @@ object BackupRestoreManager {
         settingsRepository: GeetSettingsRepository,
     ): Result<BackupRestoreSummary> = withContext(Dispatchers.IO) {
         runCatching {
-            val themePrefs = ThemePreferences(context)
-            val playbackPrefs = PlaybackPreferences(context)
+            val themePrefs = ThemePreferences.getInstance(context)
+            val playbackPrefs = PlaybackPreferences.getInstance(context)
 
             themePrefs.setThemeMode(parseEnum(payload.themeMode, ThemeMode.SYSTEM))
             themePrefs.setAmoledTheme(payload.amoledTheme)
@@ -477,9 +525,9 @@ object BackupRestoreManager {
                 val parsedFilters = eq.eqParametricFilters.mapNotNull { entry ->
                     val parts = entry.split(",")
                     if (parts.size != 4) return@mapNotNull null
-                    val f = parts[1].toDoubleOrNull() ?: return@mapNotNull null
-                    val g = parts[2].toDoubleOrNull() ?: return@mapNotNull null
-                    val q = parts[3].toDoubleOrNull() ?: return@mapNotNull null
+                    val f = parts[1].toDoubleOrNull()?.takeIf { it.isFinite() } ?: return@mapNotNull null
+                    val g = parts[2].toDoubleOrNull()?.takeIf { it.isFinite() } ?: return@mapNotNull null
+                    val q = parts[3].toDoubleOrNull()?.takeIf { it.isFinite() } ?: return@mapNotNull null
                     com.example.service.ParametricFilter(
                         type = com.example.service.EqFilterType.fromWire(parts[0]),
                         frequency = f,
@@ -487,7 +535,9 @@ object BackupRestoreManager {
                         q = q,
                     ).clamped()
                 }
-                playbackPrefs.saveParametricFilters(parsedFilters)
+                if (parsedFilters.isNotEmpty()) {
+                    playbackPrefs.saveParametricFilters(parsedFilters)
+                }
             }
             playbackPrefs.setEqPreampDb(eq.eqPreampDb)
             playbackPrefs.setGlobalGainDb(eq.globalGainDb)
@@ -523,6 +573,14 @@ object BackupRestoreManager {
                 prefs[SettingsPreferenceKeys.LiquidGlassNavBarEnabledKey] = s.glassNavBarEnabled
                 prefs[SettingsPreferenceKeys.LiquidGlassMiniPlayerEnabledKey] = s.glassMiniPlayerEnabled
                 prefs[SettingsPreferenceKeys.LiquidGlassPlayerEnabledKey] = s.glassPlayerEnabled
+                prefs[SettingsPreferenceKeys.MornyeStyleEnabledKey] = s.mornyeStyleEnabled
+                prefs[SettingsPreferenceKeys.MornyeAccentKey] = s.mornyeAccent.name
+                prefs[SettingsPreferenceKeys.MornyeGlassClarityKey] = s.mornyeGlassClarity
+                prefs[SettingsPreferenceKeys.MornyeGlassOutlinesKey] = s.mornyeGlassOutlines
+                prefs[SettingsPreferenceKeys.MornyeFullLiquidGlassKey] = s.mornyeFullLiquidGlass
+                prefs[SettingsPreferenceKeys.MornyeUseCustomAccentKey] = s.mornyeUseCustomAccent
+                prefs[SettingsPreferenceKeys.AppIconVariantKey] = s.appIconVariant
+                prefs[SettingsPreferenceKeys.MatchIconToAccentKey] = s.matchIconToAccent
                 prefs[SettingsPreferenceKeys.AppAppearanceKey] = s.appAppearance.name
                 prefs[SettingsPreferenceKeys.AppFontFamilyKey] = s.appFontFamily.name
                 prefs[SettingsPreferenceKeys.DisplayDensityKey] = s.displayDensity.name
@@ -551,6 +609,8 @@ object BackupRestoreManager {
                 prefs[SettingsPreferenceKeys.LoudVolumeThresholdKey] = s.loudVolumeThreshold
                 prefs[SettingsPreferenceKeys.FinePlayerVolumeKey] = s.finePlayerVolume
                 prefs[SettingsPreferenceKeys.RememberShuffleRepeatKey] = s.rememberShuffleRepeat
+                prefs[SettingsPreferenceKeys.SavedShuffleEnabledKey] = s.savedShuffleEnabled
+                prefs[SettingsPreferenceKeys.SavedRepeatModeKey] = s.savedRepeatMode
                 prefs[SettingsPreferenceKeys.PreventDuplicateQueueKey] = s.preventDuplicateQueue
                 prefs[SettingsPreferenceKeys.AutoSkipFailedTracksKey] = s.autoSkipFailedTracks
                 prefs[SettingsPreferenceKeys.StopMusicOnTaskClearKey] = s.stopMusicOnTaskClear
@@ -564,15 +624,26 @@ object BackupRestoreManager {
             val existingTracksByUri = trackRepo.allTracks.first()
                 .mapNotNull { track -> track.sourceUri?.takeIf { it.isNotBlank() }?.let { it to track } }
                 .toMap()
-            val existingPlaylistsByName = trackRepo.allPlaylists.first().associateBy { it.name.lowercase() }
+            val playlistIdsByName = trackRepo.allPlaylists.first()
+                .associate { it.name.lowercase(java.util.Locale.ROOT) to (it.id to it.customArtworkUri) }
+                .toMutableMap()
+            val appFilesCanonical = runCatching { context.filesDir.canonicalPath }.getOrNull()
 
             var playlistsRestored = 0
             for (pl in payload.playlists) {
-                val existingPl = existingPlaylistsByName[pl.name.lowercase()]
-                val targetPlaylistId = existingPl?.id ?: trackRepo.createPlaylist(pl.name).toInt()
-                if (existingPl == null) playlistsRestored++
-                if (!pl.artworkUri.isNullOrBlank() && existingPl?.customArtworkUri.isNullOrBlank()) {
-                    trackRepo.updatePlaylistArtwork(targetPlaylistId, pl.artworkUri)
+                val key = pl.name.trim().lowercase(java.util.Locale.ROOT)
+                val existingPair = playlistIdsByName[key]
+                val targetPlaylistId = existingPair?.first ?: run {
+                    val createdId = trackRepo.createPlaylist(pl.name.trim()).toInt()
+                    playlistIdsByName[key] = createdId to null
+                    playlistsRestored++
+                    createdId
+                }
+                val safeArt = pl.artworkUri?.takeIf { raw ->
+                    isSafeBackupArtworkUri(raw, appFilesCanonical)
+                }
+                if (safeArt != null && existingPair?.second.isNullOrBlank()) {
+                    trackRepo.updatePlaylistArtwork(targetPlaylistId, safeArt)
                 }
                 pl.trackSourceUris.forEach { uri ->
                     existingTracksByUri[uri]?.let { track ->
@@ -607,6 +678,21 @@ object BackupRestoreManager {
                 pinnedRestored = pinnedRestored,
                 settingsRestored = true,
             )
+        }
+    }
+
+    private fun isSafeBackupArtworkUri(raw: String, appFilesCanonical: String?): Boolean {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return false
+        val parsed = runCatching { Uri.parse(trimmed) }.getOrNull() ?: return false
+        return when (parsed.scheme?.lowercase(java.util.Locale.ROOT)) {
+            "content", "android.resource" -> true
+            "file" -> {
+                val path = parsed.path ?: return false
+                if (appFilesCanonical == null) return false
+                runCatching { java.io.File(path).canonicalPath.startsWith(appFilesCanonical) }.getOrDefault(false)
+            }
+            else -> false
         }
     }
 

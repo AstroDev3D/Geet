@@ -3,6 +3,7 @@ package com.example.data.settings
 import android.content.Context
 import android.net.Uri
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
@@ -22,7 +23,8 @@ import kotlinx.coroutines.launch
 import java.io.IOException
 
 private val Context.geetSettingsDataStore: DataStore<Preferences> by preferencesDataStore(
-    name = "geet_settings_datastore"
+    name = "geet_settings_datastore",
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
 )
 
 /**
@@ -37,7 +39,7 @@ object ExcludedFolderMatcher {
         return excludedFolderUris.any { folderRaw ->
             val decodedFolder = decodeSafe(folderRaw).lowercase().trimEnd('/')
             if (decodedFolder.isBlank()) return@any false
-            if (decodedUri.startsWith(decodedFolder)) return@any true
+            if (decodedUri == decodedFolder || decodedUri.startsWith("$decodedFolder/")) return@any true
             val folderDocSegment = extractDocumentPath(decodedFolder)
             folderDocSegment.isNotBlank() && uriDocSegment.isNotBlank() &&
                 (uriDocSegment == folderDocSegment || uriDocSegment.startsWith("$folderDocSegment/"))
@@ -106,7 +108,10 @@ class GeetSettingsRepository private constructor(
 
     private fun update(block: (MutablePreferences) -> Unit) {
         scope.launch {
-            dataStore.edit(block)
+            runCatching { dataStore.edit(block) }
+                .onFailure { err ->
+                    android.util.Log.e("GeetSettingsRepository", "Settings edit failed", err)
+                }
         }
     }
 

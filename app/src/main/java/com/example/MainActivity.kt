@@ -122,7 +122,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            val themePreferences = remember { ThemePreferences(applicationContext) }
+            val themePreferences = remember { ThemePreferences.getInstance(applicationContext) }
             val settingsRepository = remember { GeetSettingsRepository.getInstance(applicationContext) }
             val geetSettings by settingsRepository.settings.collectAsStateWithLifecycle()
             val settingsLoaded by settingsRepository.isLoaded.collectAsStateWithLifecycle()
@@ -261,6 +261,23 @@ class MainActivity : ComponentActivity() {
                                     TrackViewModelFactory(app, repository)
                                 }
                             )
+                            androidx.compose.runtime.DisposableEffect(lifecycleOwner, trackViewModel) {
+                                trackViewModel.setAppForeground(
+                                    lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED),
+                                )
+                                val fgObserver = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                                    when (event) {
+                                        Lifecycle.Event.ON_START -> trackViewModel.setAppForeground(true)
+                                        Lifecycle.Event.ON_STOP -> trackViewModel.setAppForeground(false)
+                                        else -> Unit
+                                    }
+                                }
+                                lifecycleOwner.lifecycle.addObserver(fgObserver)
+                                onDispose {
+                                    lifecycleOwner.lifecycle.removeObserver(fgObserver)
+                                    trackViewModel.setAppForeground(false)
+                                }
+                            }
 
                             val navItems = remember {
                                 listOf(
@@ -420,18 +437,19 @@ class MainActivity : ComponentActivity() {
                                 coverUrl = currentTrack?.coverUrl,
                                 trackTitle = currentTrack?.title,
                             ) {
-                                val bgRecedeScale = if (isMaterialMode && playerSheetState.progress > 0.001f) {
-                                    com.example.ui.player.PlayerMorphMath.backgroundRecedeScale(playerSheetState.progress)
-                                } else {
-                                    1f
-                                }
                                 Box(Modifier.fillMaxSize()) {
                                     Box(
                                         Modifier
                                             .fillMaxSize()
                                             .graphicsLayer {
-                                                scaleX = bgRecedeScale
-                                                scaleY = bgRecedeScale
+                                                val mp = playerSheetState.progress
+                                                val s = if (isMaterialMode && mp > 0.001f) {
+                                                    com.example.ui.player.PlayerMorphMath.backgroundRecedeScale(mp)
+                                                } else {
+                                                    1f
+                                                }
+                                                scaleX = s
+                                                scaleY = s
                                             }
                                             .glassSource(
                                                 backdrop = rootMenuBackdrop,
@@ -513,20 +531,20 @@ class MainActivity : ComponentActivity() {
                                                     ) {
                                                         when (page) {
                                                             0 -> HomeScreen(
-                                                                onNavigateToSettings = { navController.navigate("settings") },
+                                                                onNavigateToSettings = { navController.navigate("settings") { launchSingleTop = true } },
                                                                 onNavigateToDownloaded = { selectTab(1) },
                                                                 onNavigateToPlaylists = { selectTab(2) },
                                                                 onNavigateToLiked = {
                                                                     subRouteOriginTab = 0
-                                                                    navController.navigate("liked")
+                                                                    navController.navigate("liked") { launchSingleTop = true }
                                                                 },
                                                                 onNavigateToRecent = {
                                                                     subRouteOriginTab = 0
-                                                                    navController.navigate("recent")
+                                                                    navController.navigate("recent") { launchSingleTop = true }
                                                                 },
                                                                 onNavigateToPlaylist = { id ->
                                                                     subRouteOriginTab = 0
-                                                                    navController.navigate("playlist/$id")
+                                                                    navController.navigate("playlist/$id") { launchSingleTop = true }
                                                                 },
                                                                 trackViewModel = trackViewModel,
                                                                 themeViewModel = themeViewModel,
@@ -534,7 +552,7 @@ class MainActivity : ComponentActivity() {
                                                             )
                                                             1 -> DownloadedScreen(
                                                                 onNavigateBack = { selectTab(0) },
-                                                                onNavigateToSettings = { navController.navigate("settings") },
+                                                                onNavigateToSettings = { navController.navigate("settings") { launchSingleTop = true } },
                                                                 trackViewModel = trackViewModel,
                                                                 bottomInset = bottomInset,
                                                                 searchTriggerId = librarySearchRequestId,
@@ -546,7 +564,7 @@ class MainActivity : ComponentActivity() {
                                                                 onNavigateBack = { selectTab(0) },
                                                                 onNavigateToPlaylist = { id ->
                                                                     subRouteOriginTab = 2
-                                                                    navController.navigate("playlist/$id")
+                                                                    navController.navigate("playlist/$id") { launchSingleTop = true }
                                                                 },
                                                                 trackViewModel = trackViewModel,
                                                                 bottomInset = bottomInset,
@@ -644,6 +662,7 @@ class MainActivity : ComponentActivity() {
                                                 librarySearchRequestId++
                                                 selectTab(1)
                                             },
+                                            backdropFrozen = backdropFrozenProvider,
                                             playerAccessory = { compact ->
                                                 FloatingMiniPlayer(
                                                     trackViewModel = trackViewModel,
@@ -703,6 +722,7 @@ class MainActivity : ComponentActivity() {
                                     PlayerContextMenuLayer(
                                         controller = rootMenuController,
                                         backdrop = rootMenuBackdrop,
+                                        fallbackArtworkUrl = currentTrack?.coverUrl,
                                         dark = appDark,
                                         modifier = Modifier.zIndex(2f),
                                     )
@@ -751,11 +771,10 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     }
-                    if (isMaterialMode) {
-                        com.example.ui.material.ThemeRevealHost(content = rootContent)
-                    } else {
-                        rootContent()
-                    }
+                    com.example.ui.material.ThemeRevealHost(
+                        enabled = isMaterialMode,
+                        content = rootContent,
+                    )
                 }
             }
         }

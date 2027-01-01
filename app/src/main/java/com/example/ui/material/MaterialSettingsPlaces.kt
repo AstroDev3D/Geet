@@ -5,14 +5,17 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -60,7 +63,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.BuildConfig
+import com.example.data.PlaybackPreferences
+import com.example.data.Playlist
+import com.example.data.Track
 import com.example.data.settings.GeetSettingsRepository
+import com.example.ui.EqualizerState
 import com.example.ui.ProfileAvatar
 import com.example.ui.ProfileViewModel
 import com.example.ui.TrackViewModel
@@ -74,6 +81,7 @@ import com.example.ui.theme.ThemeViewModel
 import com.example.ui.theme.findPaletteInfo
 import com.example.ui.theme.materialGroupColor
 import com.example.ui.utils.materialPressGive
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * Pure Mornye v5.6.1 `SettingsPlacesRoot` (`screens/settings/places`):
@@ -100,6 +108,7 @@ fun MaterialSettingsPlacesRoot(
     val scheme = MaterialTheme.colorScheme
     val themeReveal = LocalThemeRevealController.current
     val placeMotion = LocalPlaceMotion.current
+    val playbackPrefs = remember(context) { PlaybackPreferences.getInstance(context) }
 
     val profiles by profileViewModel.profiles.collectAsStateWithLifecycle()
     val activeProfileId by profileViewModel.activeProfileId.collectAsStateWithLifecycle()
@@ -111,10 +120,15 @@ fun MaterialSettingsPlacesRoot(
     val colorPalette by themeViewModel.colorPalette.collectAsStateWithLifecycle()
     val coverEnabled by themeViewModel.coverBannerEnabled.collectAsStateWithLifecycle()
     val settings by settingsRepository.settings.collectAsStateWithLifecycle()
-    val tracks = trackViewModel?.tracks?.collectAsStateWithLifecycle()?.value.orEmpty()
-    val playlists = trackViewModel?.playlists?.collectAsStateWithLifecycle()?.value.orEmpty()
-    val currentTrack = trackViewModel?.currentTrack?.collectAsStateWithLifecycle()?.value
-    val eqState = trackViewModel?.equalizerState?.collectAsStateWithLifecycle()?.value
+    val autoLoadQueue by playbackPrefs.autoLoadQueue.collectAsStateWithLifecycle()
+    val emptyTracks = remember { MutableStateFlow<List<Track>>(emptyList()) }
+    val emptyPlaylists = remember { MutableStateFlow<List<Playlist>>(emptyList()) }
+    val emptyCurrentTrack = remember { MutableStateFlow<Track?>(null) }
+    val emptyEqState = remember { MutableStateFlow<EqualizerState?>(null) }
+    val tracks by (trackViewModel?.tracks ?: emptyTracks).collectAsStateWithLifecycle()
+    val playlists by (trackViewModel?.playlists ?: emptyPlaylists).collectAsStateWithLifecycle()
+    val currentTrack by (trackViewModel?.currentTrack ?: emptyCurrentTrack).collectAsStateWithLifecycle()
+    val eqState by (trackViewModel?.equalizerState ?: emptyEqState).collectAsStateWithLifecycle()
 
     val versionName = remember(context) {
         runCatching {
@@ -128,8 +142,8 @@ fun MaterialSettingsPlacesRoot(
     var sunMoonCenter by remember { mutableStateOf<Offset?>(null) }
 
     val eqGains = remember(eqState) {
-        if (eqState != null && eqState.activeBands.isNotEmpty()) {
-            eqState.activeBands
+        if (eqState != null && eqState!!.activeBands.isNotEmpty()) {
+            eqState!!.activeBands
         } else {
             listOf(0f, 0f, 0f, 0f, 0f)
         }
@@ -150,6 +164,8 @@ fun MaterialSettingsPlacesRoot(
             append(findPaletteInfo(colorPalette)?.name ?: "Dynamic")
         }
     }
+
+    val navBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     Column(
         modifier = Modifier
@@ -191,7 +207,7 @@ fun MaterialSettingsPlacesRoot(
                 modifier = Modifier
                     .widthIn(max = 680.dp)
                     .fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 36.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 36.dp + navBottomPadding),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 // 1. Live search field
@@ -238,8 +254,10 @@ fun MaterialSettingsPlacesRoot(
                                         count = searchResults.size,
                                         settings = settings,
                                         amoledTheme = amoledTheme,
+                                        autoLoadQueue = autoLoadQueue,
                                         settingsRepository = settingsRepository,
                                         themeViewModel = themeViewModel,
+                                        playbackPrefs = playbackPrefs,
                                         onNavigate = {
                                             searchQuery = ""
                                             onNavigateTo(entry.route)
@@ -301,7 +319,7 @@ fun MaterialSettingsPlacesRoot(
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             // Wide Leader: Appearance in primaryContainer carved with concave bottom-right notch around 58dp Sun/Moon toggle
                             val hideAppearance = hiddenRoute == SettingsRoute.APPEARANCE
-                            Box(
+                            BoxWithConstraints(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .then(
@@ -309,6 +327,7 @@ fun MaterialSettingsPlacesRoot(
                                         else Modifier
                                     ),
                             ) {
+                                val appearanceTextEnd = (maxWidth * 0.44f).coerceIn(112.dp, 166.dp)
                                 PlaceTileCard(
                                     title = "Appearance",
                                     fact = appearanceSummary,
@@ -332,7 +351,7 @@ fun MaterialSettingsPlacesRoot(
                                         notchRadiusDp = 37.dp,
                                         notchFactor = 1f,
                                     ),
-                                    textEndPadding = 166.dp,
+                                    textEndPadding = appearanceTextEnd,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .testTag("settings_category_appearance"),
@@ -459,7 +478,14 @@ fun MaterialSettingsPlacesRoot(
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 PlaceTileCard(
                                     title = "Player & audio",
-                                    fact = if (eqState?.isEnabled == true) "EQ: ${eqState.preset}" else if (settings.skipSilence) "Skip silence" else "${settings.defaultPlaybackSpeed}x speed",
+                                    fact = run {
+                                        val eq = eqState
+                                        when {
+                                            eq?.isEnabled == true -> "EQ: ${eq.preset}"
+                                            settings.skipSilence -> "Skip silence"
+                                            else -> "${settings.defaultPlaybackSpeed}x speed"
+                                        }
+                                    },
                                     height = 152.dp,
                                     route = SettingsRoute.PLAYER_AUDIO,
                                     settings = settings,
@@ -683,8 +709,10 @@ private fun LiveSearchResultRow(
     count: Int,
     settings: com.example.data.settings.GeetSettingsState,
     amoledTheme: Boolean,
+    autoLoadQueue: Boolean,
     settingsRepository: GeetSettingsRepository,
     themeViewModel: ThemeViewModel,
+    playbackPrefs: PlaybackPreferences,
     onNavigate: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -698,10 +726,10 @@ private fun LiveSearchResultRow(
         "player_skip_silence" -> settings.skipSilence to { settingsRepository.setSkipSilence(it) }
         "player_confirm_loud_volume" -> settings.confirmLoudVolume to { settingsRepository.setConfirmLoudVolume(it) }
         "player_fine_volume" -> settings.finePlayerVolume to { settingsRepository.setFinePlayerVolume(it) }
-        "player_hide_volume" -> settings.hidePlayerVolumeBar to { settingsRepository.setHidePlayerVolumeBar(it) }
+        "player_volume_bar" -> settings.hidePlayerVolumeBar to { settingsRepository.setHidePlayerVolumeBar(it) }
         "player_keep_screen_on" -> settings.keepScreenOnPlayer to { settingsRepository.setKeepScreenOnPlayer(it) }
-        "queue_remember_modes" -> settings.rememberShuffleRepeat to { settingsRepository.setRememberShuffleRepeat(it) }
-        "queue_prevent_duplicates" -> settings.preventDuplicateQueue to { settingsRepository.setPreventDuplicateQueue(it) }
+        "queue_persistent" -> autoLoadQueue to { playbackPrefs.setAutoLoadQueue(it) }
+        "queue_duplicates" -> settings.preventDuplicateQueue to { settingsRepository.setPreventDuplicateQueue(it) }
         "queue_stop_on_clear" -> settings.stopMusicOnTaskClear to { settingsRepository.setStopMusicOnTaskClear(it) }
         else -> null
     }

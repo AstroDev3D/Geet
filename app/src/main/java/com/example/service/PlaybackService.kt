@@ -6,11 +6,13 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.Process
 import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -24,6 +26,7 @@ import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.mp3.Mp3Extractor
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import com.example.MainActivity
 import com.example.data.settings.GeetSettingsRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -38,11 +41,6 @@ import kotlinx.coroutines.launch
 
 /**
  * Offline Media3 playback service for GEET.
- *
- * Hosts the zero-allocation [GeetBiquadDsp] cascade directly inside a custom
- * [GeetEqualizerAudioSink], manages session-bound output effects via
- * [OutputEffectsController] (never session 0), and owns the monotonic
- * elapsed-realtime sleep timer with a smooth 60-second fade-out.
  */
 class PlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
@@ -69,19 +67,15 @@ class PlaybackService : MediaSessionService() {
         })
         ensureSessionInitialized()
 
-        // Reactively sync ExoPlayer's skip-silence DSP with GEET's Player & Audio setting
         serviceScope.launch {
             settingsRepository.settings
                 .map { it.skipSilence }
                 .distinctUntilChanged()
                 .collect { skipSilence ->
-                    runCatching {
-                        exoPlayer?.skipSilenceEnabled = skipSilence
-                    }
+                    runCatching { exoPlayer?.skipSilenceEnabled = skipSilence }
                 }
         }
 
-        // Reactively publish immutable DSP snapshots to the audio thread & session effects
         serviceScope.launch {
             dspController.config.collect { cfg ->
                 biquadDsp.updateConfig(cfg)
@@ -89,43 +83,43 @@ class PlaybackService : MediaSessionService() {
             }
         }
 
-        // Drive monotonic elapsed-realtime sleep timer inside the service so it survives UI recreation
         serviceScope.launch {
             dspController.sleepTimerState
-                .map { it.stopsAtElapsedMs }
+                .map { it.stopsAtElapsedMs to it.totalDurationMs }
                 .distinctUntilChanged()
-                .collect { targetElapsedMs ->
+                .collect { (targetElapsedMs, totalDurationMs) ->
                     sleepTimerJob?.cancel()
                     if (targetElapsedMs == null) {
                         restoreVolumeIfNeeded()
                     } else {
-                        sleepTimerJob = launch { runSleepCountdown(targetElapsedMs) }
+                        sleepTimerJob = launch { runSleepCountdown(targetElapsedMs, totalDurationMs) }
                     }
                 }
         }
     }
 
-    private suspend fun runSleepCountdown(targetElapsedMs: Long) {
+    private suspend fun runSleepCountdown(targetElapsedMs: Long, totalDurationMs: Long) {
+        val fadeWindowMs = if (totalDurationMs > 0L) {
+            minOf(GeetDspController.SLEEP_FADE_DURATION_MS, (totalDurationMs / 4L).coerceAtLeast(10_000L))
+        } else {
+            GeetDspController.SLEEP_FADE_DURATION_MS
+        }
         while (serviceScope.isActive) {
             val remainingMs = targetElapsedMs - SystemClock.elapsedRealtime()
             if (remainingMs <= 0L) {
-                runCatching {
-                    exoPlayer?.pause()
-                }
+                runCatching { exoPlayer?.pause() }
                 restoreVolumeIfNeeded()
                 dspController.cancelSleepTimer()
                 break
             }
-            val fading = remainingMs <= GeetDspController.SLEEP_FADE_DURATION_MS
+            val fading = remainingMs <= fadeWindowMs
             sleepFadeFactor = if (fading) {
-                (remainingMs.toFloat() / GeetDspController.SLEEP_FADE_DURATION_MS.toFloat())
-                    .coerceIn(0f, 1f)
+                (remainingMs.toFloat() / fadeWindowMs.toFloat()).coerceIn(0f, 1f)
             } else {
                 1f
             }
-            runCatching {
-                exoPlayer?.volume = sleepFadeFactor
-            }
+            dspController.setSleepFadeFactor(sleepFadeFactor)
+            runCatching { exoPlayer?.volume = sleepFadeFactor }
             dspController.updateSleepTimerTick(remainingMs, fading)
             delay(if (fading) 200L else 1000L)
         }
@@ -134,6 +128,7 @@ class PlaybackService : MediaSessionService() {
     private fun restoreVolumeIfNeeded() {
         if (sleepFadeFactor != 1f) {
             sleepFadeFactor = 1f
+            dspController.setSleepFadeFactor(1f)
             runCatching { exoPlayer?.volume = 1f }
         }
     }
@@ -154,7 +149,6 @@ class PlaybackService : MediaSessionService() {
 
         val mediaSourceFactory = DefaultMediaSourceFactory(this, extractorsFactory)
 
-        // Wrap DefaultAudioSink with GeetEqualizerAudioSink (do not attach a second processor)
         val renderersFactory = object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(
                 context: Context,
@@ -197,7 +191,9 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && dspController.consumeEndOfSongTimer()) {
+                val naturalEnd = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ||
+                    reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT
+                if (naturalEnd && dspController.consumeEndOfSongTimer()) {
                     player.pause()
                     player.seekTo(0)
                     restoreVolumeIfNeeded()
@@ -219,21 +215,59 @@ class PlaybackService : MediaSessionService() {
             }
         })
 
-        val launchIntent = packageManager?.getLaunchIntentForPackage(packageName)
-        val sessionActivityPendingIntent = launchIntent?.let { intent ->
-            PendingIntent.getActivity(
-                this,
-                0,
-                intent,
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-            )
+        // Live-read seek interval so changes in Settings apply immediately without recreating ExoPlayer.
+        val sessionPlayer = object : ForwardingPlayer(player) {
+            private fun liveSeekMs(): Long =
+                settingsRepository.settings.value.seekIntervalSeconds.coerceIn(5, 60) * 1000L
+
+            override fun getSeekBackIncrement(): Long = liveSeekMs()
+            override fun getSeekForwardIncrement(): Long = liveSeekMs()
+
+            override fun seekBack() {
+                val target = (player.currentPosition - liveSeekMs()).coerceAtLeast(0L)
+                player.seekTo(target)
+            }
+
+            override fun seekForward() {
+                val dur = player.duration
+                val raw = player.currentPosition + liveSeekMs()
+                val target = if (dur > 0L && dur != C.TIME_UNSET) raw.coerceAtMost(dur) else raw
+                player.seekTo(target)
+            }
         }
 
-        val builder = MediaSession.Builder(this, player)
-        if (sessionActivityPendingIntent != null) {
-            builder.setSessionActivity(sessionActivityPendingIntent)
+        val launchIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
-        val session = builder.build()
+        val sessionActivityPendingIntent = PendingIntent.getActivity(
+            this,
+            0,
+            launchIntent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+
+        val sessionCallback = object : MediaSession.Callback {
+            override fun onConnect(
+                session: MediaSession,
+                controller: MediaSession.ControllerInfo,
+            ): MediaSession.ConnectionResult {
+                val trusted = controller.uid == Process.myUid() ||
+                    controller.packageName == packageName ||
+                    controller.isTrusted ||
+                    session.isMediaNotificationController(controller)
+                return if (trusted) {
+                    MediaSession.ConnectionResult.AcceptedResultBuilder(session).build()
+                } else {
+                    Log.w(TAG, "Rejected untrusted MediaSession controller: ${controller.packageName}")
+                    MediaSession.ConnectionResult.reject()
+                }
+            }
+        }
+
+        val session = MediaSession.Builder(this, sessionPlayer)
+            .setSessionActivity(sessionActivityPendingIntent)
+            .setCallback(sessionCallback)
+            .build()
         mediaSession = session
         return session
     }
@@ -251,12 +285,18 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
+    @OptIn(UnstableApi::class)
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
-        return mediaSession ?: ensureSessionInitialized()
+        val session = mediaSession ?: ensureSessionInitialized()
+        val trusted = controllerInfo.uid == Process.myUid() ||
+            controllerInfo.packageName == packageName ||
+            controllerInfo.isTrusted ||
+            session.isMediaNotificationController(controllerInfo)
+        return if (trusted) session else null
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        val player = mediaSession?.player
+        val player = exoPlayer
         val stopOnClear = if (::settingsRepository.isInitialized) {
             settingsRepository.settings.value.stopMusicOnTaskClear
         } else {
@@ -283,13 +323,14 @@ class PlaybackService : MediaSessionService() {
         outputEffects.detach()
         biquadDsp.disable()
         clearListener()
-        mediaSession?.run {
-            runCatching { player.stop() }
-            runCatching { player.release() }
-            runCatching { release() }
-            mediaSession = null
-        }
+        // Release MediaSession BEFORE releasing the underlying ExoPlayer.
+        val session = mediaSession
+        mediaSession = null
+        runCatching { session?.release() }
+        val player = exoPlayer
         exoPlayer = null
+        runCatching { player?.stop() }
+        runCatching { player?.release() }
         super.onDestroy()
     }
 

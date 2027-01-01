@@ -73,24 +73,30 @@ half4 main(float2 coord) {
     if (d > 0.0 || d < -band) {
         return content.eval(coord);
     }
-    float2 n = normalize(float2(
+    float2 g = float2(
         sdRoundRect(p + float2(1.0, 0.0), hs, radius) - sdRoundRect(p - float2(1.0, 0.0), hs, radius),
         sdRoundRect(p + float2(0.0, 1.0), hs, radius) - sdRoundRect(p - float2(0.0, 1.0), hs, radius)
-    ));
-    float x = 1.0 + d / band;
+    );
+    float gLen = length(g);
+    float2 n = (gLen > 0.0001) ? (g / gLen) : float2(0.0, 0.0);
+    float safeBand = max(band, 1.0);
+    float x = clamp(1.0 + d / safeBand, 0.0, 1.0);
     float bend = amount * x * x * x;
     float2 o = n * bend;
-    half4 g = content.eval(coord - o);
+    half4 gr = content.eval(coord - o);
     half r = content.eval(coord - o * (1.0 + chroma)).r;
     half b = content.eval(coord - o * (1.0 - chroma)).b;
-    return half4(r, g.g, b, g.a);
+    return half4(r, gr.g, b, gr.a);
 }
 """
 
 @Stable
 class GlassBackdrop internal constructor(internal val layer: GraphicsLayer) {
-    internal var origin by mutableStateOf(Offset.Zero)
-    internal var background by mutableStateOf(Color.Black)
+    @Volatile
+    internal var origin: Offset = Offset.Zero
+
+    @Volatile
+    internal var background: Color = Color.Black
 }
 
 @Composable
@@ -108,9 +114,13 @@ fun Modifier.glassSource(
     .onGloballyPositioned { backdrop.origin = it.positionInRoot() }
     .drawWithContent {
         backdrop.background = background
-        if (enabled()) {
-            backdrop.layer.record { this@drawWithContent.drawContent() }
-            drawLayer(backdrop.layer)
+        if (enabled() && size.width > 0.5f && size.height > 0.5f) {
+            try {
+                backdrop.layer.record { this@drawWithContent.drawContent() }
+                drawLayer(backdrop.layer)
+            } catch (_: Throwable) {
+                drawContent()
+            }
         } else {
             drawContent()
         }
@@ -136,10 +146,12 @@ fun Modifier.pearLiquidGlass(
 ): Modifier = composed {
     val layer = rememberGraphicsLayer()
     var position by remember { mutableStateOf(Offset.Zero) }
+    val shapePath = remember { Path() }
     val refract = LocalGlassRefraction.current
-    val shader = remember(style.refraction, refract) {
-        if (refract && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && style.refraction > 0.dp) {
-            RuntimeShader(LENS_SHADER)
+    val needsShader = refract && style.refraction > 0.dp
+    val shader = remember(needsShader) {
+        if (needsShader && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            runCatching { RuntimeShader(LENS_SHADER) }.getOrNull()
         } else {
             null
         }
@@ -148,12 +160,12 @@ fun Modifier.pearLiquidGlass(
     this
         .onGloballyPositioned { position = it.positionInRoot() }
         .drawBehind {
-            val r = min(corner.toPx(), size.minDimension / 2f)
-            val shape = Path().apply {
-                addRoundRect(RoundRect(0f, 0f, size.width, size.height, CornerRadius(r)))
-            }
+            if (size.width <= 0.5f || size.height <= 0.5f) return@drawBehind
+            val r = min(corner.toPx(), size.minDimension / 2f).coerceAtLeast(0f)
+            shapePath.reset()
+            shapePath.addRoundRect(RoundRect(0f, 0f, size.width, size.height, CornerRadius(r)))
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val pad = (style.blur * 3).toPx()
+                val pad = (style.blur * 3).toPx().coerceAtLeast(0f)
                 val rec = IntSize(
                     (size.width + pad * 2).toInt().coerceAtLeast(1),
                     (size.height + pad * 2).toInt().coerceAtLeast(1),
@@ -170,9 +182,9 @@ fun Modifier.pearLiquidGlass(
                     shader.setFloatUniform("origin", pad, pad)
                     shader.setFloatUniform("size", size.width, size.height)
                     shader.setFloatUniform("radius", r)
-                    shader.setFloatUniform("band", min(style.band.toPx(), size.minDimension / 2f))
-                    shader.setFloatUniform("amount", style.refraction.toPx())
-                    shader.setFloatUniform("chroma", style.chroma)
+                    shader.setFloatUniform("band", min(style.band.toPx(), size.minDimension / 2f).coerceAtLeast(1f))
+                    shader.setFloatUniform("amount", style.refraction.toPx().coerceAtLeast(0f))
+                    shader.setFloatUniform("chroma", style.chroma.coerceIn(0f, 1f))
                     RenderEffect.createChainEffect(
                         RenderEffect.createRuntimeShaderEffect(shader, "content"),
                         blur,
@@ -180,7 +192,7 @@ fun Modifier.pearLiquidGlass(
                 } else {
                     blur.asComposeRenderEffect()
                 }
-                clipPath(shape) {
+                clipPath(shapePath) {
                     translate(-pad, -pad) { drawLayer(layer) }
                     drawRect(style.tint)
                     drawRect(
@@ -191,7 +203,7 @@ fun Modifier.pearLiquidGlass(
                     )
                 }
             } else {
-                clipPath(shape) {
+                clipPath(shapePath) {
                     drawRect(style.tint.copy(alpha = (style.tint.alpha + 0.16f).coerceAtMost(0.95f)))
                     drawRect(
                         Brush.verticalGradient(
@@ -202,13 +214,13 @@ fun Modifier.pearLiquidGlass(
                 }
             }
             drawPearSpecularRim(r, style.rim)
-            if (style.edge.alpha > 0f) {
+            if (style.edge.alpha > 0f && size.width > 1f && size.height > 1f) {
                 val e = 0.75.dp.toPx()
                 drawRoundRect(
                     color = style.edge,
                     topLeft = Offset(e / 2, e / 2),
-                    size = Size(size.width - e, size.height - e),
-                    cornerRadius = CornerRadius(r - e / 2),
+                    size = Size((size.width - e).coerceAtLeast(0f), (size.height - e).coerceAtLeast(0f)),
+                    cornerRadius = CornerRadius((r - e / 2).coerceAtLeast(0f)),
                     style = Stroke(e),
                 )
             }
@@ -231,9 +243,13 @@ fun Modifier.scrollEdge(
         .onGloballyPositioned { position = it.positionInRoot() }
         .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
         .drawWithContent {
-            val f = fade.toPx().coerceAtMost(size.height)
+            if (size.width <= 0.5f || size.height <= 0.5f) {
+                drawContent()
+                return@drawWithContent
+            }
+            val f = fade.toPx().coerceIn(0f, size.height)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val pad = (blur * 3).toPx()
+                val pad = (blur * 3).toPx().coerceAtLeast(0f)
                 val rec = IntSize(
                     (size.width + pad * 2).toInt().coerceAtLeast(1),
                     (size.height + pad * 2).toInt().coerceAtLeast(1),
@@ -268,8 +284,9 @@ fun Modifier.blurredBackdrop(backdrop: GlassBackdrop, blur: Dp): Modifier = comp
     this
         .onGloballyPositioned { position = it.positionInRoot() }
         .drawBehind {
+            if (size.width <= 0.5f || size.height <= 0.5f) return@drawBehind
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val pad = (blur * 2).toPx()
+                val pad = (blur * 2).toPx().coerceAtLeast(0f)
                 val rec = IntSize(
                     (size.width + pad * 2).toInt().coerceAtLeast(1),
                     (size.height + pad * 2).toInt().coerceAtLeast(1),
@@ -291,6 +308,7 @@ fun Modifier.blurredBackdrop(backdrop: GlassBackdrop, blur: Dp): Modifier = comp
 
 private fun DrawScope.drawPearSpecularRim(radius: Float, strength: Float) {
     val w = 1.dp.toPx()
+    if (size.width <= w || size.height <= w) return
     drawRoundRect(
         brush = Brush.linearGradient(
             0f to Color.White.copy(alpha = strength),
@@ -301,8 +319,8 @@ private fun DrawScope.drawPearSpecularRim(radius: Float, strength: Float) {
             end = Offset(size.width, size.height),
         ),
         topLeft = Offset(w / 2, w / 2),
-        size = Size(size.width - w, size.height - w),
-        cornerRadius = CornerRadius(radius - w / 2),
+        size = Size((size.width - w).coerceAtLeast(0f), (size.height - w).coerceAtLeast(0f)),
+        cornerRadius = CornerRadius((radius - w / 2).coerceAtLeast(0f)),
         style = Stroke(w),
     )
 }
@@ -316,7 +334,7 @@ fun Modifier.glassChip(
     .clip(RoundedCornerShape(corner))
     .background(tint)
     .drawBehind {
-        val r = min(corner.toPx(), size.minDimension / 2f)
+        val r = min(corner.toPx(), size.minDimension / 2f).coerceAtLeast(0f)
         drawRect(
             Brush.verticalGradient(
                 listOf(Color.White.copy(alpha = 0.10f), Color.Transparent),

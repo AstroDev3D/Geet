@@ -192,7 +192,7 @@ fun GlassEffectSettingsScreen(
                 value = state.glassBlurRadius,
                 valueRange = 0f..12f,
                 onValueChange = { settingsRepository.setGlassBlurRadius(it) },
-                valueLabel = "${String.format("%.1f", state.glassBlurRadius)} dp",
+                valueLabel = "${String.format(java.util.Locale.ROOT, "%.1f", state.glassBlurRadius)} dp",
                 enabled = opticsEnabled,
                 icon = Icons.Default.BlurOn,
                 testTag = "glass_blur_slider",

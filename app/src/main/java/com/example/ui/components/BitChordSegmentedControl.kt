@@ -177,7 +177,9 @@ fun BitChordSegmentedControl(
         val placed = remember { booleanArrayOf(false) }
         LaunchedEffect(selected, natural, viewport) {
             if (!scrolls || selected == null) return@LaunchedEffect
-            val max = snapshotFlow { scroll.maxValue }.first { it > 0 }
+            val max = kotlinx.coroutines.withTimeoutOrNull(300L) {
+                snapshotFlow { scroll.maxValue }.first { it > 0 }
+            } ?: return@LaunchedEffect
             val centred = (starts[selected] + widths[selected] / 2f - viewport / 2f).roundToInt().coerceIn(0, max)
             if (placed[0] && !reduceMotion) scroll.animateScrollTo(centred) else scroll.scrollTo(centred)
             placed[0] = true

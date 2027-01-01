@@ -524,23 +524,25 @@ fun CoverPhotoCropScreen(
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
 
-    var sourceBitmap by remember { mutableStateOf<Bitmap?>(null) }
-    var isLoading by remember { mutableStateOf(true) }
+    androidx.activity.compose.BackHandler(onBack = onDismiss)
+
+    var sourceBitmap by remember(imageUri) { mutableStateOf<Bitmap?>(null) }
+    var isLoading by remember(imageUri) { mutableStateOf(true) }
+    var loadFailed by remember(imageUri) { mutableStateOf(false) }
     var isSaving by remember { mutableStateOf(false) }
 
     LaunchedEffect(imageUri) {
-        withContext(Dispatchers.IO) {
-            try {
-                sourceBitmap = decodeBitmapSafely(context, imageUri)
-            } catch (e: Exception) {
-                e.printStackTrace()
-            } finally {
-                isLoading = false
-            }
+        isLoading = true
+        loadFailed = false
+        val decoded = withContext(Dispatchers.IO) {
+            runCatching { decodeBitmapSafely(context, imageUri) }.getOrNull()
         }
+        sourceBitmap = decoded
+        loadFailed = decoded == null
+        isLoading = false
     }
 
-    if (isLoading || sourceBitmap == null) {
+    if (isLoading) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -552,14 +554,32 @@ fun CoverPhotoCropScreen(
         return
     }
 
-    val bmp = sourceBitmap!!
+    val bmp = sourceBitmap
+    if (bmp == null || loadFailed) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+                .padding(24.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Could not load selected image.", color = Color.White, style = MaterialTheme.typography.bodyLarge)
+                OutlinedButton(onClick = onDismiss) {
+                    Text("Close", color = Color.White)
+                }
+            }
+        }
+        return
+    }
+
     val bmpWidth = bmp.width.toFloat()
     val bmpHeight = bmp.height.toFloat()
 
-    var scale by remember { mutableFloatStateOf(1f) }
-    var minScale by remember { mutableFloatStateOf(1f) }
-    var maxScale by remember { mutableFloatStateOf(5f) }
-    var panOffset by remember { mutableStateOf(Offset.Zero) }
+    var scale by remember(bmp) { mutableFloatStateOf(1f) }
+    var minScale by remember(bmp) { mutableFloatStateOf(1f) }
+    var maxScale by remember(bmp) { mutableFloatStateOf(5f) }
+    var panOffset by remember(bmp) { mutableStateOf(Offset.Zero) }
 
     BoxWithConstraints(
         modifier = Modifier
@@ -604,7 +624,7 @@ fun CoverPhotoCropScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(Unit) {
+                .pointerInput(cropWidth, cropHeight, bmpWidth, bmpHeight, screenWidth, screenHeight) {
                     detectTransformGestures { _, pan, zoom, _ ->
                         val newScale = (scale * zoom).coerceIn(minScale, maxScale)
                         scale = newScale
@@ -748,7 +768,9 @@ private fun decodeBitmapSafely(context: Context, uri: Uri, maxDim: Int = 2048): 
     }
     return if (degrees != 0f) {
         val matrix = Matrix().apply { postRotate(degrees) }
-        Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, matrix, true)
+        val rotated = Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, matrix, true)
+        if (rotated !== raw) raw.recycle()
+        rotated
     } else {
         raw
     }
@@ -763,34 +785,51 @@ private fun performCrop(
     panOffset: Offset,
     context: Context,
 ): File? {
+    var croppedBitmap: Bitmap? = null
+    var tmpFile: File? = null
     return try {
-        val displayedWidth = source.width * scale
-        val displayedHeight = source.height * scale
+        val safeScale = scale.coerceAtLeast(1e-4f)
+        val displayedWidth = source.width * safeScale
+        val displayedHeight = source.height * safeScale
         val imageLeft = (screenWidth - displayedWidth) / 2f + panOffset.x
         val imageTop = (screenHeight - displayedHeight) / 2f + panOffset.y
 
-        val srcLeft = ((cropRect.left - imageLeft) / scale).coerceIn(0f, source.width.toFloat())
-        val srcTop = ((cropRect.top - imageTop) / scale).coerceIn(0f, source.height.toFloat())
-        val srcRight = ((cropRect.right - imageLeft) / scale).coerceIn(0f, source.width.toFloat())
-        val srcBottom = ((cropRect.bottom - imageTop) / scale).coerceIn(0f, source.height.toFloat())
+        val srcLeft = ((cropRect.left - imageLeft) / safeScale).coerceIn(0f, source.width.toFloat())
+        val srcTop = ((cropRect.top - imageTop) / safeScale).coerceIn(0f, source.height.toFloat())
+        val srcRight = ((cropRect.right - imageLeft) / safeScale).coerceIn(0f, source.width.toFloat())
+        val srcBottom = ((cropRect.bottom - imageTop) / safeScale).coerceIn(0f, source.height.toFloat())
 
-        val cropWidth = (srcRight - srcLeft).toInt().coerceAtLeast(1)
-        val cropHeight = (srcBottom - srcTop).toInt().coerceAtLeast(1)
+        val leftPx = srcLeft.toInt().coerceIn(0, (source.width - 1).coerceAtLeast(0))
+        val topPx = srcTop.toInt().coerceIn(0, (source.height - 1).coerceAtLeast(0))
+        val cropWidth = (srcRight - srcLeft).toInt().coerceIn(1, (source.width - leftPx).coerceAtLeast(1))
+        val cropHeight = (srcBottom - srcTop).toInt().coerceIn(1, (source.height - topPx).coerceAtLeast(1))
 
-        val croppedBitmap = Bitmap.createBitmap(source, srcLeft.toInt(), srcTop.toInt(), cropWidth, cropHeight)
+        croppedBitmap = Bitmap.createBitmap(source, leftPx, topPx, cropWidth, cropHeight)
         val coversDir = File(context.filesDir, "covers").apply { mkdirs() }
         // Use a timestamped filename so Coil immediately busts cache on re-crop or photo change
         val targetFile = File(coversDir, "home_cover_${System.currentTimeMillis()}.jpg")
-        FileOutputStream(targetFile).use { out ->
+        val tmp = File(coversDir, "${targetFile.name}.tmp").also { tmpFile = it }
+        FileOutputStream(tmp).use { out ->
             croppedBitmap.compress(Bitmap.CompressFormat.JPEG, 92, out)
+            out.flush()
         }
+        if (!tmp.renameTo(targetFile)) {
+            tmp.copyTo(targetFile, overwrite = true)
+            tmp.delete()
+        }
+        tmpFile = null
         // Only remove previous cover files after the new image is safely written
         coversDir.listFiles()
             ?.filter { it.name.startsWith("home_cover_") && it.absolutePath != targetFile.absolutePath }
             ?.forEach { runCatching { it.delete() } }
         targetFile
     } catch (e: Exception) {
+        tmpFile?.let { runCatching { it.delete() } }
         e.printStackTrace()
         null
+    } finally {
+        if (croppedBitmap != null && croppedBitmap !== source) {
+            croppedBitmap.recycle()
+        }
     }
 }

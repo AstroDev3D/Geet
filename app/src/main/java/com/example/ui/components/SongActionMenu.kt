@@ -96,6 +96,9 @@ fun SongActionMenu(
     if (menuController != null) {
         LaunchedEffect(
             track.id,
+            track.title,
+            track.artist,
+            track.coverUrl,
             track.isFavorite,
             track.isPinned,
             anchor,
@@ -103,6 +106,9 @@ fun SongActionMenu(
             showLibrary,
             isLocked,
             deleteActionLabel,
+            onRemoveFromQueue != null,
+            onDeleteTrack != null,
+            onToggleLock != null,
         ) {
             val quick = listOf(
                 PearMenuAction("Play Next", Icons.AutoMirrored.Rounded.QueueMusic) {

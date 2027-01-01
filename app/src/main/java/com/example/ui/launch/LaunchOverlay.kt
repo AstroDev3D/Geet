@@ -65,12 +65,13 @@ fun GeetLaunchOverlay(
     val exit = remember { Animatable(0f) }
     val trace = remember { Animatable(0.15f) }
 
-    LaunchedEffect(ready, skip) {
+    val shouldExit = ready || skip
+    LaunchedEffect(shouldExit, reduceMotion) {
         if (reduceMotion) {
             onFinished()
             return@LaunchedEffect
         }
-        if (!ready && !skip) {
+        if (!shouldExit) {
             progress = 0.65f
             trace.animateTo(0.65f, tween(320, easing = FastOutSlowInEasing))
             delay(180)
@@ -82,13 +83,20 @@ fun GeetLaunchOverlay(
         }
     }
 
-    val glow = rememberInfiniteTransition(label = "launchGlow")
-    val pulse by glow.animateFloat(
-        initialValue = 0.92f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "launchPulse",
-    )
+    val pulse = if (reduceMotion) {
+        1f
+    } else {
+        val glow = rememberInfiniteTransition(label = "launchGlow")
+        glow.animateFloat(
+            initialValue = 0.92f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+            label = "launchPulse",
+        ).value
+    }
+
+    val outlinePath = remember { Path() }
+    val pathMeasure = remember { PathMeasure() }
 
     Box(
         Modifier
@@ -111,24 +119,24 @@ fun GeetLaunchOverlay(
                     .drawBehind {
                         val inset = -9.dp.toPx()
                         val r = 34.dp.toPx()
-                        val path = Path().apply {
-                            addRoundRect(
-                                RoundRect(inset, inset, size.width - inset, size.height - inset, CornerRadius(r))
-                            )
-                        }
-                        val length = PathMeasure().apply { setPath(path, false) }.length.coerceAtLeast(1f)
+                        outlinePath.reset()
+                        outlinePath.addRoundRect(
+                            RoundRect(inset, inset, size.width - inset, size.height - inset, CornerRadius(r))
+                        )
+                        pathMeasure.setPath(outlinePath, false)
+                        val length = pathMeasure.length.coerceAtLeast(1f)
                         val done = length * trace.value.coerceIn(0f, 1f)
                         val reveal = PathEffect.dashPathEffect(floatArrayOf(done.coerceAtLeast(0.01f), length * 2), 0f)
                         val w = 3.dp.toPx()
-                        drawPath(path, Color.White.copy(alpha = 0.08f), style = Stroke(w))
+                        drawPath(outlinePath, Color.White.copy(alpha = 0.08f), style = Stroke(w))
                         if (done > 1f) {
                             drawPath(
-                                path,
+                                outlinePath,
                                 Color(0xFFFF4D67).copy(alpha = 0.35f * pulse),
                                 style = Stroke(w * 4, cap = StrokeCap.Round, pathEffect = reveal),
                             )
                             drawPath(
-                                path,
+                                outlinePath,
                                 Brush.linearGradient(
                                     listOf(Color(0xFFFF8FA0), Color(0xFFFA2D48)),
                                     Offset.Zero,

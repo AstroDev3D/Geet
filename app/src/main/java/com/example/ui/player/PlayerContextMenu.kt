@@ -378,10 +378,10 @@ fun PlayerContextMenuLayer(
     val reduceMotion = LocalReduceMotion.current
     var shown by remember { mutableStateOf<Pair<PearMenuSpec, Offset?>?>(null) }
     val progress = remember { Animatable(0f) }
-    if (state != null) shown = state
 
     LaunchedEffect(state, reduceMotion) {
         if (state != null) {
+            shown = state
             controller.isOverlayVisible = true
             if (reduceMotion) {
                 progress.snapTo(0f)

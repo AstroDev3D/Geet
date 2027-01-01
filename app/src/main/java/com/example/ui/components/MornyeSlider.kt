@@ -4,6 +4,8 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -38,6 +40,7 @@ import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.unit.dp
 import com.example.ui.utils.LocalAnimationSpeed
 import com.example.ui.utils.LocalReduceMotion
@@ -130,11 +133,12 @@ fun MornyeSlider(
         }
     }
 
-    val holdLift by animateFloatAsState(
+    val holdLiftState = animateFloatAsState(
         targetValue = if (isHeld && enabled) 1f else 0f,
         animationSpec = if (reduceMotion) tween(Motion.ReducedMotionFadeMs) else MornyeMotion.glassPressSpring(animSpeed),
         label = "mornyeSliderLift",
     )
+    val shadowPath = remember { Path() }
 
     fun fractionToValue(fraction: Float): Float {
         val f = fraction.coerceIn(0f, 1f)
@@ -166,58 +170,48 @@ fun MornyeSlider(
                     range = valueRange,
                     steps = steps.coerceAtLeast(0),
                 )
-            }
-            .then(
                 if (enabled) {
-                    Modifier
-                        .pointerInput(Unit) {
-                            val insetPx = thumbHalfBaseDp.toPx()
-                            detectTapGestures(
-                                onPress = { offset ->
-                                    isHeld = true
-                                    if (widthPx > 0f) {
-                                        val frac = xToFraction(offset.x, widthPx, insetPx)
-                                        latestOnChange(fractionToValue(frac))
-                                    }
-                                    tryAwaitRelease()
-                                    isHeld = false
-                                    latestOnFinished?.invoke()
-                                },
-                            )
-                        }
-                        .pointerInput(Unit) {
-                            val insetPx = thumbHalfBaseDp.toPx()
-                            detectHorizontalDragGestures(
-                                onDragStart = { offset ->
-                                    isHeld = true
-                                    if (widthPx > 0f) {
-                                        val frac = xToFraction(offset.x, widthPx, insetPx)
-                                        latestOnChange(fractionToValue(frac))
-                                    }
-                                },
-                                onDragEnd = {
-                                    isHeld = false
-                                    latestOnFinished?.invoke()
-                                },
-                                onDragCancel = {
-                                    isHeld = false
-                                    latestOnFinished?.invoke()
-                                },
-                                onHorizontalDrag = { change, _ ->
-                                    change.consume()
-                                    if (widthPx > 0f) {
-                                        val frac = xToFraction(change.position.x, widthPx, insetPx)
-                                        latestOnChange(fractionToValue(frac))
-                                    }
-                                },
-                            )
-                        }
-                } else {
-                    Modifier
+                    setProgress { target ->
+                        val frac = ((target - latestRange.start) / latestSpan).coerceIn(0f, 1f)
+                        latestOnChange(fractionToValue(frac))
+                        latestOnFinished?.invoke()
+                        true
+                    }
                 }
-            ),
+            }
+            .pointerInput(enabled, showRestingThumb) {
+                if (!enabled) return@pointerInput
+                val insetPx = if (showRestingThumb) thumbHalfBaseDp.toPx() else 3.dp.toPx()
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    down.consume()
+                    val activeId = down.id
+                    isHeld = true
+                    try {
+                        if (widthPx > 0f) {
+                            latestOnChange(fractionToValue(xToFraction(down.position.x, widthPx, insetPx)))
+                        }
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == activeId } ?: break
+                            if (!change.pressed) {
+                                change.consume()
+                                break
+                            }
+                            change.consume()
+                            if (widthPx > 0f) {
+                                latestOnChange(fractionToValue(xToFraction(change.position.x, widthPx, insetPx)))
+                            }
+                        }
+                    } finally {
+                        isHeld = false
+                        latestOnFinished?.invoke()
+                    }
+                }
+            },
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
+            val holdLift = holdLiftState.value
             val w = size.width
             val h = size.height
             val cy = h * 0.5f
@@ -314,11 +308,10 @@ fun MornyeSlider(
 
                 // Exterior-only lifted glass shadow (Mornye even-odd mask)
                 if (liftClamped > 0.02f) {
-                    val shadowPath = Path().apply {
-                        fillType = PathFillType.EvenOdd
-                        addRect(Rect(left - 24.dp.toPx(), top - 24.dp.toPx(), left + tw + 24.dp.toPx(), top + th + 24.dp.toPx()))
-                        addRoundRect(thumbRR)
-                    }
+                    shadowPath.reset()
+                    shadowPath.fillType = PathFillType.EvenOdd
+                    shadowPath.addRect(Rect(left - 24.dp.toPx(), top - 24.dp.toPx(), left + tw + 24.dp.toPx(), top + th + 24.dp.toPx()))
+                    shadowPath.addRoundRect(thumbRR)
                     clipPath(shadowPath) {
                         drawRoundRect(
                             color = Color.Black.copy(alpha = 0.09f * liftClamped),

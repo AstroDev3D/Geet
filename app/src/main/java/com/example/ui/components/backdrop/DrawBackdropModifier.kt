@@ -98,6 +98,7 @@ private data class DrawBackdropElement(
 
     override fun update(node: DrawBackdropNode) {
         val scaleChanged = node.backdropScale != backdropScale
+        val backdropChanged = node.backdrop !== backdrop
         node.backdrop = backdrop
         node.shape = shape
         node.effects = effects
@@ -109,7 +110,7 @@ private data class DrawBackdropElement(
         node.backdropScale = backdropScale
         node.frozen = frozen
         node.loopBucket = loopBucket
-        if (scaleChanged) {
+        if (scaleChanged || backdropChanged) {
             node.invalidateBucketCache()
         }
     }
@@ -141,6 +142,7 @@ private class DrawBackdropNode(
     private val shadowPaint = Paint()
 
     fun invalidateBucketCache() {
+        hasPrimaryRecorded = false
         releaseBucketLayers()
     }
 
@@ -268,7 +270,14 @@ private class DrawBackdropNode(
                         hasPrimaryRecorded = true
                     }
                 } catch (_: Throwable) {
-                    // Gracefully fall through to surface tint if backdrop recording fails
+                    if (activeBucket != null) {
+                        bucketLayers.remove(activeBucket)?.let { failed ->
+                            val gc = runCatching { requireGraphicsContext() }.getOrNull()
+                            if (gc != null) runCatching { gc.releaseGraphicsLayer(failed) }
+                        }
+                    } else {
+                        hasPrimaryRecorded = false
+                    }
                 }
             }
 

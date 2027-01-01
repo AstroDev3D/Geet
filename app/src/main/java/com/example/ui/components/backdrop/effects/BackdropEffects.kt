@@ -94,9 +94,14 @@ fun BackdropEffectScope.lens(
     val bottomEnd = cornerShape.bottomEnd.toPx(size, this).coerceIn(0f, maxRadius)
     val bottomStart = cornerShape.bottomStart.toPx(size, this).coerceIn(0f, maxRadius)
 
+    val topLeft = if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) topEnd else topStart
+    val topRight = if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) topStart else topEnd
+    val bottomLeft = if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) bottomEnd else bottomStart
+    val bottomRight = if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) bottomStart else bottomEnd
+
     shader.setFloatUniform("size", size.width, size.height)
     // Packed as (bottomRight, topRight, bottomLeft, topLeft) matching sdRoundedBox
-    shader.setFloatUniform("cornerRadii", bottomEnd, topEnd, bottomStart, topStart)
+    shader.setFloatUniform("cornerRadii", bottomRight, topRight, bottomLeft, topLeft)
     shader.setFloatUniform("refractionHeight", max(refractionHeight, 1f))
     shader.setFloatUniform("refractionAmount", max(refractionAmount, 0f))
     shader.setFloatUniform("depthEffect", if (depthEffect) 1f else 0f)

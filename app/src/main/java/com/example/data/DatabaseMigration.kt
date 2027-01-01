@@ -4,9 +4,8 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 fun SupportSQLiteDatabase.safeAddColumn(table: String, column: String, typeAndConstraints: String) {
-    try {
-        val cursor = query("PRAGMA table_info(`$table`)")
-        var exists = false
+    var exists = false
+    query("PRAGMA table_info(`$table`)").use { cursor ->
         val nameIndex = cursor.getColumnIndex("name")
         while (cursor.moveToNext()) {
             if (nameIndex != -1 && cursor.getString(nameIndex).equals(column, ignoreCase = true)) {
@@ -14,13 +13,10 @@ fun SupportSQLiteDatabase.safeAddColumn(table: String, column: String, typeAndCo
                 break
             }
         }
-        cursor.close()
-        if (!exists) {
-            execSQL("ALTER TABLE `$table` ADD COLUMN `$column` $typeAndConstraints")
-            android.util.Log.i("DatabaseMigration", "Successfully added column `$column` to `$table`")
-        }
-    } catch (e: Exception) {
-        android.util.Log.w("DatabaseMigration", "safeAddColumn failed on $table.$column: ${e.message}")
+    }
+    if (!exists) {
+        execSQL("ALTER TABLE `$table` ADD COLUMN `$column` $typeAndConstraints")
+        android.util.Log.i("DatabaseMigration", "Successfully added column `$column` to `$table`")
     }
 }
 
@@ -106,6 +102,7 @@ fun SupportSQLiteDatabase.ensureDatabaseSchema() {
         safeAddColumn("playlist_tracks", "sortOrder", "INTEGER NOT NULL DEFAULT 0")
     } catch (e: Exception) {
         android.util.Log.e("DatabaseMigration", "Fatal error ensuring schema integrity", e)
+        throw e
     }
 }
 

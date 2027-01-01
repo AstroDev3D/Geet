@@ -33,7 +33,6 @@ abstract class AppDatabase : RoomDatabase() {
 
                         override fun onOpen(db: SupportSQLiteDatabase) {
                             super.onOpen(db)
-                            db.ensureDatabaseSchema()
                             configurePragmas(db)
                         }
                     })

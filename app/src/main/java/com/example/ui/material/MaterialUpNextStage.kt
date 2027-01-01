@@ -4,12 +4,14 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -64,6 +66,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -85,6 +88,7 @@ import com.example.ui.TrackCover
 import com.example.ui.TrackViewModel
 import com.example.ui.theme.MaterialTokens
 import com.example.ui.theme.materialGroupColor
+import com.example.ui.utils.LocalAnimationSpeed
 import com.example.ui.utils.LocalReduceMotion
 import kotlinx.coroutines.launch
 import org.burnoutcrew.reorderable.ReorderableItem
@@ -145,10 +149,11 @@ fun MaterialUpNextOverlay(
         recentTracks.filter { it.id != currentTrack.id }.take(3)
     }
 
+    val animSpeed = LocalAnimationSpeed.current
     val reorderState = rememberReorderableLazyListState(
         onMove = { from, to ->
-            val fromLocal = (from.index - 1).coerceIn(0, upcomingTracks.lastIndex.coerceAtLeast(0))
-            val toLocal = (to.index - 1).coerceIn(0, upcomingTracks.lastIndex.coerceAtLeast(0))
+            val fromLocal = from.index.coerceIn(0, upcomingTracks.lastIndex.coerceAtLeast(0))
+            val toLocal = to.index.coerceIn(0, upcomingTracks.lastIndex.coerceAtLeast(0))
             val realFrom = upcomingStartIdx + fromLocal
             val realTo = upcomingStartIdx + toLocal
             if (realFrom in queue.indices && realTo in queue.indices && realFrom != realTo) {
@@ -167,6 +172,7 @@ fun MaterialUpNextOverlay(
                 alpha = surfaceAlpha
             }
             .background(scheme.surface)
+            .pointerInput(Unit) { detectTapGestures { } }
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
@@ -196,6 +202,7 @@ fun MaterialUpNextOverlay(
                 // Played pill showing overlapping circular mini covers
                 val pillBg by animateColorAsState(
                     targetValue = if (showPlayed) scheme.primaryContainer else scheme.surfaceContainerHigh,
+                    animationSpec = if (reduceMotion) snap() else tween((200f / animSpeed.coerceIn(0.5f, 2f)).toInt()),
                     label = "playedPillBg",
                 )
                 Surface(
@@ -249,6 +256,7 @@ fun MaterialUpNextOverlay(
             }
 
             // Folded pinned Now Playing card (~22dp radius) — swipe down unfolds back to full player
+            val latestOnFoldBack by rememberUpdatedState(onFoldBack)
             Surface(
                 shape = RoundedCornerShape(22.dp),
                 color = scheme.surfaceContainerHigh,
@@ -256,9 +264,19 @@ fun MaterialUpNextOverlay(
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
                     .pointerInput(Unit) {
-                        detectVerticalDragGestures { _, dragAmount ->
-                            if (dragAmount > 26f) onFoldBack()
-                        }
+                        var dragSum = 0f
+                        val triggerPx = 42.dp.toPx()
+                        detectVerticalDragGestures(
+                            onDragStart = { dragSum = 0f },
+                            onDragEnd = {
+                                if (dragSum >= triggerPx) latestOnFoldBack()
+                                dragSum = 0f
+                            },
+                            onDragCancel = { dragSum = 0f },
+                            onVerticalDrag = { _, dragAmount ->
+                                dragSum = (dragSum + dragAmount).coerceAtLeast(0f)
+                            },
+                        )
                     }
                     .clickable(onClick = onFoldBack),
             ) {
@@ -323,6 +341,9 @@ fun MaterialUpNextOverlay(
             Spacer(Modifier.height(14.dp))
 
             // Section header: Up next + song count + connected Shuffle/Repeat pill pair
+            val playedTracks = remember(recentTracks, currentTrack.id) {
+                recentTracks.filter { it.id != currentTrack.id }
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -330,14 +351,20 @@ fun MaterialUpNextOverlay(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = if (showPlayed) "Played recently" else "Up next",
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                         color = scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = if (showPlayed) "${recentTracks.size} songs" else "${upcomingTracks.size} ${if (upcomingTracks.size == 1) "song" else "songs"}",
+                        text = if (showPlayed) {
+                            "${playedTracks.size} ${if (playedTracks.size == 1) "song" else "songs"}"
+                        } else {
+                            "${upcomingTracks.size} ${if (upcomingTracks.size == 1) "song" else "songs"}"
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurfaceVariant,
                     )
@@ -382,14 +409,14 @@ fun MaterialUpNextOverlay(
             Spacer(Modifier.height(6.dp))
 
             if (showPlayed) {
-                val played = recentTracks.filter { it.id != currentTrack.id }
+                val played = playedTracks
                 LazyColumn(
                     modifier = Modifier.weight(1f),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
                     verticalArrangement = Arrangement.spacedBy(MaterialTokens.connectedRowGap),
                 ) {
                     if (played.isEmpty()) {
-                        item {
+                        item(key = "played-empty", contentType = "empty") {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -400,7 +427,11 @@ fun MaterialUpNextOverlay(
                             }
                         }
                     } else {
-                        itemsIndexed(played, key = { _, t -> "played_${t.id}" }) { idx, track ->
+                        itemsIndexed(
+                            items = played,
+                            key = { _, t -> "played_${t.id}" },
+                            contentType = { _, _ -> "played-row" },
+                        ) { idx, track ->
                             MaterialConnectedRow(
                                 index = idx,
                                 count = played.size,
@@ -431,6 +462,15 @@ fun MaterialUpNextOverlay(
                     }
                 }
             } else {
+                // Assign stable per-occurrence keys so duplicate IDs stay unique without baking list index.
+                val keyedUpcoming = remember(upcomingTracks) {
+                    val seen = HashMap<Int, Int>(upcomingTracks.size)
+                    upcomingTracks.map { t ->
+                        val occ = seen.getOrDefault(t.id, 0)
+                        seen[t.id] = occ + 1
+                        "upnext_${t.id}_occ$occ" to t
+                    }
+                }
                 LazyColumn(
                     state = reorderState.listState,
                     modifier = Modifier
@@ -439,8 +479,8 @@ fun MaterialUpNextOverlay(
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
                     verticalArrangement = Arrangement.spacedBy(MaterialTokens.connectedRowGap),
                 ) {
-                    if (upcomingTracks.isEmpty()) {
-                        item(key = "upnext-empty") {
+                    if (keyedUpcoming.isEmpty()) {
+                        item(key = "upnext-empty", contentType = "empty") {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -455,36 +495,42 @@ fun MaterialUpNextOverlay(
                             }
                         }
                     } else {
-                        // Emphasized next-track row (idx == 0) with live ticking "In M:SS" countdown
                         itemsIndexed(
-                            items = upcomingTracks,
-                            key = { idx, t -> "upnext_${t.id}_$idx" },
-                        ) { idx, track ->
+                            items = keyedUpcoming,
+                            key = { _, pair -> pair.first },
+                            contentType = { _, _ -> "upnext-row" },
+                        ) { idx, (itemKey, track) ->
                             val isNextUp = idx == 0
                             val realQueueIdx = upcomingStartIdx + idx
-                            ReorderableItem(reorderState, key = "upnext_${track.id}_$idx") { isDragging ->
+                            val latestRealQueueIdx by rememberUpdatedState(realQueueIdx)
+                            val latestTrack by rememberUpdatedState(track)
+                            val latestIsNextUp by rememberUpdatedState(isNextUp)
+                            val latestUpcomingStartIdx by rememberUpdatedState(upcomingStartIdx)
+                            ReorderableItem(reorderState, key = itemKey) { isDragging ->
                                 val dismissState = rememberSwipeToDismissBoxState(
                                     confirmValueChange = { value ->
+                                        val qIdx = latestRealQueueIdx
+                                        val t = latestTrack
                                         when (value) {
                                             SwipeToDismissBoxValue.EndToStart -> {
                                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                trackViewModel.removeFromQueueAt(realQueueIdx)
+                                                trackViewModel.removeFromQueueAt(qIdx)
                                                 scope.launch {
                                                     val res = snackbarHostState.showSnackbar(
-                                                        message = "Removed ${track.title}",
+                                                        message = "Removed ${t.title}",
                                                         actionLabel = "Undo",
                                                         duration = SnackbarDuration.Short,
                                                     )
                                                     if (res == SnackbarResult.ActionPerformed) {
-                                                        trackViewModel.insertQueueItem(realQueueIdx, track)
+                                                        trackViewModel.insertQueueItem(qIdx, t)
                                                     }
                                                 }
                                                 true
                                             }
                                             SwipeToDismissBoxValue.StartToEnd -> {
                                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                if (!isNextUp) {
-                                                    trackViewModel.moveQueueItem(realQueueIdx, upcomingStartIdx)
+                                                if (!latestIsNextUp) {
+                                                    trackViewModel.moveQueueItem(qIdx, latestUpcomingStartIdx)
                                                 }
                                                 false
                                             }

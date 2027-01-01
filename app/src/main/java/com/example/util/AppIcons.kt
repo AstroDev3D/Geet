@@ -141,9 +141,8 @@ object AppIcons {
         deferRemoval: Boolean,
     ): Plan {
         val changes = plan(enabled, desired)
-        if (changes.disable.isEmpty()) return changes
-        val held = taskBases()
-        return if (!deferRemoval) plan(enabled, desired, held) else changes
+        if (changes.disable.isEmpty() || deferRemoval) return changes
+        return plan(enabled, desired, taskBases())
     }
 
     fun plan(enabled: Set<String>, desired: String?, held: Set<String> = emptySet()): Plan {

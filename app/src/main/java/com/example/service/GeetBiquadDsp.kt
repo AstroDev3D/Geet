@@ -55,9 +55,9 @@ data class ParametricFilter(
 ) {
     fun clamped(): ParametricFilter = ParametricFilter(
         type = type,
-        frequency = frequency.coerceIn(MIN_FREQ_HZ, MAX_FREQ_HZ),
-        gainDb = gainDb.coerceIn(MIN_GAIN_DB, MAX_GAIN_DB),
-        q = q.coerceIn(MIN_Q, MAX_Q),
+        frequency = finiteIn(frequency, 1000.0, MIN_FREQ_HZ, MAX_FREQ_HZ),
+        gainDb = finiteIn(gainDb, 0.0, MIN_GAIN_DB, MAX_GAIN_DB),
+        q = finiteIn(q, 1.414, MIN_Q, MAX_Q),
     )
 
     /**
@@ -65,10 +65,10 @@ data class ParametricFilter(
      * into [out] starting at [offset] with zero heap allocations.
      */
     fun writeCoefficients(sampleRate: Double, out: DoubleArray, offset: Int) {
-        val safeRate = sampleRate.coerceAtLeast(8000.0)
-        val safeFreq = frequency.coerceIn(MIN_FREQ_HZ, min(MAX_FREQ_HZ, safeRate * 0.45))
-        val safeGain = gainDb.coerceIn(MIN_GAIN_DB, MAX_GAIN_DB)
-        val safeQ = q.coerceIn(MIN_Q, MAX_Q)
+        val safeRate = if (sampleRate.isFinite()) sampleRate.coerceAtLeast(8000.0) else 48000.0
+        val safeFreq = finiteIn(frequency, 1000.0, MIN_FREQ_HZ, min(MAX_FREQ_HZ, safeRate * 0.45))
+        val safeGain = finiteIn(gainDb, 0.0, MIN_GAIN_DB, MAX_GAIN_DB)
+        val safeQ = finiteIn(q, 1.414, MIN_Q, MAX_Q)
 
         val w = 2.0 * PI * safeFreq / safeRate
         val a = 10.0.pow(safeGain / 40.0)
@@ -118,10 +118,11 @@ data class ParametricFilter(
 
     /** Exact magnitude response |H(e^jw)| in dB at [freqHz] for curve UI rendering and unit tests. */
     fun magnitudeDbAt(freqHz: Double, sampleRate: Double = 48000.0): Double {
-        if (abs(gainDb) < 1e-5) return 0.0
-        val c = DoubleArray(5)
-        writeCoefficients(sampleRate, c, 0)
-        val w = 2.0 * PI * freqHz.coerceIn(10.0, sampleRate * 0.49) / sampleRate
+        if (!gainDb.isFinite() || abs(gainDb) < 1e-5) return 0.0
+        val safeRate = if (sampleRate.isFinite()) sampleRate.coerceAtLeast(8000.0) else 48000.0
+        val c = scratchCoeffs.get() ?: DoubleArray(5).also { scratchCoeffs.set(it) }
+        writeCoefficients(safeRate, c, 0)
+        val w = 2.0 * PI * finiteIn(freqHz, 1000.0, 10.0, safeRate * 0.49) / safeRate
         val cos1 = cos(w)
         val sin1 = sin(w)
         val cos2 = cos(2.0 * w)
@@ -146,6 +147,13 @@ data class ParametricFilter(
         const val MIN_Q = 0.1
         const val MAX_Q = 20.0
         const val MAX_FILTERS = 32
+
+        private val scratchCoeffs = object : ThreadLocal<DoubleArray>() {
+            override fun initialValue(): DoubleArray = DoubleArray(5)
+        }
+
+        private fun finiteIn(value: Double, fallback: Double, min: Double, max: Double): Double =
+            if (value.isFinite()) value.coerceIn(min, max) else fallback
     }
 }
 
@@ -290,7 +298,8 @@ data class DspConfig(
     /** Total input gain applied ahead of the filter bank (excludes A/B bypassed EQ preamp). */
     fun effectiveGainDb(): Float {
         val eqPreamp = if (enabled && !bypassHold) preampDb else 0f
-        return (eqPreamp + globalGainDb + trackGainDb + normalizationDb).coerceIn(-24f, 18f)
+        val sum = eqPreamp + globalGainDb + trackGainDb + normalizationDb
+        return if (sum.isFinite()) sum.coerceIn(-24f, 18f) else 0f
     }
 
     /** Active biquad filters for the current mode; empty when EQ is off or temporarily bypassed. */
@@ -301,7 +310,7 @@ data class DspConfig(
         } else {
             EqBandTables.graphicBandsToFilters(bandGains, bandCount)
         }
-        return raw.filter { abs(it.gainDb) > 0.01 }
+        return raw.filter { it.gainDb.isFinite() && abs(it.gainDb) > 0.01 }
     }
 
     /** True when any DSP stage alters samples away from unity passthrough. */
@@ -318,13 +327,12 @@ data class DspConfig(
 
 /**
  * Zero-allocation Direct Form II Transposed biquad filter cascade with:
- * - 5 ms coefficient & gain interpolation ramp (click-free live slider drags)
- * - NaN / Infinity stability guard
+ * - Preallocated max-capacity coefficient & state buffers (no audio-thread allocations)
+ * - 5 ms coefficient & gain interpolation ramp (click-free live slider drags including across 0 dB)
+ * - NaN / Infinity stability guard & denormal flush-to-zero
  * - Soft-clipping tanh knee + stereo-linked instant-attack / 60 ms release peak ceiling limiter
  * - Triangular xorshift dither for 16-bit PCM output
  * - Full PCM 16 / 24 / 32 / Float support
- *
- * Adapted directly from Mornye's `ParametricEqualizerDsp` and W3C Audio EQ Cookbook.
  */
 class GeetBiquadDsp {
     private class Plan(
@@ -340,18 +348,19 @@ class GeetBiquadDsp {
     private var built: Plan? = null
     private var rate = 48000.0
     private var channels = 2
+    private var stateCapacityChannels = 2
 
     private var sections = 0
-    private var coefficients = DoubleArray(0)
-    private var targets = DoubleArray(0)
-    private var state = DoubleArray(0)
+    private val coefficients = DoubleArray(ParametricFilter.MAX_FILTERS * 5)
+    private val targets = DoubleArray(ParametricFilter.MAX_FILTERS * 5)
+    private var state = DoubleArray(ParametricFilter.MAX_FILTERS * 2 * 2)
     private var ramp = 0
     private var gain = 1.0
     private var targetGain = 1.0
     private var noise = 0x2545F491
     private var peakGain = 1.0
     private var peakRelease = 0.0
-    private var frameSamples = DoubleArray(0)
+    private var frameSamples = DoubleArray(2)
 
     val active: Boolean
         get() = plan != null
@@ -363,7 +372,8 @@ class GeetBiquadDsp {
         val hasGain = abs(totalGainDb) > 0.05
         val hasFilters = filters.isNotEmpty()
         if (!hasGain && !hasFilters) {
-            if (!config.limiterEnabled) {
+            // True zero-copy bypass when EQ is off (or flat with limiter disabled).
+            if (!config.limiterEnabled || !config.enabled || config.bypassHold) {
                 plan = null
             } else if (plan?.peaksOnly != true) {
                 plan = Plan(
@@ -391,7 +401,13 @@ class GeetBiquadDsp {
         rate = sampleRate.toDouble().coerceAtLeast(8000.0)
         channels = channelCount.coerceAtLeast(1)
         peakRelease = 1.0 - exp(-1.0 / (rate * 0.060))
-        if (frameSamples.size != channels) {
+        if (channels > stateCapacityChannels) {
+            stateCapacityChannels = channels
+            state = DoubleArray(ParametricFilter.MAX_FILTERS * stateCapacityChannels * 2)
+        } else {
+            state.fill(0.0)
+        }
+        if (frameSamples.size < channels) {
             frameSamples = DoubleArray(channels)
         }
         built = null
@@ -403,36 +419,54 @@ class GeetBiquadDsp {
         state.fill(0.0)
     }
 
+    private fun writeUnity(offset: Int) {
+        targets[offset] = 1.0
+        targets[offset + 1] = 0.0
+        targets[offset + 2] = 0.0
+        targets[offset + 3] = 0.0
+        targets[offset + 4] = 0.0
+    }
+
     private fun build(next: Plan) {
         if (next.peaksOnly) {
-            peakGain = 1.0
-            if (frameSamples.size != channels) frameSamples = DoubleArray(channels)
             built = next
             return
         }
-        val smooth = built?.peaksOnly == false && next.filters.size == sections
-        if (!smooth) {
-            sections = next.filters.size
-            val coeffLen = sections * 5
-            if (coefficients.size != coeffLen) {
-                coefficients = DoubleArray(coeffLen)
-                targets = DoubleArray(coeffLen)
-            }
-            val stateLen = sections * channels * 2
-            if (state.size == stateLen) state.fill(0.0) else state = DoubleArray(stateLen)
-            if (frameSamples.size != channels) frameSamples = DoubleArray(channels)
-        }
-        for (index in next.filters.indices) {
+        val prevSections = if (built?.peaksOnly == false) sections else 0
+        val nextCount = next.filters.size.coerceAtMost(ParametricFilter.MAX_FILTERS)
+        val activeSections = max(prevSections, nextCount)
+        val canSmooth = built?.peaksOnly == false && activeSections > 0
+
+        for (index in 0 until nextCount) {
             next.filters[index].writeCoefficients(rate, targets, index * 5)
         }
-        targetGain = next.inputGain
-        if (smooth) {
+        for (index in nextCount until activeSections) {
+            writeUnity(index * 5)
+        }
+        if (!canSmooth) {
+            state.fill(0.0)
+            targets.copyInto(coefficients, 0, 0, activeSections * 5)
+            gain = next.inputGain
+            targetGain = next.inputGain
+            sections = nextCount
+            ramp = 0
+        } else {
+            // Initialize newly added filter slots as unity and clear only their state.
+            for (index in prevSections until nextCount) {
+                val c = index * 5
+                coefficients[c] = 1.0
+                coefficients[c + 1] = 0.0
+                coefficients[c + 2] = 0.0
+                coefficients[c + 3] = 0.0
+                coefficients[c + 4] = 0.0
+                val zStart = index * channels * 2
+                val zEnd = ((index + 1) * channels * 2).coerceAtMost(state.size)
+                state.fill(0.0, zStart, zEnd)
+            }
+            sections = activeSections
+            targetGain = next.inputGain
             // Slide coefficients & gain smoothly over 5 ms so live dragging is click-free.
             ramp = max(1, (rate * 0.005).toInt())
-        } else {
-            targets.copyInto(coefficients)
-            gain = targetGain
-            ramp = 0
         }
         built = next
     }
@@ -441,11 +475,18 @@ class GeetBiquadDsp {
         val step = 1.0 / ramp
         val coeffs = coefficients
         val dest = targets
-        for (index in coeffs.indices) {
+        val limit = sections * 5
+        for (index in 0 until limit) {
             coeffs[index] += (dest[index] - coeffs[index]) * step
         }
         gain += (targetGain - gain) * step
         ramp--
+        if (ramp == 0) {
+            val activeCount = built?.filters?.size?.coerceAtMost(ParametricFilter.MAX_FILTERS) ?: 0
+            if (activeCount < sections) {
+                sections = activeCount
+            }
+        }
     }
 
     private fun filterSample(raw: Double, channel: Int): Double {
@@ -458,12 +499,21 @@ class GeetBiquadDsp {
             val c = section * 5
             val z = (section * channelCount + channel) * 2
             val out = coeffs[c] * value + zState[z]
-            zState[z] = coeffs[c + 1] * value - coeffs[c + 3] * out + zState[z + 1]
-            zState[z + 1] = coeffs[c + 2] * value - coeffs[c + 4] * out
+            var z0 = coeffs[c + 1] * value - coeffs[c + 3] * out + zState[z + 1]
+            var z1 = coeffs[c + 2] * value - coeffs[c + 4] * out
+            if (abs(z0) < DENORMAL_FLOOR) z0 = 0.0
+            if (abs(z1) < DENORMAL_FLOOR) z1 = 0.0
+            zState[z] = z0
+            zState[z + 1] = z1
             value = out
         }
         if (!value.isFinite()) {
-            zState.fill(0.0)
+            // Reset only the offending channel's filter state so other channels stay click-free.
+            for (section in 0 until sectionCount) {
+                val z = (section * channelCount + channel) * 2
+                zState[z] = 0.0
+                zState[z + 1] = 0.0
+            }
             return 0.0
         }
         return value
@@ -488,10 +538,11 @@ class GeetBiquadDsp {
     ) {
         val ceiling = scale * PEAK_CEILING
         val samples = frameSamples
+        val channelCount = channels
         var level = peakGain
         repeat(frames) {
             var peak = 0.0
-            for (channel in samples.indices) {
+            for (channel in 0 until channelCount) {
                 val raw = read()
                 val value = if (raw.isFinite()) raw else 0.0
                 samples[channel] = value
@@ -504,7 +555,7 @@ class GeetBiquadDsp {
                 level += (wanted - level) * peakRelease
                 if (wanted == 1.0 && level > 0.9999999) level = 1.0
             }
-            for (sample in samples) write(sample * level)
+            for (channel in 0 until channelCount) write(samples[channel] * level)
         }
         peakGain = level
     }
@@ -513,6 +564,7 @@ class GeetBiquadDsp {
      * Processes [input] PCM frames into [output]. Returns `false` (leaving [input] untouched)
      * when DSP is off or the PCM encoding is unsupported.
      */
+    @OptIn(UnstableApi::class)
     fun process(input: ByteBuffer, output: ByteBuffer, encoding: Int): Boolean {
         val current = plan ?: return false
         val width = when (encoding) {
@@ -627,6 +679,7 @@ class GeetBiquadDsp {
     companion object {
         const val SOFT_KNEE = 0.90
         const val PEAK_CEILING = 0.996
+        private const val DENORMAL_FLOOR = 1e-15
     }
 }
 
@@ -755,6 +808,7 @@ class GeetEqualizerAudioSink(
         } else {
             C.ENCODING_INVALID
         }
+        write.clear()
         dsp.prepare(inputFormat.sampleRate, inputFormat.channelCount)
         lastPlayedState = null
     }

@@ -139,9 +139,7 @@ fun OfflineMusicTheme(
                 outline = Color(0xFF48484A),
                 outlineVariant = Color(0xFF38383A),
                 onSurfaceVariant = Color(0xFF98989F),
-                onPrimary = if (mornyeAccentOverride != null &&
-                    (mornyeAccentOverride.red * 0.299f + mornyeAccentOverride.green * 0.587f + mornyeAccentOverride.blue * 0.114f) > 0.6f
-                ) Color.Black else Color.White,
+                onPrimary = contrastOn(mornyeAccentOverride ?: GeetIosRoseDark),
             )
             mornyeStyleEnabled && !darkTheme -> LightColorScheme.copy(
                 primary = mornyeAccentOverride ?: GeetIosRose,
@@ -156,7 +154,7 @@ fun OfflineMusicTheme(
                 outline = Color(0xFFB5B5BA),
                 outlineVariant = Color(0xFFC6C6C8),
                 onSurfaceVariant = Color(0xFF6C6C70),
-                onPrimary = Color.White,
+                onPrimary = contrastOn(mornyeAccentOverride ?: GeetIosRose),
             )
             useDynamic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
                 val context = LocalContext.current
@@ -188,6 +186,8 @@ fun OfflineMusicTheme(
 
         val resolvedAccent = when {
             mornyeStyleEnabled && mornyeAccentOverride != null -> mornyeAccentOverride
+            mornyeStyleEnabled -> colorScheme.primary
+            useDynamic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> colorScheme.primary
             useDynamic -> AppleRed
             else -> colorScheme.primary
         }

@@ -99,6 +99,7 @@ private fun formatLibraryStats(list: List<Track>): String {
     return when {
         list.isEmpty() -> "No songs yet"
         hours > 0L -> "${list.size} ${if (list.size == 1) "song" else "songs"} • ${hours}h ${mins}m"
+        totalMin == 0L -> "${list.size} ${if (list.size == 1) "song" else "songs"} • < 1m"
         else -> "${list.size} ${if (list.size == 1) "song" else "songs"} • ${mins}m"
     }
 }
@@ -178,7 +179,7 @@ fun DownloadedScreen(
     }
 
     val context = LocalContext.current
-    val prefs = remember { PlaybackPreferences(context) }
+    val prefs = remember(context) { PlaybackPreferences.getInstance(context) }
     var sortMode by remember { mutableStateOf(prefs.getSortMode("downloaded")) }
 
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -211,7 +212,7 @@ fun DownloadedScreen(
             LibraryTab.ALL_TRACKS -> emptyList()
             LibraryTab.ALBUMS -> sortedTracks
                 .groupBy { it.album.ifBlank { "Unknown Album" } }
-                .entries.sortedBy { it.key.lowercase() }
+                .entries.sortedBy { it.key.lowercase(java.util.Locale.ROOT) }
                 .map { (album, list) ->
                     LibraryGroupSummary(
                         name = album,
@@ -222,7 +223,7 @@ fun DownloadedScreen(
                 }
             LibraryTab.ARTISTS -> sortedTracks
                 .groupBy { it.artist.ifBlank { "Unknown Artist" } }
-                .entries.sortedBy { it.key.lowercase() }
+                .entries.sortedBy { it.key.lowercase(java.util.Locale.ROOT) }
                 .map { (artist, list) ->
                     val albumCount = list.map { it.album.ifBlank { "Unknown Album" } }.distinct().size
                     LibraryGroupSummary(
@@ -234,7 +235,7 @@ fun DownloadedScreen(
                 }
             LibraryTab.GENRES -> sortedTracks
                 .groupBy { it.genre.ifBlank { "General" } }
-                .entries.sortedBy { it.key.lowercase() }
+                .entries.sortedBy { it.key.lowercase(java.util.Locale.ROOT) }
                 .map { (genre, list) ->
                     LibraryGroupSummary(
                         name = genre,
@@ -518,7 +519,7 @@ fun DownloadedScreen(
             com.example.ui.components.BitChordSegmentedControl(
                 options = LibraryTab.entries.map { it.label },
                 selectedIndex = LibraryTab.entries.indexOf(selectedTab),
-                tagForIndex = { idx -> "library_tab_${LibraryTab.entries[idx].name.lowercase()}" },
+                tagForIndex = { idx -> "library_tab_${LibraryTab.entries[idx].name.lowercase(java.util.Locale.ROOT)}" },
                 onSelect = { idx ->
                     selectedTab = LibraryTab.entries[idx]
                     selectedGroupName = null
@@ -553,6 +554,20 @@ fun DownloadedScreen(
                     SortMode.NAME_AZ -> "A–Z"
                     SortMode.NAME_ZA -> "Z–A"
                 }
+                val (playMinWidth, shuffleMinWidth, sortFullWidth) = remember(textMeasurer, density, labelStyle, sortLabel) {
+                    with(density) {
+                        Triple(
+                            textMeasurer.measure("Play", labelStyle, maxLines = 1, softWrap = false).size.width.toDp() + 44.dp,
+                            textMeasurer.measure("Shuffle", labelStyle, maxLines = 1, softWrap = false).size.width.toDp() + 46.dp,
+                            textMeasurer.measure(
+                                sortLabel,
+                                labelStyle.copy(fontSize = androidx.compose.ui.unit.TextUnit(14f, androidx.compose.ui.unit.TextUnitType.Sp)),
+                                maxLines = 1,
+                                softWrap = false,
+                            ).size.width.toDp() + 62.dp,
+                        )
+                    }
+                }
                 androidx.compose.foundation.layout.BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -570,20 +585,6 @@ fun DownloadedScreen(
                     val playFg = if (isMaterial) matScheme.onPrimary else Color.White
                     val shuffleFg = if (isMaterial) matScheme.onSecondaryContainer else c.label
                     val shuffleIconFg = if (isMaterial) matScheme.onSecondaryContainer else c.accent
-                    val playMinWidth = with(density) {
-                        textMeasurer.measure("Play", labelStyle, maxLines = 1, softWrap = false).size.width.toDp() + 44.dp
-                    }
-                    val shuffleMinWidth = with(density) {
-                        textMeasurer.measure("Shuffle", labelStyle, maxLines = 1, softWrap = false).size.width.toDp() + 46.dp
-                    }
-                    val sortFullWidth = with(density) {
-                        textMeasurer.measure(
-                            sortLabel,
-                            labelStyle.copy(fontSize = androidx.compose.ui.unit.TextUnit(14f, androidx.compose.ui.unit.TextUnitType.Sp)),
-                            maxLines = 1,
-                            softWrap = false,
-                        ).size.width.toDp() + 62.dp
-                    }
                     val sortCompactWidth = 58.dp
                     val useStacked = playMinWidth + shuffleMinWidth + sortCompactWidth + gapDp * 2 > maxWidth
                     val useCompactSort = !useStacked && (playMinWidth + shuffleMinWidth + sortFullWidth + gapDp * 2 > maxWidth)
@@ -904,7 +905,7 @@ private fun LibraryFastScroller(
                 Text(
                     text = bubbleLabel,
                     style = AppTheme.type.subhead.copy(fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
-                    color = Color.White,
+                    color = com.example.ui.theme.contrastOn(c.accent),
                     maxLines = 1,
                     softWrap = false,
                 )

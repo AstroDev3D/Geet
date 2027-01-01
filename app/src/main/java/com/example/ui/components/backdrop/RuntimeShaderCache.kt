@@ -70,8 +70,9 @@ internal object LiquidGlassShaders {
             float4 r = clamp(cornerRadii, float4(0.0), float4(maxR));
 
             float dist = sdRoundedBox(p, halfSize, r);
+            float2 maxCoord = max(size - float2(1.0), float2(0.0));
             if (dist > 0.5) {
-                return content.eval(clamp(coord, float2(0.0), size - float2(1.0)));
+                return content.eval(clamp(coord, float2(0.0), maxCoord));
             }
 
             float rimDepth = max(-dist, 0.0);
@@ -86,7 +87,6 @@ internal object LiquidGlassShaders {
             float2 centerPull = (depthEffect > 0.5) ? (-p * (0.018 * (1.0 - edgeT))) : float2(0.0);
             float2 disp = -normal * (bend * refractionAmount * 0.65) + centerPull;
 
-            float2 maxCoord = max(size - float2(1.0), float2(1.0));
             float2 baseSample = clamp(coord + disp, float2(0.0), maxCoord);
 
             half4 color;

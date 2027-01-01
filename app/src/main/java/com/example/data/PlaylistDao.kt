@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -26,6 +27,15 @@ interface PlaylistDao {
     @Query("DELETE FROM playlist_tracks WHERE playlistId = :playlistId")
     suspend fun deletePlaylistTracks(playlistId: Int)
 
+    @Query("DELETE FROM playlist_tracks WHERE trackId = :trackId")
+    suspend fun deleteTrackFromAllPlaylists(trackId: Int)
+
+    @Transaction
+    suspend fun deletePlaylistAndTracks(playlistId: Int) {
+        deletePlaylistTracks(playlistId)
+        deletePlaylist(playlistId)
+    }
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun addTrackToPlaylist(crossRef: PlaylistTrackCrossRef)
 
@@ -37,6 +47,13 @@ interface PlaylistDao {
 
     @Query("UPDATE playlist_tracks SET sortOrder = :sortOrder WHERE playlistId = :playlistId AND trackId = :trackId")
     suspend fun updateTrackSortOrder(playlistId: Int, trackId: Int, sortOrder: Long)
+
+    @Transaction
+    suspend fun reorderPlaylistTracks(playlistId: Int, trackIds: List<Int>) {
+        trackIds.forEachIndexed { index, trackId ->
+            updateTrackSortOrder(playlistId, trackId, index.toLong())
+        }
+    }
 
     @Query("SELECT playlistId FROM playlist_tracks WHERE trackId = :trackId")
     suspend fun getPlaylistIdsForTrack(trackId: Int): List<Int>

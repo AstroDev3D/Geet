@@ -107,11 +107,15 @@ fun MaterialMiniPlayer(
     val context = LocalContext.current
     val view = LocalView.current
     val reduceMotion = LocalReduceMotion.current
+    val animSpeed = com.example.ui.utils.LocalAnimationSpeed.current.coerceIn(0.5f, 2f)
     val scope = rememberCoroutineScope()
-    val swipeThreshold = with(LocalDensity.current) { 60.dp.toPx() }
+    val density = LocalDensity.current
+    val swipeThreshold = with(density) { 60.dp.toPx() }
+    val nextSwipeOutPx = with(density) { 96.dp.toPx() }
+    val nextSwipeInPx = with(density) { 64.dp.toPx() }
     val swipe = remember { Animatable(0f) }
 
-    val themePrefs = remember { ThemePreferences(context) }
+    val themePrefs = remember(context) { ThemePreferences.getInstance(context) }
     val useDynamicColors by themePrefs.playerArtworkColors.collectAsStateWithLifecycle()
     val reduceBlurPref by themePrefs.reduceBlur.collectAsStateWithLifecycle()
     val isPlaying by trackViewModel.isPlaying.collectAsStateWithLifecycle()
@@ -123,7 +127,8 @@ fun MaterialMiniPlayer(
         imageUrl = track.coverUrl,
         defaultColor = baseScheme.primary,
     )
-    val cardScheme = remember(useDynamicColors, artworkPalette.dominant, isDark, baseScheme) {
+    // Use un-animated cover/seed key so animated primary transitions never rebuild the color scheme every frame
+    val cardScheme = remember(track.id, track.coverUrl, useDynamicColors, artworkPalette.dominant, isDark, baseScheme) {
         if (useDynamicColors && track.coverUrl.isNotBlank() && artworkPalette.dominant != baseScheme.primary) {
             buildSeededMaterialColorScheme(artworkPalette.dominant, darkTheme = isDark)
         } else {
@@ -149,7 +154,7 @@ fun MaterialMiniPlayer(
             reduceBlurPref -> cardScheme.surfaceContainerHigh
             else -> cardScheme.surfaceContainerHigh.copy(alpha = 0.94f)
         },
-        animationSpec = tween(280),
+        animationSpec = if (reduceMotion) snap() else tween((280f / animSpeed).toInt().coerceAtLeast(80)),
         label = "matMiniBg",
     )
     val rimColor = if (useFrostedGlass) {
@@ -159,11 +164,14 @@ fun MaterialMiniPlayer(
     }
     val playRadius by animateDpAsState(
         targetValue = if (isPlaying) 14.dp else 22.dp,
-        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.72f, stiffness = 400f),
+        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.72f, stiffness = 400f * animSpeed),
         label = "matMiniPlayRad",
     )
 
-    val morphProgress = sheetState?.progress ?: 0f
+    val morphProgressState = androidx.compose.runtime.remember {
+        androidx.compose.runtime.derivedStateOf { sheetState?.progress ?: 0f }
+    }
+    val morphProgress = morphProgressState.value
     val hideInlineThumb = morphProgress > 0.03f && morphProgress < 0.44f
     val pillAlpha = 1f - Motion.smoothStep(Motion.subProgress(morphProgress, 0.06f, 0.30f))
     val pillContentAlpha = PlayerMorphMath.miniContentAlpha(morphProgress)
@@ -172,6 +180,17 @@ fun MaterialMiniPlayer(
     val nextInteraction = remember { MutableInteractionSource() }
     val playPressed by playInteraction.collectIsPressedAsState()
     val nextPressed by nextInteraction.collectIsPressedAsState()
+    val latestTrackViewModel by androidx.compose.runtime.rememberUpdatedState(trackViewModel)
+    val latestOnExpand by androidx.compose.runtime.rememberUpdatedState(onExpandPlayer)
+    val latestSheetState by androidx.compose.runtime.rememberUpdatedState(sheetState)
+    val screenHeightPx = with(density) { androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp.toPx() }.coerceAtLeast(600f)
+
+    val layoutRegistry = com.example.ui.player.LocalPlayerLayoutRegistry.current
+    androidx.compose.runtime.DisposableEffect(layoutRegistry) {
+        onDispose {
+            layoutRegistry?.clearMiniBounds()
+        }
+    }
 
     val basePlayW = if (effectiveCompact) 44.dp else 56.dp
     val baseNextW = 44.dp
@@ -189,8 +208,8 @@ fun MaterialMiniPlayer(
         playPressed -> baseNextW - squishDp
         else -> baseNextW
     }
-    val playW by animateDpAsState(playWidthTarget, if (reduceMotion) snap() else spring(0.75f, 520f), label = "miniPlayW")
-    val nextW by animateDpAsState(nextWidthTarget, if (reduceMotion) snap() else spring(0.75f, 520f), label = "miniNextW")
+    val playW by animateDpAsState(playWidthTarget, if (reduceMotion) snap() else spring(0.75f, 520f * animSpeed), label = "miniPlayW")
+    val nextW by animateDpAsState(nextWidthTarget, if (reduceMotion) snap() else spring(0.75f, 520f * animSpeed), label = "miniNextW")
 
     // SnowLedge wraps outside clip(cardShape) so the undulating bank sits above the top rim unclipped
     SnowLedge(
@@ -203,7 +222,10 @@ fun MaterialMiniPlayer(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .registerMiniPillBounds(cornerRadius = cardCorner)
+                .then(
+                    if (morphProgress < 0.02f) Modifier.registerMiniPillBounds(cornerRadius = cardCorner)
+                    else Modifier
+                )
                 .graphicsLayer {
                     shadowElevation = (8f * pillAlpha).dp.toPx()
                     shape = cardShape
@@ -231,7 +253,7 @@ fun MaterialMiniPlayer(
                     }
                 }
                 .border(0.75.dp, rimColor, cardShape)
-                .pointerInput(track.id, reduceMotion) {
+                .pointerInput(reduceMotion) {
                     detectHorizontalDragGestures(
                         onDragEnd = {
                             val dx = swipe.value
@@ -241,27 +263,27 @@ fun MaterialMiniPlayer(
                                         runCatching {
                                             view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
                                         }
-                                        if (!reduceMotion) swipe.animateTo(-size.width.toFloat() * 0.6f, tween(140))
-                                        trackViewModel.playNext()
+                                        if (!reduceMotion) swipe.animateTo(-size.width.toFloat() * 0.6f, tween((140f / animSpeed).toInt().coerceAtLeast(60)))
+                                        latestTrackViewModel.playNext()
                                         if (!reduceMotion) swipe.snapTo(size.width.toFloat() * 0.4f)
                                     }
                                     dx > swipeThreshold -> {
                                         runCatching {
                                             view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
                                         }
-                                        if (!reduceMotion) swipe.animateTo(size.width.toFloat() * 0.6f, tween(140))
-                                        trackViewModel.playPrevious()
+                                        if (!reduceMotion) swipe.animateTo(size.width.toFloat() * 0.6f, tween((140f / animSpeed).toInt().coerceAtLeast(60)))
+                                        latestTrackViewModel.playPrevious()
                                         if (!reduceMotion) swipe.snapTo(-size.width.toFloat() * 0.4f)
                                     }
                                 }
                                 if (reduceMotion) swipe.snapTo(0f)
-                                else swipe.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = 500f))
+                                else swipe.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = 500f * animSpeed))
                             }
                         },
                         onDragCancel = {
                             scope.launch {
                                 if (reduceMotion) swipe.snapTo(0f)
-                                else swipe.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = 500f))
+                                else swipe.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = 500f * animSpeed))
                             }
                         },
                     ) { change, dragAmount ->
@@ -271,31 +293,32 @@ fun MaterialMiniPlayer(
                 }
                 .then(
                     if (sheetState != null) {
-                        Modifier.pointerInput(sheetState) {
-                            var accumulatedVelocity = 0f
+                        Modifier.pointerInput(sheetState, screenHeightPx) {
+                            val velocityTracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
                             detectVerticalDragGestures(
+                                onDragStart = { velocityTracker.resetTracking() },
                                 onDragEnd = {
-                                    sheetState.onDragEnd(
-                                        velocityY = accumulatedVelocity,
+                                    val velocityY = velocityTracker.calculateVelocity().y
+                                    latestSheetState?.onDragEnd(
+                                        velocityY = velocityY,
                                         startedExpanded = false,
-                                        onSettledExpanded = { trackViewModel.showPlayerBottomSheet() },
-                                        onSettledCollapsed = { trackViewModel.dismissPlayerBottomSheet() },
+                                        onSettledExpanded = { latestTrackViewModel.showPlayerBottomSheet() },
+                                        onSettledCollapsed = { latestTrackViewModel.dismissPlayerBottomSheet() },
                                     )
-                                    accumulatedVelocity = 0f
                                 },
                                 onDragCancel = {
-                                    sheetState.collapseSoft()
-                                    accumulatedVelocity = 0f
+                                    latestSheetState?.collapseSoft()
+                                    latestTrackViewModel.dismissPlayerBottomSheet()
                                 },
                                 onVerticalDrag = { change, dragAmount ->
-                                    if (dragAmount < -10f && sheetState.progress == 0f) {
+                                    val ss = latestSheetState ?: return@detectVerticalDragGestures
+                                    velocityTracker.addPosition(change.uptimeMillis, change.position)
+                                    if (dragAmount < -6f && ss.progress == 0f) {
                                         change.consume()
-                                        accumulatedVelocity = dragAmount * 45f
-                                        sheetState.onDragDelta(dragAmount, totalTravelPx = 1400f)
-                                    } else if (dragAmount < 0f || sheetState.progress > 0f) {
+                                        ss.onDragDelta(dragAmount, totalTravelPx = screenHeightPx)
+                                    } else if (dragAmount < 0f || ss.progress > 0f) {
                                         change.consume()
-                                        accumulatedVelocity = dragAmount * 45f
-                                        sheetState.onDragDelta(dragAmount, totalTravelPx = 1400f)
+                                        ss.onDragDelta(dragAmount, totalTravelPx = screenHeightPx)
                                     }
                                 },
                             )
@@ -303,18 +326,20 @@ fun MaterialMiniPlayer(
                     } else {
                         Modifier.pointerInput(Unit) {
                             detectVerticalDragGestures { _, dragAmount ->
-                                if (dragAmount < -10f) onExpandPlayer()
+                                if (dragAmount < -10f) latestOnExpand()
                             }
                         }
                     }
                 )
                 .semantics {
-                    contentDescription = "Now playing ${track.title} by ${track.artist}. Tap or swipe up to open full player."
+                    val stateLabel = if (isPlaying) "Playing" else "Paused"
+                    contentDescription = "$stateLabel ${track.title} by ${track.artist.ifBlank { "Local Audio" }}. Tap or swipe up to open full player."
                 }
                 .testTag("mini_player_container")
                 .clickable(
                     interactionSource = cardInteraction,
                     indication = null,
+                    enabled = morphProgress < 0.08f,
                     onClick = onExpandPlayer,
                 ),
         ) {
@@ -344,7 +369,10 @@ fun MaterialMiniPlayer(
                 Box(
                     modifier = Modifier
                         .size(artSize)
-                        .registerMiniArtworkBounds(cornerRadius = artCorner)
+                        .then(
+                            if (morphProgress < 0.02f) Modifier.registerMiniArtworkBounds(cornerRadius = artCorner)
+                            else Modifier
+                        )
                         .graphicsLayer { alpha = if (hideInlineThumb) 0f else 1f }
                         .clip(RoundedCornerShape(artCorner))
                         .background(cardScheme.surfaceContainerHighest),
@@ -352,7 +380,7 @@ fun MaterialMiniPlayer(
                     AnimatedContent(
                         targetState = track.id to track.coverUrl,
                         transitionSpec = {
-                            val dur = if (reduceMotion) Motion.ReducedMotionFadeMs else Motion.AppearDurationMs
+                            val dur = if (reduceMotion) Motion.ReducedMotionFadeMs else (Motion.AppearDurationMs / animSpeed).toInt().coerceAtLeast(60)
                             fadeIn(tween(dur)) togetherWith fadeOut(tween(dur))
                         },
                         label = "matMiniArtCrossfade",
@@ -381,7 +409,8 @@ fun MaterialMiniPlayer(
                             style = MaterialTheme.typography.bodySmall,
                             color = cardScheme.onSurfaceVariant,
                             maxLines = 1,
-                            modifier = Modifier.basicMarquee(),
+                            overflow = if (reduceMotion) TextOverflow.Ellipsis else TextOverflow.Clip,
+                            modifier = if (reduceMotion) Modifier else Modifier.basicMarquee(),
                         )
                     }
                 }
@@ -423,11 +452,11 @@ fun MaterialMiniPlayer(
                                 view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
                             }
                             scope.launch {
-                                if (!reduceMotion) swipe.animateTo(-280f, tween(110))
+                                if (!reduceMotion) swipe.animateTo(-nextSwipeOutPx, tween((110f / animSpeed).toInt().coerceAtLeast(50)))
                                 trackViewModel.playNext()
                                 if (!reduceMotion) {
-                                    swipe.snapTo(180f)
-                                    swipe.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = 500f))
+                                    swipe.snapTo(nextSwipeInPx)
+                                    swipe.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = 500f * animSpeed))
                                 }
                             }
                         },
@@ -460,11 +489,11 @@ private fun MaterialMiniProgressHairline(
     progressColor: Color,
     modifier: Modifier = Modifier,
 ) {
-    val progress by trackViewModel.progress.collectAsStateWithLifecycle()
+    val progressState = trackViewModel.progress.collectAsStateWithLifecycle()
     Canvas(modifier = modifier) {
         val radius = CornerRadius(size.height * 0.5f, size.height * 0.5f)
         drawRoundRect(color = trackColor, size = size, cornerRadius = radius)
-        val fillW = size.width * progress.coerceIn(0f, 1f)
+        val fillW = size.width * progressState.value.coerceIn(0f, 1f)
         if (fillW > 0.5f) {
             drawRoundRect(color = progressColor, size = Size(fillW, size.height), cornerRadius = radius)
         }

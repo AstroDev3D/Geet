@@ -43,6 +43,11 @@ class PlayerLayoutRegistry {
         miniPillBounds = null
         miniArtworkBounds = null
     }
+
+    fun clearFullBounds() {
+        fullArtworkBounds = null
+        fullArtworkCornerRadiusPx = 0f
+    }
 }
 
 val LocalPlayerLayoutRegistry = staticCompositionLocalOf<PlayerLayoutRegistry?> { null }

@@ -432,11 +432,24 @@ class SnowfallController internal constructor(
         }
 
         // Battery budget: pause ticking after 20s idle when no clumps are airborne
-        idleSec += dtSec
+        idleSec += dtSec.coerceIn(0f, 0.05f)
         if (idleSec >= SETTLE_AFTER_SECONDS && clumps.isEmpty()) {
             isAwake.value = false
         }
         lastFrameSec = nowTime
+    }
+
+    internal fun clearImmediately() {
+        level.floatValue = 0f
+        isAwake.value = false
+        idleSec = 0f
+        if (clumps.isNotEmpty()) {
+            clumps.clear()
+            clumpsVersion.intValue++
+        }
+        for (ledge in ledges) {
+            if (!ledge.drift.isEmpty) ledge.drift.clear()
+        }
     }
 }
 
@@ -462,7 +475,7 @@ fun SnowfallHost(
         controller.enabled = enabled
         controller.reduceMotion = reduceMotion
         controller.speed = animSpeed
-        if (enabled && !reduceMotion) controller.wake()
+        if (enabled && !reduceMotion) controller.wake() else controller.clearImmediately()
     }
 
     // Wake snowfall whenever the user touches or scrolls anywhere in the app
@@ -491,6 +504,7 @@ fun SnowfallHost(
 
     val bankColor = if (isDark) scheme.onSurface else scheme.surfaceContainerLowest
     val rimColor = if (isDark) null else scheme.outline
+    val clumpStroke = remember(density, rimColor) { if (rimColor != null) Stroke(width = 0.8f * density) else null }
 
     CompositionLocalProvider(LocalSnowfallController provides controller) {
         Box(
@@ -509,18 +523,17 @@ fun SnowfallHost(
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val ver = controller.clumpsVersion.intValue
                 if (ver < 0 || controller.clumps.isEmpty()) return@Canvas
-                val stroke = if (rimColor != null) Stroke(width = 0.8.dp.toPx()) else null
                 for (c in controller.clumps) {
                     if (c.ageSec < 0f) continue
                     val gone = ((c.ageSec / CLUMP_LIFE_SECONDS - 0.5f) / 0.5f).coerceIn(0f, 1f)
                     val a = 0.90f * (1f - gone)
                     drawCircle(color = bankColor.copy(alpha = a), radius = c.radiusPx, center = Offset(c.xPx, c.yPx))
-                    if (rimColor != null && stroke != null) {
+                    if (rimColor != null && clumpStroke != null) {
                         drawCircle(
                             color = rimColor.copy(alpha = 0.70f * (1f - gone)),
                             radius = c.radiusPx,
                             center = Offset(c.xPx, c.yPx),
-                            style = stroke,
+                            style = clumpStroke,
                         )
                     }
                 }
@@ -593,6 +606,8 @@ fun SnowLedge(
     val bankColor = if (isDark) scheme.onSurface else scheme.surfaceContainerLowest
     val rimColor = if (isDark) null else scheme.outline
     val density = LocalDensity.current.density
+    val bankPath = remember { Path() }
+    val bankStroke = remember(density, rimColor) { if (rimColor != null) Stroke(width = 0.8f * density) else null }
 
     val ledgeState = remember { SnowLedgeState() }
     ledgeState.radiusDp = cornerRadius.value
@@ -625,18 +640,31 @@ fun SnowLedge(
                     val activeController = requireNotNull(snowController)
                     Modifier.pointerInput(activeController, ledgeState) {
                         awaitPointerEventScope {
+                            var activePointerId: androidx.compose.ui.input.pointer.PointerId? = null
                             var startPos: Offset? = null
                             var prevX = 0f
                             var droppedAll = false
                             while (true) {
                                 val event = awaitPointerEvent(PointerEventPass.Initial)
-                                val change = event.changes.firstOrNull() ?: continue
-                                if (change.pressed && startPos == null) {
-                                    startPos = change.position
-                                    prevX = change.position.x
-                                    droppedAll = false
-                                } else if (change.pressed && startPos != null) {
-                                    val moved = change.position - startPos
+                                val tracked = activePointerId?.let { id ->
+                                    event.changes.firstOrNull { it.id == id }
+                                }
+                                if (tracked == null) {
+                                    val down = event.changes.firstOrNull { it.pressed }
+                                    if (down != null) {
+                                        activePointerId = down.id
+                                        startPos = down.position
+                                        prevX = down.position.x
+                                        droppedAll = false
+                                    } else {
+                                        activePointerId = null
+                                        startPos = null
+                                        droppedAll = false
+                                    }
+                                    continue
+                                }
+                                if (tracked.pressed && startPos != null) {
+                                    val moved = tracked.position - startPos
                                     val slopPx = SWEEP_SLOP_DP * density
                                     if (!ledgeState.drift.isEmpty && hypotPx(moved) >= slopPx) {
                                         if (abs(moved.y) > abs(moved.x) * 1.5f) {
@@ -645,10 +673,10 @@ fun SnowLedge(
                                                 ledgeState.drop(activeController)
                                             }
                                         } else {
-                                            val dx = change.position.x - prevX
+                                            val dx = tracked.position.x - prevX
                                             val sign = if (dx >= 0f) 1f else -1f
                                             val clumps = ledgeState.drift.sweep(
-                                                atDp = change.position.x / density,
+                                                atDp = tracked.position.x / density,
                                                 reachDp = SWEEP_REACH_DP,
                                             )
                                             if (clumps.isNotEmpty()) {
@@ -656,8 +684,9 @@ fun SnowLedge(
                                             }
                                         }
                                     }
-                                    prevX = change.position.x
-                                } else if (!change.pressed) {
+                                    prevX = tracked.position.x
+                                } else if (!tracked.pressed) {
+                                    activePointerId = null
                                     startPos = null
                                     droppedAll = false
                                 }
@@ -689,7 +718,6 @@ fun SnowLedge(
                 val d = density
                 val drift = ledgeState.drift
                 val fill = bankColor.copy(alpha = 0.92f * shown)
-                val stroke = rimColor?.let { Stroke(width = 0.8.dp.toPx()) }
                 val strokeColor = rimColor?.copy(alpha = 0.70f * shown)
 
                 var from = -1
@@ -698,10 +726,10 @@ fun SnowLedge(
                     val lying = i < len && drift.depthAt(i) > DRIFT_THIN_DP
                     if (lying && from < 0) from = i
                     if (lying || from < 0) continue
-                    val path = buildDriftBankPath(drift, from, i, d)
-                    drawPath(path = path, color = fill)
-                    if (stroke != null && strokeColor != null) {
-                        drawPath(path = path, color = strokeColor, style = stroke)
+                    buildDriftBankPathInto(bankPath, drift, from, i, d)
+                    drawPath(path = bankPath, color = fill)
+                    if (bankStroke != null && strokeColor != null) {
+                        drawPath(path = bankPath, color = strokeColor, style = bankStroke)
                     }
                     from = -1
                 }
@@ -712,7 +740,8 @@ fun SnowLedge(
 
 private fun hypotPx(offset: Offset): Float = sqrt(offset.x * offset.x + offset.y * offset.y)
 
-private fun buildDriftBankPath(
+private fun buildDriftBankPathInto(
+    out: Path,
     drift: SnowDriftState,
     from: Int,
     to: Int,
@@ -721,24 +750,24 @@ private fun buildDriftBankPath(
     fun edgeY(i: Int): Float = (DRIFT_DEEPEST_DP + drift.fallAtDp(drift.xAtDp(i))) * density
     var lastX = (drift.xAtDp(from) - DRIFT_STEP_DP * 0.5f) * density
     var lastY = edgeY(from)
-    return Path().apply {
-        moveTo(lastX, lastY)
-        for (i in from until to) {
-            val nx = drift.xAtDp(i) * density
-            val ny = edgeY(i) - drift.depthAt(i) * density
-            val mx = (lastX + nx) * 0.5f
-            val my = (lastY + ny) * 0.5f
-            quadraticTo(lastX, lastY, mx, my)
-            lastX = nx
-            lastY = ny
-        }
-        val endX = (drift.xAtDp(to - 1) + DRIFT_STEP_DP * 0.5f) * density
-        val endY = edgeY(to - 1)
-        quadraticTo(lastX, lastY, endX, endY)
-        for (i in (to - 1) downTo from) {
-            val rest = min(drift.depthAt(i) * 0.40f, 1.2f) * density
-            lineTo(drift.xAtDp(i) * density, edgeY(i) + rest)
-        }
-        close()
+    out.reset()
+    out.moveTo(lastX, lastY)
+    for (i in from until to) {
+        val nx = drift.xAtDp(i) * density
+        val ny = edgeY(i) - drift.depthAt(i) * density
+        val mx = (lastX + nx) * 0.5f
+        val my = (lastY + ny) * 0.5f
+        out.quadraticTo(lastX, lastY, mx, my)
+        lastX = nx
+        lastY = ny
     }
+    val endX = (drift.xAtDp(to - 1) + DRIFT_STEP_DP * 0.5f) * density
+    val endY = edgeY(to - 1)
+    out.quadraticTo(lastX, lastY, endX, endY)
+    for (i in (to - 1) downTo from) {
+        val rest = min(drift.depthAt(i) * 0.40f, 1.2f) * density
+        out.lineTo(drift.xAtDp(i) * density, edgeY(i) + rest)
+    }
+    out.close()
+    return out
 }

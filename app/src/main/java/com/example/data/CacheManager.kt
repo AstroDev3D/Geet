@@ -13,7 +13,7 @@ data class CacheStats(
 )
 
 class CacheManager(private val context: Context) {
-    
+
     private val prefs = context.getSharedPreferences("cache_prefs", Context.MODE_PRIVATE)
 
     suspend fun getCacheStats(): CacheStats = withContext(Dispatchers.IO) {
@@ -46,10 +46,32 @@ class CacheManager(private val context: Context) {
         return size
     }
 
-    suspend fun clearCache() = withContext(Dispatchers.IO) {
+    suspend fun enforceCacheLimit() = withContext(Dispatchers.IO) {
+        if (prefs.getBoolean("preserve_cache", false)) return@withContext
+        val maxMb = prefs.getInt("max_cache_size_mb", 250).coerceAtLeast(10)
+        val maxBytes = maxMb * 1024L * 1024L
+        val dirs = listOf("tmp", "lyrics", "artwork", "image_cache")
+            .map { File(context.cacheDir, it) }
+        var total = dirs.sumOf { getFolderSize(it) }
+        if (total <= maxBytes) return@withContext
+        val files = dirs.flatMap { dir -> dir.walkTopDown().filter { it.isFile }.toList() }
+            .sortedBy { it.lastModified() }
+        for (f in files) {
+            if (total <= maxBytes) break
+            val len = f.length()
+            if (f.delete()) total -= len
+        }
+    }
+
+    suspend fun clearCache(respectPreserveFlag: Boolean = false) = withContext(Dispatchers.IO) {
+        if (respectPreserveFlag && prefs.getBoolean("preserve_cache", false)) return@withContext
         File(context.cacheDir, "artwork").deleteRecursively()
         File(context.cacheDir, "lyrics").deleteRecursively()
         File(context.cacheDir, "tmp").deleteRecursively()
         File(context.cacheDir, "image_cache").deleteRecursively()
+        // Clear legacy SharedPreferences lyrics cache if present.
+        runCatching {
+            context.getSharedPreferences("geet_online_lyrics_cache", Context.MODE_PRIVATE).edit().clear().apply()
+        }
     }
 }

@@ -47,16 +47,27 @@ object PlayerMorphMath {
      * near landing so the cover never awkwardly slices through the gliding title.
      */
     fun lerpArtworkRect(source: Rect, target: Rect, progress: Float): Rect {
-        val t = Motion.smoothStep(progress)
-        val grown = ((progress - HAND_OVER) / (1f - HAND_OVER)).coerceIn(0f, 1f)
+        val p = progress.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
+        val t = Motion.smoothStep(p)
+        val grown = ((p - HAND_OVER) / (1f - HAND_OVER)).coerceIn(0f, 1f)
         val bottomT = grown * grown * grown
+        val top = Motion.lerp(source.top, target.top, t)
         val baseBottom = Motion.lerp(source.bottom, target.bottom, t)
-        val delayedBottom = Motion.lerp(minOf(baseBottom, target.bottom - 18f), target.bottom, bottomT)
+        val preLandingBottom = if (source.bottom > target.bottom) {
+            minOf(baseBottom, (target.bottom - 18f).coerceAtLeast(target.top + 1f))
+        } else {
+            baseBottom
+        }
+        val delayedBottom = Motion.lerp(preLandingBottom, target.bottom, bottomT)
+        val bottom = Motion.lerp(source.bottom, delayedBottom, t.coerceAtLeast(grown))
+            .coerceAtLeast(top + 1f)
+        val left = Motion.lerp(source.left, target.left, t)
+        val right = Motion.lerp(source.right, target.right, t).coerceAtLeast(left + 1f)
         return Rect(
-            left = Motion.lerp(source.left, target.left, t),
-            top = Motion.lerp(source.top, target.top, t),
-            right = Motion.lerp(source.right, target.right, t),
-            bottom = Motion.lerp(source.bottom, delayedBottom, t.coerceAtLeast(grown)),
+            left = left,
+            top = top,
+            right = right,
+            bottom = bottom,
         )
     }
 
@@ -136,12 +147,17 @@ class PlayerSheetState(
     private val dragTargets = Channel<Float>(Channel.CONFLATED)
 
     @Volatile
+    private var pendingProgress: Float = if (initialExpanded) 1f else 0f
+
+    @Volatile
     internal var reduceMotion: Boolean = false
 
     private val dragPumpJob = scope.launch {
         for (target in dragTargets) {
             val newest = dragTargets.tryReceive().getOrNull() ?: target
-            progressAnim.snapTo(newest)
+            if (isDragging) {
+                progressAnim.snapTo(newest.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f)
+            }
         }
     }
 
@@ -149,52 +165,72 @@ class PlayerSheetState(
         private set
 
     val progress: Float
-        get() = progressAnim.value.coerceIn(0f, 1f)
+        get() = progressAnim.value.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
 
     val isExpanded: Boolean by derivedStateOf { progressAnim.value >= 0.995f }
     val isCollapsed: Boolean by derivedStateOf { progressAnim.value <= 0.005f }
     val isMorphing: Boolean by derivedStateOf { PlayerMorphMath.isMorphInFlight(progressAnim.value) }
     val isPlayerAboveBars: Boolean by derivedStateOf { progressAnim.value > 0.001f }
 
+    private fun drainDragQueue() {
+        while (dragTargets.tryReceive().isSuccess) {
+            // discard queued drag snapshots before settling animation
+        }
+    }
+
     fun expandSoft(onFinished: (() -> Unit)? = null) {
         isDragging = false
+        drainDragQueue()
+        pendingProgress = 1f
         scope.launch {
             progressAnim.animateTo(
                 targetValue = 1f,
                 animationSpec = if (reduceMotion) tween(Motion.ReducedMotionFadeMs)
                 else androidx.compose.animation.core.spring(dampingRatio = 0.88f, stiffness = 150f),
             )
+            pendingProgress = progressAnim.value
             onFinished?.invoke()
         }
     }
 
     fun collapseSoft(onFinished: (() -> Unit)? = null) {
         isDragging = false
+        drainDragQueue()
+        pendingProgress = 0f
         scope.launch {
             progressAnim.animateTo(
                 targetValue = 0f,
                 animationSpec = if (reduceMotion) tween(Motion.ReducedMotionFadeMs)
                 else androidx.compose.animation.core.spring(dampingRatio = 1.0f, stiffness = 210f),
             )
+            pendingProgress = progressAnim.value
             onFinished?.invoke()
         }
     }
 
     fun snapExpanded() {
         isDragging = false
-        dragTargets.trySend(1f)
+        drainDragQueue()
+        pendingProgress = 1f
+        scope.launch { progressAnim.snapTo(1f) }
     }
 
     fun snapCollapsed() {
         isDragging = false
-        dragTargets.trySend(0f)
+        drainDragQueue()
+        pendingProgress = 0f
+        scope.launch { progressAnim.snapTo(0f) }
     }
 
     fun onDragDelta(deltaY: Float, totalTravelPx: Float) {
-        if (totalTravelPx <= 1f) return
+        if (!deltaY.isFinite() || !totalTravelPx.isFinite() || totalTravelPx <= 1f) return
+        if (!isDragging) {
+            pendingProgress = progress
+        }
         isDragging = true
         val deltaProgress = -deltaY / totalTravelPx
-        val next = (progressAnim.value + deltaProgress).coerceIn(0f, 1f)
+        val next = (pendingProgress + deltaProgress).coerceIn(0f, 1f)
+        pendingProgress = next
         dragTargets.trySend(next)
     }
 
@@ -204,10 +240,13 @@ class PlayerSheetState(
         onSettledExpanded: () -> Unit,
         onSettledCollapsed: () -> Unit,
     ) {
+        val settledFrom = if (isDragging) pendingProgress else progress
+        val safeVel = if (velocityY.isFinite()) velocityY else 0f
         isDragging = false
+        drainDragQueue()
         val expand = PlayerMorphMath.shouldSettleExpanded(
-            currentProgress = progressAnim.value,
-            velocityY = velocityY,
+            currentProgress = settledFrom,
+            velocityY = safeVel,
             currentlyExpanded = startedExpanded,
         )
         if (expand) {

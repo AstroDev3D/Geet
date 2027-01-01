@@ -95,7 +95,7 @@ fun Material3SettingsGroup(
     Column(modifier = modifier.fillMaxWidth()) {
         if (!title.isNullOrBlank()) {
             Text(
-                text = if (isMaterial) title else title.uppercase(),
+                text = if (isMaterial) title else title.uppercase(java.util.Locale.ROOT),
                 style = if (isMaterial) {
                     MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
                 } else {

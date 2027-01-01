@@ -1,6 +1,7 @@
 package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.material3.ColorScheme
 
 data class AppPalette(
@@ -43,11 +44,17 @@ val APP_PALETTES = listOf(
 
 fun findPaletteInfo(id: String): AppPalette? = APP_PALETTES.find { it.id == id }
 
+internal fun contrastOn(color: Color): Color =
+    if (color.luminance() > 0.45f) Color.Black else Color.White
+
 fun buildPaletteColorScheme(palette: AppPalette, darkTheme: Boolean, base: ColorScheme): ColorScheme {
-    // Basic implementation that overrides the primary colors. In a real app we'd map tones properly.
+    // Map on-colors by luminance so pastel/bright palettes stay legible.
     return base.copy(
         primary = palette.primary,
+        onPrimary = contrastOn(palette.primary),
         secondary = palette.secondary,
-        tertiary = palette.tertiary
+        onSecondary = contrastOn(palette.secondary),
+        tertiary = palette.tertiary,
+        onTertiary = contrastOn(palette.tertiary),
     )
 }

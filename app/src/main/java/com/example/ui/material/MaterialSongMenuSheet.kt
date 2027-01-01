@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -160,7 +161,9 @@ fun MaterialSongMenuSheet(
     val settingsRepo = remember(context) { GeetSettingsRepository.getInstance(context) }
 
     val favoriteTracks by trackViewModel.favoriteTracks.collectAsStateWithLifecycle()
-    val liveFavorite = favoriteTracks.any { it.id == track.id } || track.isFavorite
+    val liveFavorite = favoriteTracks.any { it.id == track.id }
+    val reduceMotion = com.example.ui.utils.LocalReduceMotion.current
+    val animSpeed = com.example.ui.utils.LocalAnimationSpeed.current.coerceIn(0.5f, 2f)
     val currentTrack by trackViewModel.currentTrack.collectAsStateWithLifecycle()
     val sleepMin by trackViewModel.sleepTimerMinutesLeft.collectAsStateWithLifecycle()
     val sleepStopsAt by trackViewModel.sleepTimerStopsAtMs.collectAsStateWithLifecycle()
@@ -189,6 +192,10 @@ fun MaterialSongMenuSheet(
         }
     }
 
+    androidx.activity.compose.BackHandler(enabled = pageStack.size > 1) {
+        popPage()
+    }
+
     if (showFullCover) {
         FullScreenCoverViewerDialog(
             track = track,
@@ -206,10 +213,17 @@ fun MaterialSongMenuSheet(
         AnimatedContent(
             targetState = activePage,
             transitionSpec = {
-                if (goingForward) {
-                    (slideInHorizontally { it / 3 } + fadeIn()) togetherWith (slideOutHorizontally { -it / 3 } + fadeOut())
+                if (reduceMotion) {
+                    fadeIn(androidx.compose.animation.core.snap()) togetherWith fadeOut(androidx.compose.animation.core.snap())
                 } else {
-                    (slideInHorizontally { -it / 3 } + fadeIn()) togetherWith (slideOutHorizontally { it / 3 } + fadeOut())
+                    val dur = (220f / animSpeed).toInt().coerceAtLeast(80)
+                    val spec = androidx.compose.animation.core.tween<androidx.compose.ui.unit.IntOffset>(dur)
+                    val fSpec = androidx.compose.animation.core.tween<Float>(dur)
+                    if (goingForward) {
+                        (slideInHorizontally(spec) { it / 3 } + fadeIn(fSpec)) togetherWith (slideOutHorizontally(spec) { -it / 3 } + fadeOut(fSpec))
+                    } else {
+                        (slideInHorizontally(spec) { -it / 3 } + fadeIn(fSpec)) togetherWith (slideOutHorizontally(spec) { it / 3 } + fadeOut(fSpec))
+                    }
                 }
             },
             label = "songMenuInSheetNav",
@@ -371,9 +385,12 @@ fun MaterialSongMenuSheet(
                                 title = "Equalizer",
                                 value = if (eqState.isEnabled) eqState.preset else "Off",
                                 active = eqState.isEnabled,
+                                enabled = onOpenEqualizer != null,
                                 onClick = {
-                                    onDismiss()
-                                    onOpenEqualizer?.invoke()
+                                    onOpenEqualizer?.let { cb ->
+                                        onDismiss()
+                                        cb()
+                                    }
                                 },
                                 modifier = Modifier.weight(1f),
                             )
@@ -593,7 +610,7 @@ private fun QuickMenuTile(
         onClick = onClick,
         shape = shape,
         color = if (selected) scheme.primaryContainer else materialGroupColor(scheme, onSheet = true),
-        modifier = modifier.height(66.dp),
+        modifier = modifier.heightIn(min = 66.dp),
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 4.dp, vertical = 10.dp),
@@ -625,13 +642,17 @@ private fun MenuStatusCard(
     active: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
     val scheme = MaterialTheme.colorScheme
     Surface(
         onClick = onClick,
+        enabled = enabled,
         shape = RoundedCornerShape(18.dp),
         color = if (active) scheme.primaryContainer else materialGroupColor(scheme, onSheet = true),
-        modifier = modifier.height(66.dp),
+        modifier = modifier
+            .heightIn(min = 66.dp)
+            .graphicsLayer { alpha = if (enabled) 1f else 0.55f },
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -839,6 +860,7 @@ private fun DetailsSubPage(track: Track) {
                             color = scheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
                         )
                     }
                 }
@@ -1183,43 +1205,61 @@ private fun FullScreenCoverViewerDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
-        Box(
+        androidx.compose.foundation.layout.BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black)
-                .pointerInput(Unit) {
-                    detectTransformGestures { _, pan, zoom, _ ->
-                        val nextScale = (scale * zoom).coerceIn(1f, 4f)
-                        scale = nextScale
-                        offset = if (nextScale > 1.02f) offset + pan else Offset.Zero
-                    }
-                },
+                .background(Color.Black),
             contentAlignment = Alignment.Center,
         ) {
-            AsyncImage(
-                model = track.coverUrl,
-                contentDescription = track.title,
-                contentScale = ContentScale.Fit,
+            val viewW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+            val viewH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                        translationX = offset.x
-                        translationY = offset.y
+                    .fillMaxSize()
+                    .pointerInput(viewW, viewH) {
+                        detectTransformGestures { _, pan, zoom, _ ->
+                            val nextScale = (scale * zoom).coerceIn(1f, 4f)
+                            scale = nextScale
+                            if (nextScale > 1.02f) {
+                                val maxX = (viewW * (nextScale - 1f)) * 0.5f
+                                val maxY = (viewH * (nextScale - 1f)) * 0.5f
+                                offset = Offset(
+                                    x = (offset.x + pan.x).coerceIn(-maxX, maxX),
+                                    y = (offset.y + pan.y).coerceIn(-maxY, maxY),
+                                )
+                            } else {
+                                offset = Offset.Zero
+                            }
+                        }
                     },
-            )
-            FilledTonalIconButton(
-                onClick = onDismiss,
-                colors = IconButtonDefaults.filledTonalIconButtonColors(
-                    containerColor = Color.White.copy(alpha = 0.16f),
-                    contentColor = Color.White,
-                ),
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 48.dp, end = 20.dp),
+                contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Rounded.Close, contentDescription = "Close cover viewer")
+                AsyncImage(
+                    model = track.coverUrl,
+                    contentDescription = track.title,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            scaleX = scale
+                            scaleY = scale
+                            translationX = offset.x
+                            translationY = offset.y
+                        },
+                )
+                FilledTonalIconButton(
+                    onClick = onDismiss,
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = Color.White.copy(alpha = 0.16f),
+                        contentColor = Color.White,
+                    ),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .statusBarsPadding()
+                        .padding(top = 12.dp, end = 20.dp),
+                ) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Close cover viewer")
+                }
             }
         }
     }

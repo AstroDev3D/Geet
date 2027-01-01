@@ -137,15 +137,15 @@ fun PlaylistDetailScreen(
     val isPlaying by trackViewModel.isPlaying.collectAsStateWithLifecycle()
 
     var editing by rememberSaveable(playlistId) { mutableStateOf(false) }
-    var showEditDialog by remember { mutableStateOf(false) }
-    var showDeleteDialog by remember { mutableStateOf(false) }
-    var showAddSongsSheet by remember { mutableStateOf(false) }
-    var showMoreMenu by remember { mutableStateOf(false) }
-    var searchQuery by remember { mutableStateOf("") }
-    var sortMode by remember { mutableStateOf<SortMode?>(null) }
+    var showEditDialog by remember(playlistId) { mutableStateOf(false) }
+    var showDeleteDialog by remember(playlistId) { mutableStateOf(false) }
+    var showAddSongsSheet by remember(playlistId) { mutableStateOf(false) }
+    var showMoreMenu by remember(playlistId) { mutableStateOf(false) }
+    var searchQuery by remember(playlistId) { mutableStateOf("") }
+    var sortMode by remember(playlistId) { mutableStateOf<SortMode?>(null) }
 
-    var localTracks by remember { mutableStateOf(emptyList<Track>()) }
-    LaunchedEffect(tracks, sortMode, searchQuery) {
+    var localTracks by remember(playlistId) { mutableStateOf(emptyList<Track>()) }
+    LaunchedEffect(playlistId, tracks, sortMode, searchQuery) {
         val base = if (sortMode != null) tracks.sortedByMode(sortMode!!) else tracks
         val q = searchQuery.trim()
         localTracks = if (q.isBlank()) base else base.filter {
@@ -272,16 +272,18 @@ fun PlaylistDetailScreen(
         }
     }
 
-    val totalSecs = tracks.sumOf { it.durationMs } / 1000L
+    val totalSecs = tracks.sumOf { it.durationMs.coerceAtLeast(0L) } / 1000L
     val metaText = remember(tracks.size, totalSecs) {
         val count = if (tracks.size == 1) "1 song" else "${tracks.size} songs"
         if (totalSecs <= 0L) count
         else {
-            val h = totalSecs / 3600L
-            val m = (totalSecs % 3600L + 30L) / 60L
+            val roundedMins = (totalSecs + 30L) / 60L
+            val h = roundedMins / 60L
+            val m = roundedMins % 60L
             val dur = when {
                 h > 0 && m > 0 -> "$h hr $m min"
                 h > 0 -> "$h hr"
+                m == 0L -> "< 1 min"
                 else -> "$m min"
             }
             "$count · $dur"
@@ -355,7 +357,7 @@ fun PlaylistDetailScreen(
                             Spacer(Modifier.height(4.dp))
 
                             Text(
-                                text = metaText.uppercase(),
+                                text = metaText.uppercase(java.util.Locale.ROOT),
                                 style = AppTheme.type.caption.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp),
                                 color = c.secondaryLabel,
                             )

@@ -461,16 +461,16 @@ object SettingsSearchCatalog {
     )
 
     fun search(query: String): List<SettingsCatalogEntry> {
-        val trimmed = query.trim().lowercase()
+        val trimmed = query.trim().lowercase(java.util.Locale.ROOT)
         if (trimmed.isBlank()) return emptyList()
         val tokens = trimmed.split(Regex("\\s+")).filter { it.isNotBlank() }
 
         return entries
             .mapNotNull { entry ->
-                val titleLower = entry.title.lowercase()
-                val subtitleLower = entry.subtitle.lowercase()
-                val categoryLower = entry.category.lowercase()
-                val keywordsLower = entry.keywords.map { it.lowercase() }
+                val titleLower = entry.title.lowercase(java.util.Locale.ROOT)
+                val subtitleLower = entry.subtitle.lowercase(java.util.Locale.ROOT)
+                val categoryLower = entry.category.lowercase(java.util.Locale.ROOT)
+                val keywordsLower = entry.keywords.map { it.lowercase(java.util.Locale.ROOT) }
 
                 val matchesAllTokens = tokens.all { token ->
                     titleLower.contains(token) ||

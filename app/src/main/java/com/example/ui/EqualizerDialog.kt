@@ -168,8 +168,9 @@ fun EqualizerDialog(
                             },
                             confirmButton = {
                                 TextButton(onClick = {
-                                    if (newPresetName.isNotBlank()) {
-                                        trackViewModel.saveCustomEqualizerPreset(newPresetName)
+                                    val trimmed = newPresetName.trim()
+                                    if (trimmed.isNotEmpty()) {
+                                        trackViewModel.saveCustomEqualizerPreset(trimmed)
                                         showSavePresetDialog = false
                                         newPresetName = ""
                                     }
@@ -232,11 +233,12 @@ fun EqualizerDialog(
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
+                            val roundedDb = kotlin.math.round(value).toInt()
                             Text(
-                                text = "${if (value > 0) "+" else ""}${value.toInt()} dB",
+                                text = "${if (roundedDb > 0) "+" else ""}$roundedDb dB",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (value != 0f) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                color = if (roundedDb != 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         Slider(

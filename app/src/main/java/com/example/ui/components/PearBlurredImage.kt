@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import android.graphics.Bitmap
+import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -39,19 +40,28 @@ class SoftBlurTransformation(
     override val cacheKey: String = "pear-softblur-$width-$radius"
 
     override suspend fun transform(input: Bitmap, size: Size): Bitmap {
-        val w = width
+        val w = width.coerceAtLeast(1)
         val h = max(1, input.height * w / max(1, input.width))
-        val src = if (input.config == Bitmap.Config.HARDWARE) {
+        val safeRadius = radius.coerceAtLeast(1)
+        val src = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && input.config == Bitmap.Config.HARDWARE) {
             input.copy(Bitmap.Config.ARGB_8888, false)
         } else {
             input
         }
-        val small = Bitmap.createScaledBitmap(src, w, h, true)
+        val small = try {
+            Bitmap.createScaledBitmap(src, w, h, true)
+        } finally {
+            if (src !== input) src.recycle()
+        }
         val px = IntArray(w * h)
-        small.getPixels(px, 0, w, 0, 0, w, h)
+        try {
+            small.getPixels(px, 0, w, 0, 0, w, h)
+        } finally {
+            if (small !== src && small !== input) small.recycle()
+        }
         repeat(3) {
-            boxBlur(px, w, h, radius, horizontal = true)
-            boxBlur(px, w, h, radius, horizontal = false)
+            boxBlur(px, w, h, safeRadius, horizontal = true)
+            boxBlur(px, w, h, safeRadius, horizontal = false)
         }
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         out.setPixels(px, 0, w, 0, 0, w, h)
@@ -112,18 +122,19 @@ fun PearBlurredImage(
             .transformations(SoftBlurTransformation(width = blurWidth, radius = blurRadius))
             .build()
     }
+    val saturationFilter = remember(saturation) {
+        if (saturation != 1f) {
+            ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(saturation) })
+        } else {
+            null
+        }
+    }
     AsyncImage(
         model = request,
         contentDescription = null,
         contentScale = ContentScale.Crop,
         filterQuality = FilterQuality.High,
-        colorFilter = if (saturation != 1f) {
-            remember(saturation) {
-                ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(saturation) })
-            }
-        } else {
-            null
-        },
+        colorFilter = saturationFilter,
         modifier = modifier.graphicsLayer(layer),
     )
 }

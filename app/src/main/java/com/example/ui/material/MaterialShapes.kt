@@ -135,10 +135,21 @@ enum class SoftShape(val sizeScale: Float = 1f) {
 private val softShapeCache: Map<SoftShape, FloatArray> =
     SoftShape.entries.associateWith { it.sampleRadii(SoftShape.POINTS) }
 
+private val SCALLOPED_CYCLE = listOf(SoftShape.COOKIE12, SoftShape.CLOVER, SoftShape.FLOWER)
+
+private val shapeScratchX = object : ThreadLocal<FloatArray>() {
+    override fun initialValue(): FloatArray = FloatArray(SoftShape.POINTS)
+}
+private val shapeScratchY = object : ThreadLocal<FloatArray>() {
+    override fun initialValue(): FloatArray = FloatArray(SoftShape.POINTS)
+}
+
 /**
- * Builds a closed smooth polar [Path] interpolating between [from] and [to] at [fraction].
+ * Populates [out] with a closed smooth polar path interpolating between [from] and [to] at [fraction].
+ * Reuses thread-local scratch arrays so animated frames allocate zero arrays or paths.
  */
-fun buildSoftShapePath(
+fun buildSoftShapePathInto(
+    out: Path,
     center: Offset,
     radius: Float,
     from: SoftShape,
@@ -151,27 +162,39 @@ fun buildSoftShapePath(
     val t = fraction.coerceIn(0f, 1f)
     val n = a.size
     val step = (2.0 * PI) / n
-    val xs = FloatArray(n)
-    val ys = FloatArray(n)
+    val xs = shapeScratchX.get()?.takeIf { it.size == n } ?: FloatArray(n)
+    val ys = shapeScratchY.get()?.takeIf { it.size == n } ?: FloatArray(n)
     for (i in 0 until n) {
         val r = radius * (a[i] + (b[i] - a[i]) * t)
         val ang = i * step + rotationRad
         xs[i] = center.x + (r * cos(ang)).toFloat()
         ys[i] = center.y + (r * sin(ang)).toFloat()
     }
-    return Path().apply {
-        val startX = (xs[n - 1] + xs[0]) * 0.5f
-        val startY = (ys[n - 1] + ys[0]) * 0.5f
-        moveTo(startX, startY)
-        for (i in 0 until n) {
-            val next = (i + 1) % n
-            val midX = (xs[i] + xs[next]) * 0.5f
-            val midY = (ys[i] + ys[next]) * 0.5f
-            quadraticTo(xs[i], ys[i], midX, midY)
-        }
-        close()
+    out.reset()
+    val startX = (xs[n - 1] + xs[0]) * 0.5f
+    val startY = (ys[n - 1] + ys[0]) * 0.5f
+    out.moveTo(startX, startY)
+    for (i in 0 until n) {
+        val next = (i + 1) % n
+        val midX = (xs[i] + xs[next]) * 0.5f
+        val midY = (ys[i] + ys[next]) * 0.5f
+        out.quadraticTo(xs[i], ys[i], midX, midY)
     }
+    out.close()
+    return out
 }
+
+/**
+ * Builds a closed smooth polar [Path] interpolating between [from] and [to] at [fraction].
+ */
+fun buildSoftShapePath(
+    center: Offset,
+    radius: Float,
+    from: SoftShape,
+    to: SoftShape = from,
+    fraction: Float = 0f,
+    rotationRad: Float = 0f,
+): Path = buildSoftShapePathInto(Path(), center, radius, from, to, fraction, rotationRad)
 
 /**
  * Compose [Shape] backed by Mornye's 96-point polar [SoftShape].
@@ -201,50 +224,62 @@ fun MaterialScallopedLoadingIndicator(
     color: Color = MaterialTheme.colorScheme.primary,
 ) {
     val reduceMotion = LocalReduceMotion.current
+    val animSpeed = com.example.ui.utils.LocalAnimationSpeed.current.coerceIn(0.5f, 2f)
+    val indicatorPath = androidx.compose.runtime.remember { Path() }
+
+    if (reduceMotion) {
+        Canvas(modifier = modifier.size(size)) {
+            val r = minOf(this.size.width, this.size.height) * 0.44f
+            buildSoftShapePathInto(
+                out = indicatorPath,
+                center = center,
+                radius = r,
+                from = SCALLOPED_CYCLE[0],
+                to = SCALLOPED_CYCLE[0],
+                fraction = 0f,
+            )
+            drawPath(path = indicatorPath, color = color)
+        }
+        return
+    }
+
     val transition = rememberInfiniteTransition(label = "scallopedLoader")
-    val spin by if (reduceMotion) {
-        androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
-    } else {
-        transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 3600, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "scallopedSpin",
-        )
-    }
-    val phase by if (reduceMotion) {
-        androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
-    } else {
-        transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 3f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 2700, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "scallopedMorph",
-        )
-    }
-    val cycle = listOf(SoftShape.COOKIE12, SoftShape.CLOVER, SoftShape.FLOWER)
-    val idx = phase.toInt().coerceIn(0, 2)
-    val next = (idx + 1) % 3
-    val frac = phase - phase.toInt()
-    val smooth = frac * frac * (3f - 2f * frac)
+    val spinState = transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = (3600f / animSpeed).toInt().coerceAtLeast(600), easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "scallopedSpin",
+    )
+    val phaseState = transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 3f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = (2700f / animSpeed).toInt().coerceAtLeast(500), easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "scallopedMorph",
+    )
 
     Canvas(modifier = modifier.size(size)) {
+        val wrappedPhase = ((phaseState.value % 3f) + 3f) % 3f
+        val idx = wrappedPhase.toInt().coerceIn(0, 2)
+        val next = (idx + 1) % 3
+        val frac = wrappedPhase - idx
+        val smooth = frac * frac * (3f - 2f * frac)
         val r = minOf(this.size.width, this.size.height) * 0.44f
-        val path = buildSoftShapePath(
+        buildSoftShapePathInto(
+            out = indicatorPath,
             center = center,
             radius = r,
-            from = cycle[idx],
-            to = cycle[next],
+            from = SCALLOPED_CYCLE[idx],
+            to = SCALLOPED_CYCLE[next],
             fraction = smooth,
         )
-        rotate(degrees = spin, pivot = center) {
-            drawPath(path = path, color = color)
+        rotate(degrees = spinState.value, pivot = center) {
+            drawPath(path = indicatorPath, color = color)
         }
     }
 }

@@ -55,22 +55,18 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
 
-/**
- * Controller provided by [ThemeRevealHost] so the Appearance Sun/Moon button triggers
- * Mornye's 9-wave rotating radial theme reveal (`lib/widgets/theme_reveal.dart`).
- */
+private const val PIXEL_COPY_TIMEOUT_MS = 250L
+
 @Stable
 class ThemeRevealController internal constructor(
-    private val triggerImpl: (originInRoot: Offset?, onFlipTheme: () -> Unit) -> Unit,
+    private val trigger: (originInRoot: Offset?, onFlipTheme: () -> Unit) -> Unit,
 ) {
     fun reveal(originInRoot: Offset? = null, onFlipTheme: () -> Unit) {
-        triggerImpl(originInRoot, onFlipTheme)
+        trigger(originInRoot, onFlipTheme)
     }
 }
 
 val LocalThemeRevealController = staticCompositionLocalOf<ThemeRevealController?> { null }
-
-private const val PIXEL_COPY_TIMEOUT_MS = 250L
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
@@ -79,9 +75,8 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 }
 
 /**
- * Captures the current window frame on-demand without wrapping the root hierarchy in a
- * continuous `GraphicsLayer.record` (which could deadlock HWUI RenderThread alongside
- * nested `LayerBackdrop` recording during theme flips and predictive back gestures).
+ * Captures the current window frame on-demand via `PixelCopy` (API 26+) with a 250ms timeout.
+ * Never recycles the bitmap while an uncancellable `PixelCopy` request may still be in flight.
  */
 private suspend fun captureWindowSnapshot(view: View): ImageBitmap? {
     if (!view.isAttachedToWindow || view.width <= 0 || view.height <= 0) return null
@@ -115,27 +110,24 @@ private suspend fun captureWindowSnapshot(view: View): ImageBitmap? {
                 }
             }
         } == true
-        return if (copied) {
-            bitmap.asImageBitmap()
-        } else {
-            runCatching { bitmap.recycle() }
-            null
-        }
+        // Do not call bitmap.recycle() on timeout: PixelCopy cannot be cancelled and may still write to it.
+        return if (copied) bitmap.asImageBitmap() else null
     }
     return runCatching { view.drawToBitmap().asImageBitmap() }.getOrNull()
 }
 
+private class RevealJobHolder {
+    var job: Job? = null
+    var capturing: Boolean = false
+}
+
 /**
- * Wraps the root UI in Material mode with zero idle overhead. When [ThemeRevealController.reveal] fires:
- * 1. Captures the current screen on-demand via non-blocking `PixelCopy` (API 26+) with a 250ms timeout.
- * 2. Invokes `onFlipTheme()` immediately so the live UI beneath swaps to the new theme.
- * 3. Plays Mornye's exact 900ms `easeInOutCubic` 9-wave rotating scalloped radial cutout
- *    growing from the exact tap coordinates of the Sun/Moon toggle button.
- *
- * Respects [LocalReduceMotion] and cleans up snapshots/jobs on `ON_STOP` and dispose.
+ * Wraps the root UI with zero idle overhead. Keep mounted at a single stable call site
+ * so toggling appearance modes never unmounts the Navigation host.
  */
 @Composable
 fun ThemeRevealHost(
+    enabled: Boolean = true,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
@@ -150,13 +142,15 @@ fun ThemeRevealHost(
     var revealCenter by remember { mutableStateOf(Offset.Zero) }
     val progress = remember { Animatable(1f) }
     var active by remember { mutableStateOf(false) }
-    var revealJob by remember { mutableStateOf<Job?>(null) }
+    val jobHolder = remember { RevealJobHolder() }
+    val cutoutPath = remember { Path() }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
-                revealJob?.cancel()
-                revealJob = null
+                jobHolder.job?.cancel()
+                jobHolder.job = null
+                jobHolder.capturing = false
                 active = false
                 snapshot = null
             }
@@ -164,22 +158,28 @@ fun ThemeRevealHost(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            revealJob?.cancel()
-            revealJob = null
+            jobHolder.job?.cancel()
+            jobHolder.job = null
+            jobHolder.capturing = false
             active = false
             snapshot = null
         }
     }
 
-    val controller = remember(reduceMotion, animSpeed, scope, view) {
+    val controller = remember(enabled, reduceMotion, animSpeed, scope, view) {
         ThemeRevealController { originInRoot, onFlipTheme ->
-            if (reduceMotion || active) {
+            if (!enabled || reduceMotion || active || jobHolder.capturing) {
                 onFlipTheme()
                 return@ThemeRevealController
             }
-            revealJob?.cancel()
-            revealJob = scope.launch {
-                val captured = captureWindowSnapshot(view)
+            jobHolder.job?.cancel()
+            jobHolder.capturing = true
+            jobHolder.job = scope.launch {
+                val captured = try {
+                    captureWindowSnapshot(view)
+                } finally {
+                    jobHolder.capturing = false
+                }
                 if (captured == null) {
                     onFlipTheme()
                     return@launch
@@ -206,7 +206,7 @@ fun ThemeRevealHost(
                 } finally {
                     active = false
                     snapshot = null
-                    revealJob = null
+                    jobHolder.job = null
                 }
             }
         }
@@ -221,9 +221,10 @@ fun ThemeRevealHost(
             content()
 
             val bmp = snapshot
-            if (active && bmp != null && progress.value < 0.999f) {
+            if (active && bmp != null) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val t = progress.value
+                    if (t >= 0.999f) return@Canvas
                     val w = size.width
                     val h = size.height
                     if (w.toInt() <= 0 || h.toInt() <= 0) return@Canvas
@@ -233,29 +234,27 @@ fun ThemeRevealHost(
                         hypot(revealCenter.x, h - revealCenter.y),
                         hypot(w - revealCenter.x, h - revealCenter.y),
                     )
-                    // Exact Mornye theme_reveal.dart geometry: 9 waves, depth 0.08
                     val waves = 9
                     val depth = 0.08f
                     val maxRadius = far / (1f - depth) * 1.02f
                     val baseR = maxRadius * t
                     val rot = t * 0.8f
 
-                    val cutout = Path().apply {
-                        fillType = PathFillType.EvenOdd
-                        addRect(Rect(Offset.Zero, size))
-                        val steps = 108
-                        val stepAng = (2.0 * PI) / steps
-                        for (i in 0..steps) {
-                            val ang = i * stepAng
-                            val wave = 1f - depth + depth * cos(waves * ang).toFloat()
-                            val r = baseR * wave
-                            val px = revealCenter.x + (r * cos(ang + rot)).toFloat()
-                            val py = revealCenter.y + (r * sin(ang + rot)).toFloat()
-                            if (i == 0) moveTo(px, py) else lineTo(px, py)
-                        }
-                        close()
+                    cutoutPath.reset()
+                    cutoutPath.fillType = PathFillType.EvenOdd
+                    cutoutPath.addRect(Rect(Offset.Zero, size))
+                    val steps = 108
+                    val stepAng = (2.0 * PI) / steps
+                    for (i in 0..steps) {
+                        val ang = i * stepAng
+                        val wave = 1f - depth + depth * cos(waves * ang).toFloat()
+                        val r = baseR * wave
+                        val px = revealCenter.x + (r * cos(ang + rot)).toFloat()
+                        val py = revealCenter.y + (r * sin(ang + rot)).toFloat()
+                        if (i == 0) cutoutPath.moveTo(px, py) else cutoutPath.lineTo(px, py)
                     }
-                    clipPath(cutout) {
+                    cutoutPath.close()
+                    clipPath(cutoutPath) {
                         drawImage(
                             image = bmp,
                             dstSize = IntSize(w.toInt(), h.toInt()),

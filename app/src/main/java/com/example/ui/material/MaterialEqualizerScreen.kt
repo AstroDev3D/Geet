@@ -2,6 +2,7 @@ package com.example.ui.material
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -55,11 +56,13 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -189,7 +192,12 @@ fun MaterialEqualizerScreen(
         }
     }
 
-    val animProgress by animateFloatAsState(
+    androidx.activity.compose.BackHandler(onBack = onBack)
+    DisposableEffect(Unit) {
+        onDispose { trackViewModel.setEqBypassHold(false) }
+    }
+
+    val animProgressState = animateFloatAsState(
         targetValue = if (!eqState.isEnabled || bypassedHold) 0f else 1f,
         animationSpec = if (reduceMotion || draggingBand >= 0) tween(0) else spring(stiffness = 280f, dampingRatio = 0.78f),
         label = "eqCurveEnable",
@@ -417,6 +425,7 @@ fun MaterialEqualizerScreen(
                     ) {
                         val compareBg by animateColorAsState(
                             targetValue = if (bypassedHold) scheme.tertiaryContainer else scheme.surfaceContainerHighest,
+                            animationSpec = if (reduceMotion) snap() else tween(180),
                             label = "compareBg",
                         )
                         Surface(
@@ -427,10 +436,13 @@ fun MaterialEqualizerScreen(
                                     awaitFirstDown(requireUnconsumed = false)
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                     trackViewModel.setEqBypassHold(true)
-                                    do {
-                                        val event = awaitPointerEvent()
-                                    } while (event.changes.any { it.pressed })
-                                    trackViewModel.setEqBypassHold(false)
+                                    try {
+                                        do {
+                                            val event = awaitPointerEvent()
+                                        } while (event.changes.any { it.pressed })
+                                    } finally {
+                                        trackViewModel.setEqBypassHold(false)
+                                    }
                                 }
                             },
                         ) {
@@ -457,12 +469,20 @@ fun MaterialEqualizerScreen(
 
                     Spacer(Modifier.height(10.dp))
 
-                    val interactiveKey = if (eqState.parametricMode) "param_${paramFilters.size}" else "graphic_$activeCount"
+                    val latestParamFilters by rememberUpdatedState(paramFilters)
+                    val latestSafeParamIdx by rememberUpdatedState(safeParamIdx)
+                    val latestActiveCount by rememberUpdatedState(activeCount)
+                    val latestParamMode by rememberUpdatedState(eqState.parametricMode)
+                    val gridDashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(6f, 6f)) }
+                    val flatDashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 8f)) }
+                    val linePath = remember { Path() }
+                    val fillPath = remember { Path() }
+
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(220.dp)
-                            .pointerInput(interactiveKey, eqState.parametricMode, paramFilters, safeParamIdx) {
+                            .pointerInput(eqState.parametricMode) {
                                 detectTapGestures { offset ->
                                     val w = size.width.toFloat().coerceAtLeast(1f)
                                     val h = size.height.toFloat().coerceAtLeast(1f)
@@ -471,39 +491,45 @@ fun MaterialEqualizerScreen(
                                     val normX = ((offset.x - padX) / usableW).coerceIn(0f, 1f)
                                     val db = ((0.5f - (offset.y / h)) / 0.42f * 12f).coerceIn(-12f, 12f)
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    if (eqState.parametricMode) {
+                                    if (latestParamMode) {
+                                        val filters = latestParamFilters
+                                        if (filters.isEmpty()) return@detectTapGestures
                                         val freq = logPosToFreq(normX)
-                                        val nearest = paramFilters.indices.minByOrNull { idx ->
-                                            val fx = freqToLogPos(paramFilters[idx].frequency)
+                                        val nearest = filters.indices.minByOrNull { idx ->
+                                            val fx = freqToLogPos(filters[idx].frequency)
                                             kotlin.math.abs(fx - normX)
-                                        } ?: safeParamIdx
+                                        } ?: latestSafeParamIdx.coerceIn(0, filters.lastIndex)
                                         selectedParamFilter = nearest
-                                        val cur = paramFilters[nearest]
+                                        val cur = filters[nearest]
                                         trackViewModel.upsertParametricFilter(
                                             nearest,
                                             cur.copy(frequency = freq, gainDb = db.toDouble()),
                                         )
                                     } else {
-                                        val bandIdx = (normX * (activeCount - 1)).roundToInt().coerceIn(0, activeCount - 1)
+                                        val count = latestActiveCount.coerceAtLeast(1)
+                                        val bandIdx = (normX * (count - 1)).roundToInt().coerceIn(0, count - 1)
                                         trackViewModel.updateEqualizerBand(bandIdx, db)
                                     }
                                 }
                             }
-                            .pointerInput(interactiveKey, eqState.parametricMode, paramFilters) {
+                            .pointerInput(eqState.parametricMode) {
                                 detectDragGestures(
                                     onDragStart = { start ->
                                         val w = size.width.toFloat().coerceAtLeast(1f)
                                         val padX = 16.dp.toPx()
                                         val usableW = (w - padX * 2f).coerceAtLeast(1f)
                                         val normX = ((start.x - padX) / usableW).coerceIn(0f, 1f)
-                                        if (eqState.parametricMode) {
-                                            val nearest = paramFilters.indices.minByOrNull { idx ->
-                                                kotlin.math.abs(freqToLogPos(paramFilters[idx].frequency) - normX)
+                                        if (latestParamMode) {
+                                            val filters = latestParamFilters
+                                            if (filters.isEmpty()) return@detectDragGestures
+                                            val nearest = filters.indices.minByOrNull { idx ->
+                                                kotlin.math.abs(freqToLogPos(filters[idx].frequency) - normX)
                                             } ?: 0
                                             draggingBand = nearest
                                             selectedParamFilter = nearest
                                         } else {
-                                            draggingBand = (normX * (activeCount - 1)).roundToInt().coerceIn(0, activeCount - 1)
+                                            val count = latestActiveCount.coerceAtLeast(1)
+                                            draggingBand = (normX * (count - 1)).roundToInt().coerceIn(0, count - 1)
                                         }
                                     },
                                     onDragEnd = { draggingBand = -1 },
@@ -516,15 +542,18 @@ fun MaterialEqualizerScreen(
                                         val usableW = (w - padX * 2f).coerceAtLeast(1f)
                                         val normX = ((change.position.x - padX) / usableW).coerceIn(0f, 1f)
                                         val db = ((0.5f - (change.position.y / h)) / 0.42f * 12f).coerceIn(-12f, 12f)
-                                        if (eqState.parametricMode) {
-                                            val idx = draggingBand.coerceIn(0, paramFilters.lastIndex)
-                                            val cur = paramFilters[idx]
+                                        if (latestParamMode) {
+                                            val filters = latestParamFilters
+                                            if (filters.isEmpty()) return@detectDragGestures
+                                            val idx = draggingBand.coerceIn(0, filters.lastIndex)
+                                            val cur = filters[idx]
                                             trackViewModel.upsertParametricFilter(
                                                 idx,
                                                 cur.copy(frequency = logPosToFreq(normX), gainDb = db.toDouble()),
                                             )
                                         } else {
-                                            val bandIdx = (normX * (activeCount - 1)).roundToInt().coerceIn(0, activeCount - 1)
+                                            val count = latestActiveCount.coerceAtLeast(1)
+                                            val bandIdx = (normX * (count - 1)).roundToInt().coerceIn(0, count - 1)
                                             draggingBand = bandIdx
                                             trackViewModel.updateEqualizerBand(bandIdx, db)
                                         }
@@ -533,21 +562,22 @@ fun MaterialEqualizerScreen(
                             },
                     ) {
                         Canvas(modifier = Modifier.fillMaxSize()) {
+                            val animProgress = animProgressState.value
                             val w = size.width
                             val h = size.height
                             val midY = h * 0.5f
                             val padX = 16.dp.toPx()
                             val usableW = (w - padX * 2f).coerceAtLeast(1f)
 
-                            // Horizontal dB grid lines
-                            listOf(-12f, -6f, 0f, 6f, 12f).forEach { db ->
+                            val dbLines = floatArrayOf(-12f, -6f, 0f, 6f, 12f)
+                            for (db in dbLines) {
                                 val y = midY - (db / 12f) * (h * 0.42f)
                                 drawLine(
                                     color = if (db == 0f) scheme.outline.copy(alpha = 0.35f) else scheme.outlineVariant.copy(alpha = 0.22f),
                                     start = Offset(0f, y),
                                     end = Offset(w, y),
                                     strokeWidth = if (db == 0f) 1.2.dp.toPx() else 0.75.dp.toPx(),
-                                    pathEffect = if (db == 0f) null else PathEffect.dashPathEffect(floatArrayOf(6f, 6f)),
+                                    pathEffect = if (db == 0f) null else gridDashEffect,
                                 )
                             }
 
@@ -557,23 +587,33 @@ fun MaterialEqualizerScreen(
                                     start = Offset(padX, midY),
                                     end = Offset(w - padX, midY),
                                     strokeWidth = 2.dp.toPx(),
-                                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f)),
+                                    pathEffect = flatDashEffect,
                                 )
                             }
 
-                            // True biquad frequency response curve
-                            val curvePts = curveSamples.mapIndexed { idx, db ->
-                                val x = padX + (idx.toFloat() / (curveSamples.lastIndex.coerceAtLeast(1))) * usableW
-                                val y = midY - ((db * animProgress) / 12f) * (h * 0.42f)
-                                Offset(x, y)
+                            val count = curveSamples.size
+                            if (count == 0) return@Canvas
+                            val denom = (count - 1).coerceAtLeast(1).toFloat()
+                            linePath.reset()
+                            var prevX = padX
+                            var prevY = midY
+                            for (idx in 0 until count) {
+                                val x = padX + (idx.toFloat() / denom) * usableW
+                                val y = midY - ((curveSamples[idx] * animProgress) / 12f) * (h * 0.42f)
+                                if (idx == 0) {
+                                    linePath.moveTo(x, y)
+                                } else {
+                                    val midX = (prevX + x) * 0.5f
+                                    linePath.cubicTo(midX, prevY, midX, y, x, y)
+                                }
+                                prevX = x
+                                prevY = y
                             }
-                            val linePath = buildSmoothCurvePath(curvePts)
-                            val fillPath = Path().apply {
-                                addPath(linePath)
-                                lineTo(curvePts.last().x, midY)
-                                lineTo(curvePts.first().x, midY)
-                                close()
-                            }
+                            fillPath.reset()
+                            fillPath.addPath(linePath)
+                            fillPath.lineTo(prevX, midY)
+                            fillPath.lineTo(padX, midY)
+                            fillPath.close()
 
                             val curveColor = if (!eqState.isEnabled || bypassedHold) {
                                 scheme.onSurfaceVariant.copy(alpha = 0.5f)

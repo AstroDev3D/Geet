@@ -133,7 +133,11 @@ fun formatPearMs(ms: Long): String {
     val h = totalSec / 3600L
     val m = (totalSec % 3600L) / 60L
     val s = totalSec % 60L
-    return if (h > 0L) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
+    return if (h > 0L) {
+        String.format(java.util.Locale.ROOT, "%d:%02d:%02d", h, m, s)
+    } else {
+        String.format(java.util.Locale.ROOT, "%d:%02d", m, s)
+    }
 }
 
 /** Press-to-shrink feedback instead of Material ripples, matching Pear Music / UIKit. */
@@ -790,7 +794,11 @@ fun resolvePlaylistCovers(
     val custom = customArtworkUri?.trim()?.takeIf { it.isNotEmpty() }
     val customReadable = custom?.let { raw ->
         when {
-            raw.startsWith("file://") -> java.io.File(raw.removePrefix("file://")).exists()
+            raw.startsWith("file://") -> {
+                val decoded = runCatching { android.net.Uri.parse(raw).path }.getOrNull()
+                    ?: raw.removePrefix("file://")
+                java.io.File(decoded).exists()
+            }
             raw.startsWith("/") -> java.io.File(raw).exists()
             else -> true
         }
@@ -1116,7 +1124,7 @@ fun PearTopPickCard(
         )
         Column(Modifier.align(Alignment.BottomStart).padding(16.dp)) {
             Text(
-                label.uppercase(),
+                label.uppercase(java.util.Locale.ROOT),
                 style = AppTheme.type.caption.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp),
                 color = Color.White.copy(alpha = 0.76f),
                 maxLines = 1,
@@ -1150,10 +1158,9 @@ fun PearHeroTrackCard(
             .background(AppTheme.colors.elevated),
     ) {
         if (track.coverUrl.isNotBlank()) {
-            AsyncImage(
-                model = track.coverUrl,
+            TrackCover(
+                coverUrl = track.coverUrl,
                 contentDescription = null,
-                contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -1383,7 +1390,7 @@ fun PearListCover(
         }
         Spacer(Modifier.height(12.dp))
         Text(
-            subtitle.uppercase(),
+            subtitle.uppercase(java.util.Locale.ROOT),
             style = AppTheme.type.caption.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp),
             color = c.secondaryLabel,
         )

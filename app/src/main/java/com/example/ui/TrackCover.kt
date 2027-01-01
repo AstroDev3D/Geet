@@ -34,12 +34,14 @@ fun TrackCover(
         cleanUrl?.let { raw ->
             when {
                 raw.startsWith("file://") -> {
-                    val file = File(raw.removePrefix("file://"))
-                    file to "${file.absolutePath}_${file.lastModified()}"
+                    val decodedPath = runCatching { android.net.Uri.parse(raw).path }.getOrNull()
+                        ?: raw.removePrefix("file://")
+                    val file = File(decodedPath)
+                    file to file.absolutePath
                 }
                 raw.startsWith("/") -> {
                     val file = File(raw)
-                    file to "${file.absolutePath}_${file.lastModified()}"
+                    file to file.absolutePath
                 }
                 else -> raw to raw
             }
@@ -61,14 +63,14 @@ fun TrackCover(
     var loadFailed by remember(cleanUrl, cacheKey) { mutableStateOf(false) }
 
     Box(
-        modifier = modifier.background(Color(0xFF1F1F24)),
+        modifier = modifier.background(androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerHighest),
         contentAlignment = Alignment.Center
     ) {
         if (cleanUrl == null || loadFailed) {
             Icon(
                 imageVector = Icons.Default.MusicNote,
                 contentDescription = null,
-                tint = Color.Gray
+                tint = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
 

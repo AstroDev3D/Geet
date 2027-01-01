@@ -109,13 +109,27 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 
-private suspend fun persistMaterialPlaylistArtwork(context: Context, uri: Uri): String =
+private suspend fun persistMaterialPlaylistArtwork(context: Context, uri: Uri, previousArtwork: String? = null): String =
     withContext(Dispatchers.IO) {
         runCatching {
             val dir = File(context.filesDir, "playlist_covers").apply { mkdirs() }
+            val temp = File(dir, "playlist_cover_${System.currentTimeMillis()}.tmp")
             val target = File(dir, "playlist_cover_${System.currentTimeMillis()}.jpg")
             val input = context.contentResolver.openInputStream(uri) ?: return@runCatching uri.toString()
-            input.use { src -> FileOutputStream(target).use { dst -> src.copyTo(dst) } }
+            input.use { src -> FileOutputStream(temp).use { dst -> src.copyTo(dst) } }
+            if (temp.length() <= 0L) {
+                temp.delete()
+                return@runCatching uri.toString()
+            }
+            if (!temp.renameTo(target)) {
+                temp.copyTo(target, overwrite = true)
+                temp.delete()
+            }
+            previousArtwork
+                ?.takeIf { it.startsWith("file://") }
+                ?.let { runCatching { File(android.net.Uri.parse(it).path ?: "") }.getOrNull() }
+                ?.takeIf { it.parentFile?.canonicalPath == dir.canonicalPath && it.absolutePath != target.absolutePath }
+                ?.delete()
             "file://${target.absolutePath}"
         }.getOrElse { uri.toString() }
     }
@@ -155,7 +169,9 @@ fun MaterialSongActionSheet(
     MaterialSongMenuSheet(
         track = track,
         trackViewModel = trackViewModel,
-        onDismiss = onDismiss,
+        onDismiss = {
+            if (!showEqualizer) onDismiss()
+        },
         showSpeedDial = showSpeedDial,
         onOpenEqualizer = { showEqualizer = true },
         onGoToAlbum = onGoToAlbum,
@@ -445,8 +461,9 @@ fun MaterialSleepTimerDialog(onDismiss: () -> Unit, trackViewModel: TrackViewMod
                 }
                 OutlinedTextField(
                     value = customMins,
-                    onValueChange = { input -> customMins = input.filter { it.isDigit() } },
-                    label = { Text("Custom (minutes)") },
+                    onValueChange = { input -> customMins = input.filter { it.isDigit() }.take(3) },
+                    label = { Text("Custom (1–240 min)") },
+                    isError = customMins.isNotEmpty() && (customMins.toIntOrNull()?.let { it !in 1..240 } ?: true),
                     singleLine = true,
                     shape = RoundedCornerShape(MaterialTokens.radiusSheet),
                     colors = OutlinedTextFieldDefaults.colors(
@@ -459,14 +476,14 @@ fun MaterialSleepTimerDialog(onDismiss: () -> Unit, trackViewModel: TrackViewMod
             }
         },
         confirmButton = {
+            val validMins = customMins.toIntOrNull()?.takeIf { it in 1..240 }
             Button(
                 shape = CircleShape,
+                enabled = validMins != null,
                 onClick = {
-                    val mins = customMins.toIntOrNull()
-                    if (mins != null && mins > 0) {
-                        trackViewModel.startSleepTimer(mins)
-                        onDismiss()
-                    }
+                    val mins = validMins ?: return@Button
+                    trackViewModel.startSleepTimer(mins)
+                    onDismiss()
                 },
             ) { Text("Start") }
         },
@@ -488,8 +505,22 @@ fun MaterialOutputDevicesDialog(onDismiss: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val context = LocalContext.current
     val audioManager = remember(context) { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
-    val devices = remember(audioManager) {
-        runCatching { audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).toList() }.getOrDefault(emptyList())
+    var devices by remember(audioManager) {
+        mutableStateOf(
+            runCatching { audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).toList() }.getOrDefault(emptyList()),
+        )
+    }
+    androidx.compose.runtime.DisposableEffect(audioManager) {
+        val cb = object : android.media.AudioDeviceCallback() {
+            override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
+                devices = runCatching { audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).toList() }.getOrDefault(emptyList())
+            }
+            override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
+                devices = runCatching { audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).toList() }.getOrDefault(emptyList())
+            }
+        }
+        runCatching { audioManager.registerAudioDeviceCallback(cb, android.os.Handler(android.os.Looper.getMainLooper())) }
+        onDispose { runCatching { audioManager.unregisterAudioDeviceCallback(cb) } }
     }
 
     AlertDialog(
@@ -513,6 +544,10 @@ fun MaterialOutputDevicesDialog(onDismiss: () -> Unit) {
                             index = idx,
                             count = devices.size.coerceAtMost(8),
                             onSheet = true,
+                            onClick = {
+                                com.example.ui.player.openSystemOutputSwitcher(context)
+                                onDismiss()
+                            },
                         )
                     }
                 }
@@ -544,7 +579,7 @@ fun MaterialMoreOptionsSheet(
     var confirmDelete by remember { mutableStateOf(false) }
 
     if (showTimer) {
-        MaterialSleepTimerDialog(onDismiss = { showTimer = false; onDismiss() }, trackViewModel = trackViewModel)
+        MaterialSleepTimerDialog(onDismiss = { showTimer = false }, trackViewModel = trackViewModel)
     }
     if (showOutputDevices) {
         MaterialOutputDevicesDialog(onDismiss = { showOutputDevices = false })
@@ -644,16 +679,16 @@ fun MaterialMoreOptionsSheet(
             )
             MaterialSheetEntryGroup(
                 buildList {
-                    add(SheetEntry("Add to Playlist", Icons.AutoMirrored.Rounded.PlaylistAdd, testTag = "player_option_add_playlist") {
-                        trackViewModel.triggerAddToPlaylist(currentTrack); onDismiss()
-                    })
-                    add(SheetEntry("Track Details", Icons.Rounded.Info, testTag = "player_option_details") {
-                        showDetails = true
-                    })
-                    add(SheetEntry("Share", Icons.Rounded.Share, testTag = "player_option_share") {
-                        trackViewModel.shareTrack(context, currentTrack); onDismiss()
-                    })
                     if (currentTrack != null) {
+                        add(SheetEntry("Add to Playlist", Icons.AutoMirrored.Rounded.PlaylistAdd, testTag = "player_option_add_playlist") {
+                            trackViewModel.triggerAddToPlaylist(currentTrack); onDismiss()
+                        })
+                        add(SheetEntry("Track Details", Icons.Rounded.Info, testTag = "player_option_details") {
+                            showDetails = true
+                        })
+                        add(SheetEntry("Share", Icons.Rounded.Share, testTag = "player_option_share") {
+                            trackViewModel.shareTrack(context, currentTrack); onDismiss()
+                        })
                         add(SheetEntry("Delete from Library", Icons.Rounded.DeleteOutline, destructive = true, testTag = "player_option_delete") {
                             confirmDelete = true
                         })
@@ -689,7 +724,7 @@ fun MaterialCreatePlaylistDialog(
     }
 
     AlertDialog(
-        onDismissRequest = onDismissRequest,
+        onDismissRequest = { if (!isSaving) onDismissRequest() },
         shape = RoundedCornerShape(MaterialTokens.radiusSheet),
         containerColor = scheme.surfaceContainerHigh,
         icon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = null, tint = scheme.primary) },
@@ -742,6 +777,7 @@ fun MaterialCreatePlaylistDialog(
                         scope.launch {
                             val saved = uri?.let { persistMaterialPlaylistArtwork(context, it) }
                             onCreatePlaylist(trimmed, saved)
+                            isSaving = false
                             onDismissRequest()
                         }
                     }
@@ -762,9 +798,9 @@ fun MaterialEditPlaylistDialog(
     onSave: (String, String?) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    var text by remember { mutableStateOf(initialName) }
-    var selectedArtworkUri by remember { mutableStateOf<Uri?>(initialArtwork?.takeIf { it.isNotBlank() }?.let { Uri.parse(it) }) }
-    var pickedNew by remember { mutableStateOf(false) }
+    var text by remember(initialName) { mutableStateOf(initialName) }
+    var selectedArtworkUri by remember(initialArtwork) { mutableStateOf<Uri?>(initialArtwork?.takeIf { it.isNotBlank() }?.let { Uri.parse(it) }) }
+    var pickedNew by remember(initialArtwork) { mutableStateOf(false) }
     var isSaving by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -779,7 +815,7 @@ fun MaterialEditPlaylistDialog(
     }
 
     AlertDialog(
-        onDismissRequest = onDismissRequest,
+        onDismissRequest = { if (!isSaving) onDismissRequest() },
         shape = RoundedCornerShape(MaterialTokens.radiusSheet),
         containerColor = scheme.surfaceContainerHigh,
         icon = { Icon(Icons.Rounded.Edit, contentDescription = null, tint = scheme.primary) },
@@ -833,8 +869,9 @@ fun MaterialEditPlaylistDialog(
                         val uri = selectedArtworkUri
                         val persist = pickedNew && uri != null
                         scope.launch {
-                            val saved = if (persist) persistMaterialPlaylistArtwork(context, uri!!) else uri?.toString()
+                            val saved = if (persist) persistMaterialPlaylistArtwork(context, uri!!, initialArtwork) else uri?.toString()
                             onSave(trimmed, saved)
+                            isSaving = false
                             onDismissRequest()
                         }
                     }

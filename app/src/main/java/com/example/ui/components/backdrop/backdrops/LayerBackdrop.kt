@@ -129,6 +129,7 @@ private class LayerBackdropNode(
 
     override fun onDetach() {
         backdrop.layerCoordinates = null
+        backdrop.hasRecorded = false
         super.onDetach()
     }
 

@@ -43,17 +43,26 @@ import kotlinx.coroutines.launch
 
 private suspend fun persistPlaylistArtwork(context: android.content.Context, uri: Uri): String =
     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val dir = java.io.File(context.filesDir, "playlist_covers").apply { mkdirs() }
+        val target = java.io.File(dir, "playlist_cover_${System.currentTimeMillis()}.jpg")
+        val tmp = java.io.File(dir, "${target.name}.tmp")
         runCatching {
-            val dir = java.io.File(context.filesDir, "playlist_covers").apply { mkdirs() }
-            val target = java.io.File(dir, "playlist_cover_${System.currentTimeMillis()}.jpg")
             val input = context.contentResolver.openInputStream(uri) ?: return@runCatching uri.toString()
             input.use { src ->
-                java.io.FileOutputStream(target).use { dst ->
+                java.io.FileOutputStream(tmp).use { dst ->
                     src.copyTo(dst)
+                    dst.flush()
                 }
             }
+            if (!tmp.renameTo(target)) {
+                tmp.copyTo(target, overwrite = true)
+                tmp.delete()
+            }
             "file://${target.absolutePath}"
-        }.getOrElse { uri.toString() }
+        }.getOrElse {
+            runCatching { tmp.delete() }
+            uri.toString()
+        }
     }
 
 @Composable
@@ -91,7 +100,7 @@ fun CreatePlaylistDialog(
     val view = LocalView.current
 
     AlertDialog(
-        onDismissRequest = onDismissRequest,
+        onDismissRequest = { if (!isSaving) onDismissRequest() },
         icon = {
             Icon(Icons.AutoMirrored.Filled.PlaylistAdd, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
         },
@@ -192,7 +201,7 @@ fun EditPlaylistDialog(
     }
 
     AlertDialog(
-        onDismissRequest = onDismissRequest,
+        onDismissRequest = { if (!isSaving) onDismissRequest() },
         icon = {
             Icon(Icons.Default.Edit, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
         },
@@ -507,7 +516,7 @@ fun PlaylistDetailDialog(
                     Button(
                         onClick = {
                             try { view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY) } catch (e: Exception) {}
-                            trackViewModel.playTrack(tracks.first())
+                            trackViewModel.playQueue(tracks, 0)
                             trackViewModel.showPlayerBottomSheet()
                         },
                         modifier = Modifier.fillMaxWidth(),
@@ -540,14 +549,15 @@ fun PlaylistDetailDialog(
                             .fillMaxWidth()
                             .heightIn(max = 300.dp)
                     ) {
-                        items(tracks) { track ->
+                        items(tracks.size, key = { idx -> tracks[idx].id }) { idx ->
+                            val track = tracks[idx]
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
                                     .clickable {
                                         try { view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY) } catch (e: Exception) {}
-                                        trackViewModel.playTrack(track)
+                                        trackViewModel.playQueue(tracks, idx)
                                         trackViewModel.showPlayerBottomSheet()
                                     }
                                     .padding(vertical = 8.dp, horizontal = 4.dp),

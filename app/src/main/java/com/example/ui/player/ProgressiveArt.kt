@@ -1,6 +1,7 @@
 package com.example.ui.player
 
 import android.graphics.Bitmap
+import android.os.Build
 import coil.size.Size
 import coil.transform.Transformation
 import kotlin.math.max
@@ -24,14 +25,14 @@ class ProgressiveArtTransformation(
     override val cacheKey: String = "pear-progressive-art-v6-$coverAspect-$width-$heightRatio"
 
     override suspend fun transform(input: Bitmap, size: Size): Bitmap {
-        val src = if (input.config == Bitmap.Config.HARDWARE) {
+        val src = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && input.config == Bitmap.Config.HARDWARE) {
             input.copy(Bitmap.Config.ARGB_8888, false)
         } else {
             input
         }
-        val w = width
-        val coverH = (w / coverAspect).roundToInt()
-        val h = (w * heightRatio).roundToInt()
+        val w = width.coerceAtLeast(1)
+        val coverH = (w / coverAspect).roundToInt().coerceAtLeast(1)
+        val h = (w * heightRatio).roundToInt().coerceAtLeast(1)
 
         val srcAspect = src.width.toFloat() / src.height.coerceAtLeast(1)
         val (cw, ch) = if (srcAspect > coverAspect) {
@@ -43,10 +44,22 @@ class ProgressiveArtTransformation(
         val cropH = ch.coerceIn(1, src.height)
         val cropX = ((src.width - cropW) / 2).coerceAtLeast(0)
         val cropY = ((src.height - cropH) / 2).coerceAtLeast(0)
-        val crop = Bitmap.createBitmap(src, cropX, cropY, cropW, cropH)
-        val cover = Bitmap.createScaledBitmap(crop, w, coverH, true)
+        val crop = try {
+            Bitmap.createBitmap(src, cropX, cropY, cropW, cropH)
+        } finally {
+            if (src !== input) src.recycle()
+        }
+        val cover = try {
+            Bitmap.createScaledBitmap(crop, w, coverH, true)
+        } finally {
+            if (crop !== src && crop !== input) crop.recycle()
+        }
         val coverPx = IntArray(w * coverH)
-        cover.getPixels(coverPx, 0, w, 0, 0, w, coverH)
+        try {
+            cover.getPixels(coverPx, 0, w, 0, 0, w, coverH)
+        } finally {
+            if (cover !== crop && cover !== src && cover !== input) cover.recycle()
+        }
 
         val r = IntArray(w * h)
         val g = IntArray(w * h)

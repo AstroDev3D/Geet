@@ -220,8 +220,8 @@ private fun formatBytes(bytes: Long): String {
     val mb = kb / 1024.0
     val gb = mb / 1024.0
     return when {
-        gb >= 1.0 -> String.format("%.2f GB", gb)
-        mb >= 1.0 -> String.format("%.1f MB", mb)
-        else -> String.format("%.0f KB", kb.coerceAtLeast(1.0))
+        gb >= 1.0 -> String.format(java.util.Locale.ROOT, "%.2f GB", gb)
+        mb >= 1.0 -> String.format(java.util.Locale.ROOT, "%.1f MB", mb)
+        else -> String.format(java.util.Locale.ROOT, "%.0f KB", kb.coerceAtLeast(1.0))
     }
 }

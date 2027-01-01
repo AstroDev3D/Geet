@@ -230,51 +230,58 @@ fun MornyeSegmentedControl(
                         Modifier.pointerInput(count, itemPx) {
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false)
-                                isPressed = true
-                                val startIdx = idxAt(down.position.x)
-                                hoveredIndex = startIdx
-                                val tracker = VelocityTracker()
-                                tracker.addPosition(down.uptimeMillis, down.position)
+                                try {
+                                    isPressed = true
+                                    val startIdx = idxAt(down.position.x)
+                                    hoveredIndex = startIdx
+                                    val tracker = VelocityTracker()
+                                    tracker.addPosition(down.uptimeMillis, down.position)
 
-                                val slop = awaitTouchSlopOrCancellation(down.id) { change, _ ->
-                                    change.consume()
-                                }
-                                if (slop == null) {
-                                    isPressed = false
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    latestOnSelected(startIdx)
-                                    return@awaitEachGesture
-                                }
-                                isDragging = true
-                                drag(down.id) { change ->
-                                    change.consume()
-                                    tracker.addPosition(change.uptimeMillis, change.position)
-                                    val x = change.position.x.coerceIn(itemPx * 0.5f, totalPx - itemPx * 0.5f)
-                                    val slot = ((x / itemPx) - 0.5f).coerceIn(0f, (count - 1).toFloat())
-                                    scope.launch { slotAnim.snapTo(slot) }
-                                    val idx = idxAt(x)
-                                    if (idx != hoveredIndex) {
-                                        hoveredIndex = idx
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    val slop = awaitTouchSlopOrCancellation(down.id) { change, _ ->
+                                        change.consume()
                                     }
-                                }
-                                val vxSlotsPerSec = (tracker.calculateVelocity().x / itemPx).coerceIn(-8f, 8f)
-                                val target = hoveredIndex.coerceIn(0, count - 1)
-                                isDragging = false
-                                isPressed = false
-                                latestOnSelected(target)
-                                if (!reduceMotion) {
-                                    scope.launch {
-                                        landed = false
-                                        slotAnim.animateTo(
-                                            targetValue = target.toFloat(),
-                                            initialVelocity = vxSlotsPerSec,
-                                            animationSpec = MornyeMotion.carrySpring(animSpeed),
-                                        ) {
-                                            if (abs(value - target.toFloat()) <= 0.18f) landed = true
+                                    if (slop == null) {
+                                        val release = currentEvent.changes.firstOrNull { it.id == down.id }
+                                        if (release != null && !release.pressed && !release.isConsumed) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            latestOnSelected(startIdx)
                                         }
-                                        landed = true
+                                        return@awaitEachGesture
                                     }
+                                    isDragging = true
+                                    drag(down.id) { change ->
+                                        change.consume()
+                                        tracker.addPosition(change.uptimeMillis, change.position)
+                                        val x = change.position.x.coerceIn(itemPx * 0.5f, totalPx - itemPx * 0.5f)
+                                        val slot = ((x / itemPx) - 0.5f).coerceIn(0f, (count - 1).toFloat())
+                                        scope.launch { slotAnim.snapTo(slot) }
+                                        val idx = idxAt(x)
+                                        if (idx != hoveredIndex) {
+                                            hoveredIndex = idx
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        }
+                                    }
+                                    val vxSlotsPerSec = (tracker.calculateVelocity().x / itemPx).coerceIn(-8f, 8f)
+                                    val target = hoveredIndex.coerceIn(0, count - 1)
+                                    isDragging = false
+                                    isPressed = false
+                                    latestOnSelected(target)
+                                    if (!reduceMotion) {
+                                        scope.launch {
+                                            landed = false
+                                            slotAnim.animateTo(
+                                                targetValue = target.toFloat(),
+                                                initialVelocity = vxSlotsPerSec,
+                                                animationSpec = MornyeMotion.carrySpring(animSpeed),
+                                            ) {
+                                                if (abs(value - target.toFloat()) <= 0.18f) landed = true
+                                            }
+                                            landed = true
+                                        }
+                                    }
+                                } finally {
+                                    isDragging = false
+                                    isPressed = false
                                 }
                             }
                         }

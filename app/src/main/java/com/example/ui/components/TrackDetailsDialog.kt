@@ -22,7 +22,11 @@ fun TrackDetailsDialog(track: Track, onDismiss: () -> Unit) {
         return
     }
     val totalSecs = (track.durationMs / 1000L).coerceAtLeast(0L)
-    val durationFormatted = String.format("%d:%02d", totalSecs / 60, totalSecs % 60)
+    val durationFormatted = if (totalSecs >= 3600L) {
+        String.format(java.util.Locale.ROOT, "%d:%02d:%02d", totalSecs / 3600L, (totalSecs % 3600L) / 60L, totalSecs % 60L)
+    } else {
+        String.format(java.util.Locale.ROOT, "%d:%02d", totalSecs / 60L, totalSecs % 60L)
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,

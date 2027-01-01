@@ -84,24 +84,30 @@ fun Modifier.staggeredAppear(
     offsetYDp: Float = 18f,
     stepDelayMs: Int = 38,
 ): Modifier = composed {
-    if (LocalReduceMotion.current) return@composed this
+    val reduceMotion = LocalReduceMotion.current
+    val animSpeed = LocalAnimationSpeed.current.coerceIn(0.5f, 2f)
     var played by rememberSaveable { mutableStateOf(false) }
-    val progress = remember { Animatable(if (played) 1f else 0f) }
-    LaunchedEffect(Unit) {
+    val progress = remember { Animatable(if (played || reduceMotion) 1f else 0f) }
+    LaunchedEffect(reduceMotion, animSpeed) {
+        if (reduceMotion) {
+            played = true
+            progress.snapTo(1f)
+            return@LaunchedEffect
+        }
         if (played) return@LaunchedEffect
-        val waitMs = Motion.staggerDelayMs(index, stepMs = stepDelayMs)
-        if (waitMs > 0) delay(waitMs.toLong())
+        val waitMs = (Motion.staggerDelayMs(index, stepMs = stepDelayMs) / animSpeed).toLong()
+        if (waitMs > 0) delay(waitMs)
         progress.animateTo(
             targetValue = 1f,
             animationSpec = tween(
-                durationMillis = Motion.RevealDurationMs,
+                durationMillis = (Motion.RevealDurationMs / animSpeed).toInt().coerceAtLeast(80),
                 easing = Motion.RevealEasing,
             ),
         )
         played = true
     }
     this.graphicsLayer {
-        val p = progress.value
+        val p = if (reduceMotion) 1f else progress.value
         alpha = p
         translationY = (1f - p) * offsetYDp * density
     }
@@ -115,23 +121,25 @@ fun Modifier.springPop(
     active: Boolean,
     peakScale: Float = 1.12f,
 ): Modifier = composed {
-    if (LocalReduceMotion.current) return@composed this
+    val reduceMotion = LocalReduceMotion.current
+    val animSpeed = LocalAnimationSpeed.current.coerceIn(0.5f, 2f)
     val scale = remember { Animatable(1f) }
     var previous by remember { mutableStateOf(active) }
-    LaunchedEffect(active) {
+    LaunchedEffect(active, reduceMotion, animSpeed) {
         val justActivated = active && !previous
         previous = active
-        if (justActivated) {
-            scale.snapTo(0.92f)
-            scale.animateTo(peakScale, animationSpec = tween(durationMillis = 85))
-            scale.animateTo(1f, animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.62f, stiffness = 420f))
-        } else {
+        if (reduceMotion || !justActivated) {
             scale.snapTo(1f)
+        } else {
+            scale.snapTo(0.92f)
+            scale.animateTo(peakScale, animationSpec = tween(durationMillis = (85f / animSpeed).toInt().coerceAtLeast(40)))
+            scale.animateTo(1f, animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.62f, stiffness = 420f * animSpeed))
         }
     }
     this.graphicsLayer {
-        scaleX = scale.value
-        scaleY = scale.value
+        val s = if (reduceMotion) 1f else scale.value
+        scaleX = s
+        scaleY = s
     }
 }
 

@@ -145,15 +145,15 @@ fun MaterialAudioInfoSheet(
         }
     }
 
-    val sampleRate = track.sampleRate ?: 44_100
-    val bitDepth = track.bitDepth ?: if (fileInfo.second in setOf("FLAC", "WAV", "ALAC")) 16 else 0
+    val sampleRate = track.sampleRate?.takeIf { it > 0 } ?: 0
+    val bitDepth = track.bitDepth?.takeIf { it > 0 } ?: if (fileInfo.second in setOf("FLAC", "WAV", "ALAC")) 16 else 0
     val channels = (track.channelCount ?: 2).coerceAtLeast(1)
     val bitrate = track.bitrate ?: 0
     val bitrateKbps = if (bitrate > 1000) bitrate / 1000 else bitrate
     val isLossless = fileInfo.second in setOf("FLAC", "WAV", "ALAC", "AIFF", "DSD") ||
         track.codec?.uppercase(Locale.US)?.let { it.contains("FLAC") || it.contains("ALAC") || it.contains("PCM") } == true
-    val uncompressedKbps = if (bitDepth > 0) (sampleRate * bitDepth * channels) / 1000 else null
-    val nyquistKhz = String.format(Locale.US, "%.1f kHz", sampleRate / 2000.0)
+    val uncompressedKbps = if (bitDepth > 0 && sampleRate > 0) (sampleRate * bitDepth * channels) / 1000 else null
+    val nyquistKhz = if (sampleRate > 0) String.format(Locale.US, "%.1f kHz", sampleRate / 2000.0) else "Unknown"
     val dynamicRangeDb = if (bitDepth > 0) "${(bitDepth * 6.02f).toInt()} dB" else "Lossy (~96 dB)"
     val sizeMb = if (fileInfo.third > 0L) String.format(Locale.US, "%.2f MB", fileInfo.third / (1024.0 * 1024.0)) else "Unknown"
 
@@ -164,13 +164,29 @@ fun MaterialAudioInfoSheet(
     val outputFrames = remember(audioManager) {
         runCatching { audioManager?.getProperty(AudioManager.PROPERTY_OUTPUT_FRAMES_PER_BUFFER)?.toIntOrNull() }.getOrNull()
     }
-    val mediaVol = remember(audioManager) {
-        runCatching {
-            val cur = audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: 0
-            val max = audioManager?.getStreamMaxVolume(AudioManager.STREAM_MUSIC)?.coerceAtLeast(1) ?: 15
-            "${(cur * 100) / max}%"
-        }.getOrDefault("—")
+    var mediaVol by remember(audioManager) {
+        mutableStateOf(
+            runCatching {
+                val cur = audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: 0
+                val max = audioManager?.getStreamMaxVolume(AudioManager.STREAM_MUSIC)?.coerceAtLeast(1) ?: 15
+                "${(cur * 100) / max}%"
+            }.getOrDefault("—"),
+        )
     }
+    androidx.compose.runtime.DisposableEffect(context, audioManager) {
+        val observer = object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                mediaVol = runCatching {
+                    val cur = audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: 0
+                    val max = audioManager?.getStreamMaxVolume(AudioManager.STREAM_MUSIC)?.coerceAtLeast(1) ?: 15
+                    "${(cur * 100) / max}%"
+                }.getOrDefault("—")
+            }
+        }
+        runCatching { context.contentResolver.registerContentObserver(android.provider.Settings.System.CONTENT_URI, true, observer) }
+        onDispose { runCatching { context.contentResolver.unregisterContentObserver(observer) } }
+    }
+    val spectrumPath = remember { Path() }
 
     fun copyField(label: String, value: String) {
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -255,7 +271,11 @@ fun MaterialAudioInfoSheet(
                             color = if (isLossless) scheme.primaryContainer else scheme.secondaryContainer,
                         ) {
                             Text(
-                                text = if (sampleRate >= 48_000 || bitDepth >= 24) "Hi-Res" else if (isLossless) "CD Quality" else "Standard",
+                                text = when {
+                                    isLossless && (sampleRate > 48_000 || bitDepth >= 24) -> "Hi-Res"
+                                    isLossless -> "CD Quality"
+                                    else -> "Standard"
+                                },
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                 color = if (isLossless) scheme.onPrimaryContainer else scheme.onSecondaryContainer,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
@@ -267,7 +287,7 @@ fun MaterialAudioInfoSheet(
                             .fillMaxWidth()
                             .height(48.dp),
                     ) {
-                        val path = Path()
+                        spectrumPath.reset()
                         val cutoff = if (isLossless) 0.96f else 0.72f
                         val steps = 72
                         for (i in 0..steps) {
@@ -276,7 +296,7 @@ fun MaterialAudioInfoSheet(
                             val roll = if (t < cutoff) 1f else (1f - (t - cutoff) / (1f - cutoff)).coerceAtLeast(0.08f)
                             val yNorm = (0.34f + 0.24f * sin(t * 28f) * 0.35f + 0.48f * (1f - roll))
                             val y = (yNorm * size.height).coerceIn(4f, size.height - 4f)
-                            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                            if (i == 0) spectrumPath.moveTo(x, y) else spectrumPath.lineTo(x, y)
                         }
                         drawLine(
                             color = scheme.outlineVariant.copy(alpha = 0.4f),
@@ -285,7 +305,7 @@ fun MaterialAudioInfoSheet(
                             strokeWidth = 1.dp.toPx(),
                         )
                         drawPath(
-                            path = path,
+                            path = spectrumPath,
                             color = scheme.primary,
                             style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round),
                         )
@@ -293,8 +313,10 @@ fun MaterialAudioInfoSheet(
                     Text(
                         text = if (isLossless) {
                             "Nominal ceiling $nyquistKhz · Dynamic range $dynamicRangeDb (container metadata estimate)"
-                        } else {
+                        } else if (sampleRate > 0) {
                             "Lossy encoding limits high-frequency ceiling below $nyquistKhz"
+                        } else {
+                            "Lossy stream (sample rate metadata unavailable)"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurfaceVariant,
@@ -314,12 +336,12 @@ fun MaterialAudioInfoSheet(
 
             // Signal
             val signalRows = buildList {
-                add("Sample rate" to "$sampleRate Hz")
+                add("Sample rate" to if (sampleRate > 0) "$sampleRate Hz" else "Unknown")
                 if (bitDepth > 0) add("Bit depth" to "$bitDepth-bit")
                 add("Channels" to if (channels == 1) "Mono (1 ch)" else if (channels == 2) "Stereo (2 ch)" else "$channels ch")
                 if (bitrateKbps > 0) add("Bitrate" to "$bitrateKbps kbps")
                 if (uncompressedKbps != null) add("Uncompressed rate" to "$uncompressedKbps kbps")
-                add("Nyquist ceiling" to nyquistKhz)
+                if (sampleRate > 0) add("Nyquist ceiling" to nyquistKhz)
                 add("Theoretical DR" to dynamicRangeDb)
             }
             AudioInfoGroup(title = "Signal", rows = signalRows, onCopy = ::copyField)
@@ -405,21 +427,19 @@ fun MaterialAudioOutputSheet(
     var showOtherDevices by remember { mutableStateOf(false) }
     var isScanning by remember { mutableStateOf(false) }
 
+    androidx.activity.compose.BackHandler(enabled = showOtherDevices) {
+        showOtherDevices = false
+    }
+
     val devices = remember(context, showOtherDevices) {
         runCatching {
             val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
             am?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-                ?.filter {
-                    it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER ||
-                        it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
-                        it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
-                        it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
-                        it.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
-                        it.type == AudioDeviceInfo.TYPE_BLE_SPEAKER ||
-                        it.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
-                        it.type == AudioDeviceInfo.TYPE_USB_DEVICE
+                ?.filter { isSupportedOutputDeviceType(it.type) }
+                ?.distinctBy {
+                    val addr = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) it.address.orEmpty() else ""
+                    "${it.type}_${it.id}_${addr}_${it.productName}"
                 }
-                ?.distinctBy { "${it.type}_${it.productName}" }
                 .orEmpty()
         }.getOrDefault(emptyList())
     }
@@ -454,6 +474,8 @@ fun MaterialAudioOutputSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(max = 620.dp)
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp)
                     .padding(bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -499,7 +521,10 @@ fun MaterialAudioOutputSheet(
                                 onSheet = true,
                                 index = 0,
                                 count = 1,
-                                onClick = { openSystemOutputSwitcher(context) },
+                                onClick = {
+                                    openSystemOutputSwitcher(context)
+                                    onDismiss()
+                                },
                             )
                         } else {
                             devices.forEachIndexed { idx, device ->
@@ -523,7 +548,10 @@ fun MaterialAudioOutputSheet(
                                     onSheet = true,
                                     index = idx,
                                     count = devices.size,
-                                    onClick = { openSystemOutputSwitcher(context) },
+                                    onClick = {
+                                        openSystemOutputSwitcher(context)
+                                        onDismiss()
+                                    },
                                 )
                             }
                         }
@@ -615,32 +643,55 @@ fun MaterialAudioOutputSheet(
     }
 }
 
+private fun isBleAudioType(type: Int): Boolean =
+    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+        (type == AudioDeviceInfo.TYPE_BLE_HEADSET || type == AudioDeviceInfo.TYPE_BLE_SPEAKER)
+
+private fun isUsbHeadsetType(type: Int): Boolean =
+    Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && type == AudioDeviceInfo.TYPE_USB_HEADSET
+
+private fun isSupportedOutputDeviceType(type: Int): Boolean =
+    type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER ||
+        type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+        type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+        type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+        isBleAudioType(type) ||
+        isUsbHeadsetType(type) ||
+        type == AudioDeviceInfo.TYPE_USB_DEVICE
+
 private fun deviceNameForInfo(device: AudioDeviceInfo): String {
     val product = device.productName?.toString()?.trim().orEmpty()
+    val t = device.type
     return when {
-        device.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "Phone speaker"
+        t == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "Phone speaker"
         product.isNotEmpty() -> product
-        device.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES || device.type == AudioDeviceInfo.TYPE_WIRED_HEADSET -> "Wired headphones"
-        device.type == AudioDeviceInfo.TYPE_USB_HEADSET || device.type == AudioDeviceInfo.TYPE_USB_DEVICE -> "USB audio device"
-        device.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || device.type == AudioDeviceInfo.TYPE_BLE_HEADSET -> "Bluetooth audio"
+        t == AudioDeviceInfo.TYPE_WIRED_HEADPHONES || t == AudioDeviceInfo.TYPE_WIRED_HEADSET -> "Wired headphones"
+        isUsbHeadsetType(t) || t == AudioDeviceInfo.TYPE_USB_DEVICE -> "USB audio device"
+        t == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || isBleAudioType(t) -> "Bluetooth audio"
         else -> "Audio output"
     }
 }
 
-private fun deviceSubtitleForInfo(device: AudioDeviceInfo): String = when (device.type) {
-    AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> "Bluetooth A2DP"
-    AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLE_SPEAKER -> "Bluetooth LE Audio"
-    AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET -> "3.5mm wired"
-    AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_DEVICE -> "USB digital output"
-    AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "Built-in speaker"
-    else -> "Output route"
+private fun deviceSubtitleForInfo(device: AudioDeviceInfo): String {
+    val t = device.type
+    return when {
+        t == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> "Bluetooth A2DP"
+        isBleAudioType(t) -> "Bluetooth LE Audio"
+        t == AudioDeviceInfo.TYPE_WIRED_HEADPHONES || t == AudioDeviceInfo.TYPE_WIRED_HEADSET -> "3.5mm wired"
+        isUsbHeadsetType(t) || t == AudioDeviceInfo.TYPE_USB_DEVICE -> "USB digital output"
+        t == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "Built-in speaker"
+        else -> "Output route"
+    }
 }
 
-private fun deviceIconForInfo(device: AudioDeviceInfo): ImageVector = when (device.type) {
-    AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLE_SPEAKER -> Icons.Rounded.Bluetooth
-    AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET -> Icons.Rounded.Headphones
-    AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_DEVICE -> Icons.Rounded.Usb
-    else -> Icons.Rounded.Speaker
+private fun deviceIconForInfo(device: AudioDeviceInfo): ImageVector {
+    val t = device.type
+    return when {
+        t == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || isBleAudioType(t) -> Icons.Rounded.Bluetooth
+        t == AudioDeviceInfo.TYPE_WIRED_HEADPHONES || t == AudioDeviceInfo.TYPE_WIRED_HEADSET -> Icons.Rounded.Headphones
+        isUsbHeadsetType(t) || t == AudioDeviceInfo.TYPE_USB_DEVICE -> Icons.Rounded.Usb
+        else -> Icons.Rounded.Speaker
+    }
 }
 
 fun formatSignedDb(db: Float): String {

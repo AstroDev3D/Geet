@@ -56,6 +56,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -108,6 +109,7 @@ fun ExpressiveNavigationBar(
     modifier: Modifier = Modifier,
     isOnSubRoute: Boolean = false,
     highlightTabIndex: Int? = null,
+    backdropFrozen: () -> Boolean = { false },
 ) {
     val scheme = MaterialTheme.colorScheme
     val reduceMotion = LocalReduceMotion.current
@@ -149,12 +151,13 @@ fun ExpressiveNavigationBar(
                     shape = { CircleShape },
                     effects = {
                         colorControls(saturation = 1.25f)
-                        blur(24.dp.toPx())
+                        blur(12.dp.toPx())
                     },
                     onDrawSurface = {
                         drawRect(color = barBg, size = size)
                     },
                     backdropScale = 0.5f,
+                    frozen = backdropFrozen,
                 )
             } else {
                 base
@@ -164,14 +167,15 @@ fun ExpressiveNavigationBar(
         }
         .border(0.75.dp, rimColor, CircleShape)
 
+    val safeSpeed = animSpeed.coerceIn(0.5f, 2f)
     AnimatedContent(
         targetState = effectiveMinimized,
         transitionSpec = {
             if (reduceMotion) {
                 fadeIn(tween(Motion.ReducedMotionFadeMs)) togetherWith fadeOut(tween(Motion.ReducedMotionFadeMs))
             } else {
-                fadeIn(tween(200, easing = Motion.MaterialEmphasizedDecel)) togetherWith
-                    fadeOut(tween(140, easing = Motion.MaterialEmphasizedAccel))
+                fadeIn(tween((200f / safeSpeed).toInt().coerceAtLeast(1), easing = Motion.MaterialEmphasizedDecel)) togetherWith
+                    fadeOut(tween((140f / safeSpeed).toInt().coerceAtLeast(1), easing = Motion.MaterialEmphasizedAccel))
             }
         },
         modifier = modifier.fillMaxWidth(),
@@ -385,11 +389,12 @@ private fun ExpressiveTabCapsule(
             modifier = Modifier.fillMaxSize(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            val safeSpeed = animSpeed.coerceIn(0.5f, 2f)
             items.forEachIndexed { idx, item ->
                 val isSelected = idx == activeIndex
                 val fg by animateColorAsState(
                     targetValue = if (isSelected) pillFg else scheme.onSurfaceVariant,
-                    animationSpec = if (reduceMotion) snap() else tween(MaterialTokens.motionFastMs),
+                    animationSpec = if (reduceMotion) snap() else tween((MaterialTokens.motionFastMs / safeSpeed).toInt().coerceAtLeast(1)),
                     label = "expressiveTabFg",
                 )
                 val interaction = remember { MutableInteractionSource() }
@@ -416,7 +421,7 @@ private fun ExpressiveTabCapsule(
                         modifier = Modifier.padding(horizontal = 8.dp),
                     ) {
                         val iconScale by animateFloatAsState(
-                            targetValue = if (isSelected && !reduceMotion) 1.0f else 0.94f,
+                            targetValue = if (isSelected || reduceMotion) 1.0f else 0.94f,
                             animationSpec = if (reduceMotion) snap() else Motion.materialTabSpring(animSpeed),
                             label = "expressiveIconScale",
                         )
@@ -424,14 +429,19 @@ private fun ExpressiveTabCapsule(
                             imageVector = materialNavIcon(item.route, selected = isSelected),
                             contentDescription = null,
                             tint = fg,
-                            modifier = Modifier.size(if (isSelected) 22.dp else 24.dp * iconScale),
+                            modifier = Modifier
+                                .size(if (isSelected) 22.dp else 24.dp)
+                                .graphicsLayer {
+                                    scaleX = iconScale
+                                    scaleY = iconScale
+                                },
                         )
                         AnimatedVisibility(
                             visible = isSelected,
                             enter = if (reduceMotion) fadeIn(tween(Motion.ReducedMotionFadeMs))
-                            else fadeIn(tween(150)) + expandHorizontally(expandFrom = Alignment.Start),
+                            else fadeIn(tween((150f / safeSpeed).toInt().coerceAtLeast(1))) + expandHorizontally(expandFrom = Alignment.Start),
                             exit = if (reduceMotion) fadeOut(tween(Motion.ReducedMotionFadeMs))
-                            else fadeOut(tween(100)) + shrinkHorizontally(shrinkTowards = Alignment.Start),
+                            else fadeOut(tween((100f / safeSpeed).toInt().coerceAtLeast(1))) + shrinkHorizontally(shrinkTowards = Alignment.Start),
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Spacer(Modifier.width(6.dp))

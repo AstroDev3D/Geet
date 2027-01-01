@@ -32,7 +32,7 @@ class AppIconSwitcher(private val context: Context) {
 
     fun choose(id: String) {
         val normalized = AppIcons.normalize(id)
-        prefs.edit().putString(KEY_ICON, normalized).apply()
+        prefs.edit().apply { putString(KEY_ICON, normalized); apply() }
     }
 
     fun enabledAliases(): Set<String> = AppIcons.aliases.values.filterTo(mutableSetOf()) { alias ->
@@ -106,31 +106,42 @@ class AppIconSwitcher(private val context: Context) {
         private const val TAG = "AppIconSwitcher"
         private const val PREFS = "app_icon"
         private const val KEY_ICON = "icon"
+        private val worker = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+            Thread(r, "GeetIconSwitch").apply { isDaemon = true }
+        }
 
         fun repairOnStart(activity: Activity) {
-            runCatching {
-                AppIconSwitcher(activity.applicationContext).reconcile(leavingApp = false)
-            }.onFailure {
-                Log.w(TAG, "repairOnStart failed", it)
+            val appContext = activity.applicationContext
+            worker.execute {
+                runCatching {
+                    AppIconSwitcher(appContext).reconcile(leavingApp = false)
+                }.onFailure {
+                    Log.w(TAG, "repairOnStart failed", it)
+                }
             }
         }
 
         fun applyAfterLeaving(activity: Activity) {
             if (activity.isChangingConfigurations) return
-            runCatching {
-                val switcher = AppIconSwitcher(activity.applicationContext)
-                if (!switcher.pending() || !activity.hasLeftApp()) return
-                switcher.reconcile(leavingApp = true)
-            }.onFailure {
-                Log.w(TAG, "applyAfterLeaving failed", it)
+            val appContext = activity.applicationContext
+            val currentTaskId = activity.taskId
+            val pkgName = activity.packageName
+            worker.execute {
+                runCatching {
+                    val switcher = AppIconSwitcher(appContext)
+                    if (!switcher.pending() || !hasLeftApp(appContext, currentTaskId, pkgName)) return@execute
+                    switcher.reconcile(leavingApp = true)
+                }.onFailure {
+                    Log.w(TAG, "applyAfterLeaving failed", it)
+                }
             }
         }
 
-        private fun Activity.hasLeftApp(): Boolean {
-            val power = getSystemService(PowerManager::class.java)
-            val keyguard = getSystemService(KeyguardManager::class.java)
+        private fun hasLeftApp(context: Context, taskId: Int, packageName: String): Boolean {
+            val power = context.getSystemService(PowerManager::class.java)
+            val keyguard = context.getSystemService(KeyguardManager::class.java)
             if (power?.isInteractive != true || keyguard?.isKeyguardLocked != false) return false
-            val am = getSystemService(ActivityManager::class.java) ?: return false
+            val am = context.getSystemService(ActivityManager::class.java) ?: return false
             val task = am.appTasks.mapNotNull { runCatching { it.taskInfo }.getOrNull() }
                 .firstOrNull { info ->
                     val id = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) info.taskId

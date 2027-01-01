@@ -252,6 +252,7 @@ fun Modifier.liquidGlass(
     backdropScale: Float = glassResolutionScale(blurRadiusDp),
     frozen: () -> Boolean = { false },
     loopBucket: (() -> Int)? = LocalBackdropLoopBucket.current,
+    drawShadow: Boolean = true,
 ): Modifier {
     val isDarkSurface = MaterialTheme.colorScheme.surface.luminance() <= 0.5f
     val surfaceTintColor = if (config.surfaceTintColor.isSpecified) {
@@ -262,8 +263,19 @@ fun Modifier.liquidGlass(
         Color(0xFF282830)
     }
 
-    val rimColor = if (config.highlightColor.isSpecified) config.highlightColor else Color.White
+    val rimColor = if (config.highlightColor.isSpecified) {
+        config.highlightColor
+    } else if (isDarkSurface) {
+        Color.White
+    } else {
+        Color(0xFF1A1A22)
+    }
     val rimAlpha = (highlightAlpha * (config.highlightOpacity / EdgeHighlightAlpha)).coerceIn(0f, 1f)
+    val borderAlpha = if (isDarkSurface || config.highlightColor.isSpecified) {
+        (rimAlpha * 0.45f).coerceIn(0f, 1f)
+    } else {
+        (rimAlpha * 0.16f).coerceIn(0f, 0.22f)
+    }
 
     if (!isGlassAllowed() || shouldUseTranslucentGlassFallback(config.style, isRenderEffectSupported())) {
         val fallbackAlpha = (config.surfaceOpacity + 0.24f).coerceIn(0.68f, 0.94f)
@@ -274,7 +286,7 @@ fun Modifier.liquidGlass(
                 if (applyEdgeEffects) {
                     Modifier.border(
                         width = EdgeHighlightWidth,
-                        color = rimColor.copy(alpha = (rimAlpha * 0.45f).coerceIn(0f, 1f)),
+                        color = rimColor.copy(alpha = borderAlpha),
                         shape = shape,
                     )
                 } else {
@@ -366,8 +378,8 @@ fun Modifier.liquidGlass(
         }
     }
 
-    val shadowBlock: (() -> Shadow?)? = remember(applyEdgeEffects) {
-        if (applyEdgeEffects) ({ Shadow.Default }) else null
+    val shadowBlock: (() -> Shadow?)? = remember(applyEdgeEffects, drawShadow) {
+        if (applyEdgeEffects && drawShadow) ({ Shadow.Default }) else null
     }
 
     val surfaceBlock: DrawScope.() -> Unit = remember(surfaceTintColor, config.surfaceOpacity) {

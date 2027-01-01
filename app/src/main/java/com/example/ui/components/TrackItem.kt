@@ -72,12 +72,16 @@ fun TrackItem(
     val secondaryTextColor = matScheme.onSurfaceVariant
     val accentColor = matScheme.primary
 
-    val codecText = track.codec ?: track.mimeType?.substringAfter("audio/")?.uppercase()
+    val codecText = track.codec ?: track.mimeType?.substringAfter("audio/")?.uppercase(java.util.Locale.ROOT)
     val isLossless = codecText?.contains("FLAC", ignoreCase = true) == true ||
         codecText?.contains("ALAC", ignoreCase = true) == true ||
         codecText?.contains("WAV", ignoreCase = true) == true
     val durSecs = (track.durationMs / 1000L).coerceAtLeast(0L)
-    val durStr = String.format("%d:%02d", durSecs / 60, durSecs % 60)
+    val durStr = if (durSecs >= 3600L) {
+        String.format(java.util.Locale.ROOT, "%d:%02d:%02d", durSecs / 3600L, (durSecs % 3600L) / 60L, durSecs % 60L)
+    } else {
+        String.format(java.util.Locale.ROOT, "%d:%02d", durSecs / 60L, durSecs % 60L)
+    }
 
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
@@ -146,7 +150,7 @@ fun TrackItem(
                     Box(
                         modifier = Modifier
                             .size(50.dp)
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(artCorner))
                             .background(Color.Black.copy(alpha = 0.52f)),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -195,7 +199,7 @@ fun TrackItem(
                         Spacer(modifier = Modifier.width(6.dp))
                     }
                     Text(
-                        text = track.artist,
+                        text = track.artist.ifBlank { "Local Audio" },
                         style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
                         color = secondaryTextColor,
                         maxLines = 1,

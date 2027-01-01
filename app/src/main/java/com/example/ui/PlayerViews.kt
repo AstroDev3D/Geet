@@ -214,7 +214,6 @@ fun NowPlayingView(
                     ambientShadowColor = Color.Black.copy(alpha = 0.48f)
                     spotShadowColor = Color.Black.copy(alpha = 0.68f)
                 }
-                .clip(artShape)
                 .background(Color(0xFF1F1F26))
                 .border(0.8.dp, Color.White.copy(alpha = 0.22f), artShape),
             contentAlignment = Alignment.Center,
@@ -347,7 +346,7 @@ fun NowPlayingView(
                 val totalSeconds = totalDurationMs / 1000
                 val currentSeconds = displayPosMs / 1000
                 Text(
-                    text = String.format("%02d:%02d", currentSeconds / 60, currentSeconds % 60),
+                    text = String.format(java.util.Locale.ROOT, "%02d:%02d", currentSeconds / 60, currentSeconds % 60),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                     color = secondaryTextColor,
@@ -358,7 +357,7 @@ fun NowPlayingView(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val rawCodec = currentTrack?.codec ?: currentTrack?.mimeType?.substringAfter("audio/")?.uppercase()
+                    val rawCodec = currentTrack?.codec ?: currentTrack?.mimeType?.substringAfter("audio/")?.uppercase(java.util.Locale.ROOT)
                     val isLossless = rawCodec?.contains("FLAC", ignoreCase = true) == true ||
                         rawCodec?.contains("ALAC", ignoreCase = true) == true ||
                         rawCodec?.contains("WAV", ignoreCase = true) == true ||
@@ -390,7 +389,7 @@ fun NowPlayingView(
                 }
 
                 Text(
-                    text = String.format("%02d:%02d", totalSeconds / 60, totalSeconds % 60),
+                    text = String.format(java.util.Locale.ROOT, "%02d:%02d", totalSeconds / 60, totalSeconds % 60),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                     color = secondaryTextColor,

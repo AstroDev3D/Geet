@@ -113,12 +113,22 @@ fun FloatingMiniPlayer(
 
     val context = LocalContext.current
     val view = LocalView.current
+    val density = LocalDensity.current
     val reduceMotion = LocalReduceMotion.current
     val scope = rememberCoroutineScope()
-    val swipeThreshold = with(LocalDensity.current) { 60.dp.toPx() }
+    val swipeThreshold = with(density) { 60.dp.toPx() }
+    val nextSwipeOutPx = with(density) { 104.dp.toPx() }
+    val nextSwipeInPx = with(density) { 68.dp.toPx() }
+    val screenTravelPx = remember(context) {
+        context.resources.displayMetrics.heightPixels.toFloat().coerceAtLeast(600f)
+    }
     val swipe = remember { Animatable(0f) }
+    val registry = LocalPlayerLayoutRegistry.current
+    androidx.compose.runtime.DisposableEffect(registry) {
+        onDispose { registry?.clearMiniBounds() }
+    }
 
-    val themePrefs = remember { ThemePreferences(context) }
+    val themePrefs = remember(context) { ThemePreferences.getInstance(context) }
     val useDynamicColors by themePrefs.playerArtworkColors.collectAsStateWithLifecycle()
     val reduceBlurPref by themePrefs.reduceBlur.collectAsStateWithLifecycle()
     val glassConfig = LocalGlassEffectConfig.current
@@ -145,14 +155,12 @@ fun FloatingMiniPlayer(
         label = "floatingMiniAccent",
     )
 
-    val isMaterial = com.example.ui.theme.isMaterialAppearance
-    val matScheme = MaterialTheme.colorScheme
     val geetSettings = LocalGeetSettings.current
     val effectiveCompact = compact || geetSettings.compactMiniPlayer
-    val pillHeight = if (effectiveCompact) 52.dp else if (isMaterial) 60.dp else 58.dp
-    val pillCorner = if (isMaterial) 20.dp else pillHeight * 0.5f
-    val artSize = if (effectiveCompact) 38.dp else if (isMaterial) 44.dp else 42.dp
-    val artCorner = if (isMaterial) 10.dp else if (effectiveCompact) 19.dp else 10.dp
+    val pillHeight = if (effectiveCompact) 52.dp else 58.dp
+    val pillCorner = pillHeight * 0.5f
+    val artSize = if (effectiveCompact) 38.dp else 42.dp
+    val artCorner = if (effectiveCompact) 19.dp else 10.dp
 
     val surfaceTint = remember(animatedTint, isDark, useDynamicColors, geetSettings.mornyeStyleEnabled) {
         val raw = normalizeGlassAccentTint(if (useDynamicColors) animatedTint else null, isDark)
@@ -162,52 +170,40 @@ fun FloatingMiniPlayer(
             raw
         }
     }
-    val primaryTextColor = if (isMaterial) {
-        matScheme.onSurface
-    } else {
-        remember(
-            behindColor,
-            surfaceTint,
-            isDark,
-            geetSettings.glassAdaptiveContrast,
-            geetSettings.glassTextArgb,
-        ) {
-            if (!geetSettings.glassAdaptiveContrast && geetSettings.glassTextArgb != COLOR_UNSPECIFIED_ARG) {
-                argbIntToColor(geetSettings.glassTextArgb)
-            } else {
-                glassContentColorFor(
-                    behind = behindColor,
-                    tint = surfaceTint,
-                    opacity = if (isDark) 0.62f else 0.66f,
-                )
-            }
+    val primaryTextColor = remember(
+        behindColor,
+        surfaceTint,
+        isDark,
+        geetSettings.glassAdaptiveContrast,
+        geetSettings.glassTextArgb,
+    ) {
+        if (!geetSettings.glassAdaptiveContrast && geetSettings.glassTextArgb != COLOR_UNSPECIFIED_ARG) {
+            argbIntToColor(geetSettings.glassTextArgb)
+        } else {
+            glassContentColorFor(
+                behind = behindColor,
+                tint = surfaceTint,
+                opacity = if (isDark) 0.62f else 0.66f,
+            )
         }
     }
-    val secondaryTextColor = if (isMaterial) {
-        matScheme.onSurfaceVariant
-    } else {
-        primaryTextColor.copy(alpha = if (isDark) 0.68f else 0.62f)
-    }
-
-    val morphProgress = sheetState?.progress ?: 0f
-    val hideInlineThumb = morphProgress > 0.03f && morphProgress < 0.44f
-    val pillAlpha = 1f - Motion.smoothStep(Motion.subProgress(morphProgress, 0.06f, 0.30f))
-    val pillContentAlpha = PlayerMorphMath.miniContentAlpha(morphProgress)
+    val secondaryTextColor = primaryTextColor.copy(alpha = if (isDark) 0.68f else 0.62f)
     val pillInteraction = remember { MutableInteractionSource() }
 
-    val pillShape = if (isMaterial) RoundedCornerShape(pillCorner) else CircleShape
     Box(
         modifier = modifier
             .fillMaxSize()
             .registerMiniPillBounds(cornerRadius = pillCorner)
             .graphicsLayer {
+                val mp = sheetState?.progress ?: 0f
+                val pillAlpha = 1f - Motion.smoothStep(Motion.subProgress(mp, 0.06f, 0.30f))
                 alpha = pillAlpha
-                shadowElevation = ((if (isMaterial) 8f else 24f) * pillAlpha).dp.toPx()
-                shape = pillShape
-                ambientShadowColor = Color.Black.copy(alpha = (if (isMaterial) 0.16f else 0.28f) * pillAlpha)
-                spotShadowColor = Color.Black.copy(alpha = (if (isMaterial) 0.20f else 0.34f) * pillAlpha)
+                shadowElevation = (24f * pillAlpha).dp.toPx()
+                shape = CircleShape
+                ambientShadowColor = Color.Black.copy(alpha = 0.28f * pillAlpha)
+                spotShadowColor = Color.Black.copy(alpha = 0.34f * pillAlpha)
             }
-            .clip(pillShape)
+            .clip(CircleShape)
             .pointerInput(track.id, reduceMotion) {
                 detectHorizontalDragGestures(
                     onDragEnd = {
@@ -259,31 +255,31 @@ fun FloatingMiniPlayer(
             }
             .then(
                 if (sheetState != null) {
-                    Modifier.pointerInput(sheetState) {
-                        var accumulatedVelocity = 0f
+                    Modifier.pointerInput(sheetState, screenTravelPx) {
+                        val velocityTracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
                         detectVerticalDragGestures(
+                            onDragStart = {
+                                velocityTracker.resetTracking()
+                            },
                             onDragEnd = {
+                                val vy = velocityTracker.calculateVelocity().y
+                                velocityTracker.resetTracking()
                                 sheetState.onDragEnd(
-                                    velocityY = accumulatedVelocity,
+                                    velocityY = vy,
                                     startedExpanded = false,
                                     onSettledExpanded = { trackViewModel.showPlayerBottomSheet() },
                                     onSettledCollapsed = { trackViewModel.dismissPlayerBottomSheet() },
                                 )
-                                accumulatedVelocity = 0f
                             },
                             onDragCancel = {
-                                sheetState.collapseSoft()
-                                accumulatedVelocity = 0f
+                                velocityTracker.resetTracking()
+                                sheetState.collapseSoft(onFinished = { trackViewModel.dismissPlayerBottomSheet() })
                             },
                             onVerticalDrag = { change, dragAmount ->
-                                if (dragAmount < -10f && sheetState.progress == 0f) {
+                                if (dragAmount < 0f || sheetState.progress > 0f) {
                                     change.consume()
-                                    accumulatedVelocity = dragAmount * 45f
-                                    sheetState.onDragDelta(dragAmount, totalTravelPx = 1400f)
-                                } else if (dragAmount < 0f || sheetState.progress > 0f) {
-                                    change.consume()
-                                    accumulatedVelocity = dragAmount * 45f
-                                    sheetState.onDragDelta(dragAmount, totalTravelPx = 1400f)
+                                    velocityTracker.addPosition(change.uptimeMillis, change.position)
+                                    sheetState.onDragDelta(dragAmount, totalTravelPx = screenTravelPx)
                                 }
                             },
                         )
@@ -296,28 +292,16 @@ fun FloatingMiniPlayer(
                     }
                 }
             )
-            .then(
-                if (isMaterial) {
-                    Modifier
-                        .border(0.75.dp, matScheme.outlineVariant.copy(alpha = 0.45f), pillShape)
-                        .background(
-                            color = if (reduceBlur) matScheme.surfaceContainerHigh else matScheme.surfaceContainerHigh.copy(alpha = 0.94f),
-                            shape = pillShape,
-                        )
-                } else {
-                    Modifier
-                        .miniPlayerGlass(
-                            dynamicTintColor = if (useDynamicColors) animatedTint else null,
-                            isDark = isDark,
-                            isReducedTransparency = reduceBlur,
-                            frozen = backdropFrozen,
-                        )
-                        .mornyeGlassRim(
-                            isDark = isDark,
-                            cornerRadius = pillCorner,
-                            enabled = geetSettings.mornyeGlassOutlines,
-                        )
-                }
+            .miniPlayerGlass(
+                dynamicTintColor = if (useDynamicColors) animatedTint else null,
+                isDark = isDark,
+                isReducedTransparency = reduceBlur,
+                frozen = backdropFrozen,
+            )
+            .mornyeGlassRim(
+                isDark = isDark,
+                cornerRadius = pillCorner,
+                enabled = geetSettings.mornyeGlassOutlines,
             )
             .semantics {
                 contentDescription = "Now playing ${track.title} by ${track.artist}. Tap or swipe up to open full player."
@@ -332,25 +316,28 @@ fun FloatingMiniPlayer(
         // Isolated Canvas progress hairline along bottom rim
         MiniPlayerProgressHairline(
             trackViewModel = trackViewModel,
-            trackColor = if (isMaterial) matScheme.secondaryContainer else primaryTextColor.copy(alpha = 0.14f),
-            progressColor = if (isMaterial) matScheme.primary else accentProgressColor,
+            trackColor = primaryTextColor.copy(alpha = 0.14f),
+            progressColor = accentProgressColor,
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .fillMaxWidth()
-                .padding(horizontal = if (isMaterial) 16.dp else 24.dp, vertical = 2.dp)
+                .padding(horizontal = 24.dp, vertical = 2.dp)
                 .height(2.5.dp)
-                .graphicsLayer { alpha = pillContentAlpha },
+                .graphicsLayer {
+                    alpha = PlayerMorphMath.miniContentAlpha(sheetState?.progress ?: 0f)
+                },
         )
 
         // Exact Pear Music swipe row: translates & fades out on swipe, snaps opposite side, springs back in
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(start = 9.dp, end = if (isMaterial) 8.dp else 6.dp)
+                .padding(start = 9.dp, end = 6.dp)
                 .graphicsLayer {
+                    val contentAlpha = PlayerMorphMath.miniContentAlpha(sheetState?.progress ?: 0f)
                     translationX = swipe.value
                     val w = size.width.coerceAtLeast(1f)
-                    alpha = pillContentAlpha * (1f - (abs(swipe.value) / w).coerceIn(0f, 0.7f))
+                    alpha = contentAlpha * (1f - (abs(swipe.value) / w).coerceIn(0f, 0.7f))
                 },
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -358,18 +345,15 @@ fun FloatingMiniPlayer(
                 modifier = Modifier
                     .size(artSize)
                     .registerMiniArtworkBounds(cornerRadius = artCorner)
-                    .graphicsLayer { alpha = if (hideInlineThumb) 0f else 1f }
+                    .graphicsLayer {
+                        val mp = sheetState?.progress ?: 0f
+                        alpha = (1f - PlayerMorphMath.morphOverlayAlpha(mp)).coerceIn(0f, 1f)
+                    }
                     .clip(RoundedCornerShape(artCorner))
-                    .then(
-                        if (!isMaterial) {
-                            Modifier.border(
-                                width = 0.5.dp,
-                                color = Color.White.copy(alpha = if (isDark) 0.24f else 0.50f),
-                                shape = RoundedCornerShape(artCorner),
-                            )
-                        } else {
-                            Modifier
-                        }
+                    .border(
+                        width = 0.5.dp,
+                        color = Color.White.copy(alpha = if (isDark) 0.24f else 0.50f),
+                        shape = RoundedCornerShape(artCorner),
                     ),
             ) {
                 AnimatedContent(
@@ -393,8 +377,7 @@ fun FloatingMiniPlayer(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = track.title,
-                    style = if (isMaterial) MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-                    else AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold),
+                    style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold),
                     color = primaryTextColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -402,7 +385,7 @@ fun FloatingMiniPlayer(
                 if (!effectiveCompact) {
                     Text(
                         text = track.artist,
-                        style = if (isMaterial) MaterialTheme.typography.bodySmall else AppTheme.type.footnote,
+                        style = AppTheme.type.footnote,
                         color = secondaryTextColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -410,94 +393,36 @@ fun FloatingMiniPlayer(
                 }
             }
 
-            if (isMaterial) {
-                // Mornye Material 3 Expressive mini transport pair: primary play pill + secondaryContainer next
-                androidx.compose.material3.Surface(
-                    onClick = {
-                        runCatching {
-                            view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
-                        }
-                        trackViewModel.togglePlayPause()
-                    },
-                    shape = if (isPlaying) RoundedCornerShape(14.dp) else CircleShape,
-                    color = matScheme.primary,
-                    contentColor = matScheme.onPrimary,
-                    modifier = Modifier
-                        .size(width = if (effectiveCompact) 42.dp else 46.dp, height = 38.dp)
-                        .testTag("mini_player_play_pause"),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = if (isPlaying) "Pause" else "Play",
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
+            PearMiniButton(
+                icon = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                description = if (isPlaying) "Pause" else "Play",
+                iconSize = 32.dp,
+                tint = primaryTextColor,
+                modifier = Modifier.testTag("mini_player_play_pause"),
+            ) {
+                runCatching {
+                    view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
                 }
-                if (!effectiveCompact) {
-                    Spacer(Modifier.width(6.dp))
-                    androidx.compose.material3.Surface(
-                        onClick = {
-                            runCatching {
-                                view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
-                            }
-                            scope.launch {
-                                if (!reduceMotion) swipe.animateTo(-280f, tween(110))
-                                trackViewModel.playNext()
-                                if (!reduceMotion) {
-                                    swipe.snapTo(180f)
-                                    swipe.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = 500f))
-                                }
-                            }
-                        },
-                        shape = RoundedCornerShape(14.dp),
-                        color = matScheme.secondaryContainer,
-                        contentColor = matScheme.onSecondaryContainer,
-                        modifier = Modifier
-                            .size(38.dp)
-                            .testTag("mini_player_next"),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.FastForward,
-                                contentDescription = "Next track",
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                    }
-                }
-            } else {
+                trackViewModel.togglePlayPause()
+            }
+
+            if (!effectiveCompact) {
                 PearMiniButton(
-                    icon = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    description = if (isPlaying) "Pause" else "Play",
-                    iconSize = 32.dp,
+                    icon = Icons.Rounded.FastForward,
+                    description = "Next track",
+                    iconSize = 30.dp,
                     tint = primaryTextColor,
-                    modifier = Modifier.testTag("mini_player_play_pause"),
+                    modifier = Modifier.testTag("mini_player_next"),
                 ) {
                     runCatching {
                         view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
                     }
-                    trackViewModel.togglePlayPause()
-                }
-
-                if (!effectiveCompact) {
-                    PearMiniButton(
-                        icon = Icons.Rounded.FastForward,
-                        description = "Next track",
-                        iconSize = 30.dp,
-                        tint = primaryTextColor,
-                        modifier = Modifier.testTag("mini_player_next"),
-                    ) {
-                        runCatching {
-                            view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
-                        }
-                        scope.launch {
-                            if (!reduceMotion) swipe.animateTo(-280f, tween(110))
-                            trackViewModel.playNext()
-                            if (!reduceMotion) {
-                                swipe.snapTo(180f)
-                                swipe.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = 500f))
-                            }
+                    scope.launch {
+                        if (!reduceMotion) swipe.animateTo(-nextSwipeOutPx, tween(110))
+                        trackViewModel.playNext()
+                        if (!reduceMotion) {
+                            swipe.snapTo(nextSwipeInPx)
+                            swipe.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = 500f))
                         }
                     }
                 }

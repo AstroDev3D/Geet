@@ -41,9 +41,10 @@ class PlaceMotionState {
     }
 
     internal fun advance(dtSec: Float, speed: Float) {
-        val step = dtSec.coerceIn(0f, 0.05f) * speed.coerceIn(0.5f, 2f)
+        val clampedDt = dtSec.coerceIn(0f, 0.05f)
+        val step = clampedDt * speed.coerceIn(0.5f, 2f)
         nowSec.floatValue += step
-        idleSec += dtSec
+        idleSec += clampedDt
         if (idleSec >= PLACE_MOTION_IDLE_SECONDS) {
             isAwake.value = false
         }
@@ -82,7 +83,7 @@ fun PlaceMotionHost(
         }
     }
 
-    LaunchedEffect(state, state.isAwake.value, reduceMotion, isStarted) {
+    LaunchedEffect(state, state.isAwake.value, reduceMotion, isStarted, animSpeed) {
         if (!isStarted || !state.isAwake.value || reduceMotion) return@LaunchedEffect
         var prevNanos = 0L
         while (isActive && isStarted && state.isAwake.value && !reduceMotion) {
@@ -133,6 +134,8 @@ fun placeTabsForRoute(route: SettingsRoute): List<String> = when (route) {
 }
 
 fun mapSettingsTitleToRoute(title: String): SettingsRoute = when {
+    title.contains("Profile", ignoreCase = true) -> SettingsRoute.PROFILE
+    title.contains("Palette", ignoreCase = true) -> SettingsRoute.COLOR_PALETTE
     title.contains("Appearance", ignoreCase = true) -> SettingsRoute.APPEARANCE
     title.contains("Cover", ignoreCase = true) -> SettingsRoute.COVER_PHOTO
     title.contains("Lyrics", ignoreCase = true) -> SettingsRoute.LYRICS

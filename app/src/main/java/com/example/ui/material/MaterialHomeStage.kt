@@ -94,6 +94,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -148,7 +150,7 @@ internal fun currentListeningDayKey(calendar: Calendar = Calendar.getInstance())
     val y = calendar.get(Calendar.YEAR)
     val m = calendar.get(Calendar.MONTH) + 1
     val d = calendar.get(Calendar.DAY_OF_MONTH)
-    return "%04d-%02d-%02d".format(y, m, d)
+    return String.format(java.util.Locale.ROOT, "%04d-%02d-%02d", y, m, d)
 }
 
 /**
@@ -173,7 +175,7 @@ internal fun selectStableQuickPlayTracks(
     fun albumKey(track: Track): String {
         val album = track.album.trim()
         return if (album.isEmpty()) "track:${track.id}"
-        else "${track.artist.trim()}/$album".lowercase()
+        else "${track.artist.trim()}/$album".lowercase(java.util.Locale.ROOT)
     }
 
     val picks = LinkedHashMap<Int, Track>(limit)
@@ -265,7 +267,8 @@ fun MaterialHomeStageScreen(
     val scheme = MaterialTheme.colorScheme
     val isDark = scheme.surface.luminance() < 0.5f
     val reduceMotion = LocalReduceMotion.current
-    val animSpeed = LocalAnimationSpeed.current
+    val animSpeed = LocalAnimationSpeed.current.coerceIn(0.5f, 2f)
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
 
     val tracks by trackViewModel.tracks.collectAsStateWithLifecycle()
     val playlists by trackViewModel.playlists.collectAsStateWithLifecycle()
@@ -300,13 +303,6 @@ fun MaterialHomeStageScreen(
     }
 
     var showEqualizer by remember { mutableStateOf(false) }
-    if (showEqualizer) {
-        MaterialEqualizerScreen(
-            trackViewModel = trackViewModel,
-            onBack = { showEqualizer = false },
-        )
-        return
-    }
 
     val firstName = remember(activeProfile?.name) {
         val raw = activeProfile?.name?.trim().orEmpty()
@@ -323,49 +319,80 @@ fun MaterialHomeStageScreen(
         if (firstName != null) "$stem, $firstName" else stem
     }
 
-    // Freeze Quick Play & Hero slots per day/library-set so playing songs NEVER reshuffles tiles or flashes Hero!
+    // Memoize track lookups and stats so scroll frames do not rebuild maps/stats
+    val tracksById = remember(tracks) { tracks.associateBy { it.id } }
+    val libraryStats = remember(tracks) {
+        if (tracks.isEmpty()) "Import local music to start listening" else formatMaterialLibraryStats(tracks)
+    }
+
+    // Freeze Quick Play & Hero slots per day/library-set inside LaunchedEffect (no state mutation inside remember!)
     val dayKey = remember { currentListeningDayKey() }
     val trackIdSignature = remember(tracks) { tracks.map { it.id }.toSet() }
     var quickPlaySlotIds by remember { mutableStateOf<List<Int>>(emptyList()) }
     var heroSlotIds by remember { mutableStateOf<List<Int>>(emptyList()) }
     var frozenDay by remember { mutableStateOf(dayKey) }
+    var seededRecentOnce by remember { mutableStateOf(false) }
 
-    val quickPlayTracks = remember(trackIdSignature, dayKey) {
-        val prev = if (frozenDay == dayKey) quickPlaySlotIds else emptyList()
-        val picked = selectStableQuickPlayTracks(
+    LaunchedEffect(trackIdSignature, dayKey, recentTracks.isNotEmpty()) {
+        val needsReset = frozenDay != dayKey
+        val shouldReseedForRecent = !seededRecentOnce && recentTracks.isNotEmpty() && tracks.isNotEmpty()
+        val prevQuick = when {
+            needsReset || shouldReseedForRecent -> emptyList()
+            else -> quickPlaySlotIds
+        }
+        val prevHero = when {
+            needsReset || shouldReseedForRecent -> emptyList()
+            else -> heroSlotIds
+        }
+        val pickedQuick = selectStableQuickPlayTracks(
             libraryTracks = tracks,
             playedSnapshot = recentTracks,
             dayKey = dayKey,
-            previousIds = prev,
+            previousIds = prevQuick,
             limit = 6,
         )
-        quickPlaySlotIds = picked.map { it.id }
+        val pickedHero = selectStableHeroTracks(
+            libraryTracks = tracks,
+            playedSnapshot = recentTracks,
+            dayKey = dayKey,
+            previousIds = prevHero,
+            limit = 6,
+        )
+        val nextQuickIds = pickedQuick.map { it.id }
+        val nextHeroIds = pickedHero.map { it.id }
+        if (nextQuickIds != quickPlaySlotIds) quickPlaySlotIds = nextQuickIds
+        if (nextHeroIds != heroSlotIds) heroSlotIds = nextHeroIds
         frozenDay = dayKey
-        picked
-    }.let { frozen ->
-        // Keep latest Track metadata (favorite flag, duration) while preserving exact fixed slot ordering
-        val liveById = tracks.associateBy { it.id }
-        frozen.mapNotNull { liveById[it.id] }
+        if (recentTracks.isNotEmpty() && tracks.isNotEmpty()) seededRecentOnce = true
     }
 
-    val heroPicks = remember(trackIdSignature, dayKey) {
-        val prev = if (frozenDay == dayKey) heroSlotIds else emptyList()
-        val picked = selectStableHeroTracks(
-            libraryTracks = tracks,
-            playedSnapshot = recentTracks,
-            dayKey = dayKey,
-            previousIds = prev,
-            limit = 6,
-        )
-        heroSlotIds = picked.map { it.id }
-        picked
-    }.let { frozen ->
-        val liveById = tracks.associateBy { it.id }
-        frozen.mapNotNull { liveById[it.id] }
+    val quickPlayTracks = remember(tracksById, quickPlaySlotIds) {
+        if (quickPlaySlotIds.isNotEmpty()) quickPlaySlotIds.mapNotNull { tracksById[it] }
+        else tracks.take(6)
+    }
+    val heroPicks = remember(tracksById, heroSlotIds) {
+        if (heroSlotIds.isNotEmpty()) heroSlotIds.mapNotNull { tracksById[it] }
+        else tracks.take(6)
+    }
+
+    // Track lifecycle so animation loop pauses cleanly on ON_STOP
+    var isStarted by remember(lifecycleOwner) {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED))
+    }
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_START -> isStarted = true
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> isStarted = false
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
     }
 
     // Shared continuous playing phase (exact Mornye PlayingPhase: 21s turn, 770ms wave)
-    val shouldAnimatePhase = isPlaying && !reduceMotion
+    val shouldAnimatePhase = isPlaying && !reduceMotion && isStarted && !showEqualizer
     val turnPhase = remember { mutableFloatStateOf(0f) }
     val wavePhase = remember { mutableFloatStateOf(0f) }
     LaunchedEffect(shouldAnimatePhase, animSpeed) {
@@ -377,7 +404,7 @@ fun MaterialHomeStageScreen(
             withFrameNanos { nanos ->
                 val dt = if (prevNanos == 0L) 0.016f else ((nanos - prevNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
                 prevNanos = nanos
-                val scaledDt = dt * animSpeed.coerceIn(0.5f, 2f)
+                val scaledDt = dt * animSpeed
                 turnPhase.floatValue = (turnPhase.floatValue + scaledDt / turnPeriod) % 1f
                 wavePhase.floatValue = (wavePhase.floatValue + scaledDt / wavePeriod) % 1f
             }
@@ -393,24 +420,9 @@ fun MaterialHomeStageScreen(
     }
     val latchProgress by animateFloatAsState(
         targetValue = if (isTopBarLatched) 1f else 0f,
-        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.9f, stiffness = 360f),
+        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.9f, stiffness = 360f * animSpeed),
         label = "markTitleLatch",
     )
-
-    val heroSpin = rememberInfiniteTransition(label = "heroCookieSpin")
-    val heroCookieAngle by if (reduceMotion || !isPlaying) {
-        remember { mutableFloatStateOf(0f) }
-    } else {
-        heroSpin.animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 21_000, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "heroCookieSpinAngle",
-        )
-    }
 
     Box(
         modifier = Modifier
@@ -474,9 +486,17 @@ fun MaterialHomeStageScreen(
                         ),
                         modifier = Modifier
                             .size(40.dp)
-                            .testTag("home_settings_button"),
+                            .testTag("home_settings_button")
+                            .then(Modifier),
                     ) {
-                        ProfileAvatar(profile = activeProfile, size = 32)
+                        Box(
+                            modifier = Modifier.semantics {
+                                contentDescription = "Settings"
+                            },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            ProfileAvatar(profile = activeProfile, size = 32)
+                        }
                     }
                 }
             }
@@ -504,7 +524,7 @@ fun MaterialHomeStageScreen(
                             color = scheme.onSurface,
                         )
                         Text(
-                            text = if (tracks.isEmpty()) "Import local music to start listening" else formatMaterialLibraryStats(tracks),
+                            text = libraryStats,
                             style = MaterialTheme.typography.bodyMedium,
                             color = scheme.onSurfaceVariant,
                         )
@@ -534,25 +554,28 @@ fun MaterialHomeStageScreen(
                         val context = LocalContext.current
                         HorizontalPager(
                             state = pagerState,
-                            key = { heroPicks[it].id },
+                            key = { heroPicks.getOrNull(it)?.id ?: it },
                             contentPadding = PaddingValues(horizontal = 16.dp),
                             pageSpacing = 10.dp,
                             modifier = Modifier.fillMaxWidth(),
                         ) { page ->
-                            val pick = heroPicks[page]
+                            val pick = heroPicks.getOrNull(page) ?: return@HorizontalPager
                             val isThisCurrent = currentTrack?.id == pick.id
                             val isThisPlaying = isThisCurrent && isPlaying
+                            val hasCover = pick.coverUrl.isNotBlank()
                             val palette = rememberArtworkPalette(
                                 context = context,
                                 imageUrl = pick.coverUrl,
                                 defaultColor = scheme.primaryContainer,
                             )
                             val fabBg by animateColorAsState(
-                                targetValue = if (pick.coverUrl.isNotBlank()) palette.vibrant else scheme.primary,
-                                animationSpec = tween(durationMillis = if (reduceMotion) 0 else 320),
+                                targetValue = if (hasCover) palette.vibrant else scheme.primary,
+                                animationSpec = if (reduceMotion) snap() else tween((320f / animSpeed).toInt().coerceAtLeast(100)),
                                 label = "heroFabBg",
                             )
-                            val fabContent = if (fabBg.luminance() > 0.55f) Color(0xFF1A1A1F) else Color.White
+                            val fabContent = if (fabBg.luminance() > 0.45f) Color(0xFF1A1A1F) else Color.White
+                            val heroTextPrimary = if (hasCover) Color.White else scheme.onPrimaryContainer
+                            val heroTextSecondary = if (hasCover) Color.White.copy(alpha = 0.84f) else scheme.onPrimaryContainer.copy(alpha = 0.80f)
 
                             val pageOffset = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
                             val scale = 1f - 0.04f * abs(pageOffset).coerceIn(0f, 1f)
@@ -589,7 +612,7 @@ fun MaterialHomeStageScreen(
                                                 ),
                                             contentAlignment = Alignment.Center,
                                         ) {
-                                            if (pick.coverUrl.isBlank()) {
+                                            if (!hasCover) {
                                                 Icon(
                                                     Icons.Rounded.MusicNote,
                                                     contentDescription = null,
@@ -598,7 +621,7 @@ fun MaterialHomeStageScreen(
                                                 )
                                             }
                                         }
-                                        if (pick.coverUrl.isNotBlank()) {
+                                        if (hasCover) {
                                             val request = remember(context, pick.id, pick.coverUrl) {
                                                 ImageRequest.Builder(context)
                                                     .data(pick.coverUrl)
@@ -638,19 +661,19 @@ fun MaterialHomeStageScreen(
                                                     fontWeight = FontWeight.Bold,
                                                     letterSpacing = 0.8.sp,
                                                 ),
-                                                color = Color.White.copy(alpha = 0.84f),
+                                                color = heroTextSecondary,
                                             )
                                             Text(
                                                 text = pick.title,
                                                 style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                                                color = Color.White,
+                                                color = heroTextPrimary,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
                                             Text(
                                                 text = pick.artist.ifBlank { "Unknown artist" },
                                                 style = MaterialTheme.typography.bodyMedium,
-                                                color = Color.White.copy(alpha = 0.84f),
+                                                color = heroTextSecondary,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
@@ -658,7 +681,7 @@ fun MaterialHomeStageScreen(
                                     }
                                 }
 
-                                // Anchored 12-scallop M3E cookie12 Play/Pause FAB with clean MaterialGlyphSwap
+                                // Anchored 12-scallop M3E cookie12 Play/Pause FAB reading turnPhase inside graphicsLayer
                                 val fabInteraction = remember { MutableInteractionSource() }
                                 Box(
                                     modifier = Modifier
@@ -667,7 +690,7 @@ fun MaterialHomeStageScreen(
                                         .size(62.dp)
                                         .materialPressGive(fabInteraction, pressedScale = 0.92f)
                                         .graphicsLayer {
-                                            rotationZ = if (isThisPlaying) heroCookieAngle else 0f
+                                            rotationZ = if (isThisPlaying) turnPhase.floatValue * 360f else 0f
                                         }
                                         .clip(SoftShapeOutline(SoftShape.COOKIE12))
                                         .background(fabBg)
@@ -682,7 +705,7 @@ fun MaterialHomeStageScreen(
                                 ) {
                                     Box(
                                         modifier = Modifier.graphicsLayer {
-                                            rotationZ = if (isThisPlaying) -heroCookieAngle else 0f
+                                            rotationZ = if (isThisPlaying) -turnPhase.floatValue * 360f else 0f
                                         },
                                     ) {
                                         MaterialGlyphSwap(targetState = isThisPlaying) { playing ->
@@ -837,6 +860,20 @@ fun MaterialHomeStageScreen(
                 }
             }
         }
+
+        // Overlay Equalizer preserves Home LazyListState scroll position cleanly
+        if (showEqualizer) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(scheme.surface),
+            ) {
+                MaterialEqualizerScreen(
+                    trackViewModel = trackViewModel,
+                    onBack = { showEqualizer = false },
+                )
+            }
+        }
     }
 }
 
@@ -851,11 +888,30 @@ private fun MarkTitleLatchHeader(
     title: String,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val density = LocalDensity.current.density
     val t = progress.coerceIn(0f, 1f)
     val markAlpha = ((1f - 0.1f - t) / 0.55f).coerceIn(0f, 1f)
     val titleAlpha = ((t - 0.1f) / 0.55f).coerceIn(0f, 1f)
     val markScale = 1f - 0.25f * t
     val titleBlurDp = (1f - t) * (1f - t) * 2.2f
+    val markBlurBucket = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && t > 0.01f && t < 0.99f) {
+        (t * 6f).roundToInt()
+    } else 0
+    val titleBlurBucket = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && titleBlurDp > 0.05f && t < 0.99f) {
+        (titleBlurDp * 3f).roundToInt()
+    } else 0
+    val markBlurEffect = remember(markBlurBucket, density) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && markBlurBucket > 0) {
+            val b = ((markBlurBucket / 6f) * 2.4f * density).coerceAtLeast(0.1f)
+            BlurEffect(b, b, TileMode.Decal)
+        } else null
+    }
+    val titleBlurEffect = remember(titleBlurBucket, density) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && titleBlurBucket > 0) {
+            val b = ((titleBlurBucket / 3f) * density).coerceAtLeast(0.1f)
+            BlurEffect(b, b, TileMode.Decal)
+        } else null
+    }
 
     Box(
         modifier = Modifier.height(38.dp),
@@ -869,12 +925,7 @@ private fun MarkTitleLatchHeader(
                     alpha = markAlpha
                     scaleX = markScale
                     scaleY = markScale
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && t > 0.01f && t < 0.99f) {
-                        val b = (t * 2.4f * density).coerceAtLeast(0.1f)
-                        renderEffect = BlurEffect(b, b, TileMode.Decal)
-                    } else {
-                        renderEffect = null
-                    }
+                    renderEffect = markBlurEffect
                 },
             ) {
                 Box(
@@ -907,12 +958,7 @@ private fun MarkTitleLatchHeader(
                 maxLines = 1,
                 modifier = Modifier.graphicsLayer {
                     alpha = titleAlpha
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && titleBlurDp > 0.05f && t < 0.99f) {
-                        val b = titleBlurDp * density
-                        renderEffect = BlurEffect(b, b, TileMode.Decal)
-                    } else {
-                        renderEffect = null
-                    }
+                    renderEffect = titleBlurEffect
                 },
             )
         }
@@ -1103,11 +1149,10 @@ private fun ExpandingQuickPlayTile(
             val textOpacity = ((tileWidthPx - extentPx - with(density) { 34.dp.toPx() }) /
                 with(density) { 50.dp.toPx() }).coerceIn(0f, 1f)
 
-            // Flush-start cover -> padded rotating SoftShape.COOKIE9 while expanded
+            // Flush-start cover -> padded rotating SoftShape.COOKIE9 rotated strictly in graphicsLayer
             val coverPadStart = (4f * along).dp
             val coverSide = extent * (1f - 0.18f * along)
-            val turnRad = turnPhase.floatValue * (2f * PI.toFloat())
-            val coverShape = remember(along, turnRad) {
+            val coverShape = remember(along) {
                 if (along < 0.02f) {
                     RoundedCornerShape(topStart = 14.dp, bottomStart = 14.dp)
                 } else {
@@ -1115,7 +1160,6 @@ private fun ExpandingQuickPlayTile(
                         shape = SoftShape.ROUND_SQUARE,
                         toShape = SoftShape.COOKIE9,
                         morphFraction = along,
-                        rotationRad = if (along > 0.05f) turnRad else 0f,
                     )
                 }
             }
@@ -1133,6 +1177,9 @@ private fun ExpandingQuickPlayTile(
                         contentDescription = track.title,
                         modifier = Modifier
                             .size(coverSide)
+                            .graphicsLayer {
+                                rotationZ = if (along > 0.05f && isPlaying) turnPhase.floatValue * 360f else 0f
+                            }
                             .clip(coverShape),
                     )
                 }
@@ -1223,7 +1270,7 @@ private fun ExpandingQuickPlayTile(
 }
 
 /**
- * Isolated observer for `playbackPositionMs` so 32ms playback ticks NEVER recompose the Home screen.
+ * Isolated observer for `playbackPositionMs` so playback ticks NEVER recompose the Home screen.
  * Ports Mornye's `ProgressWavePainter` (`stroke = 3.5.dp`, `wavelength = 20.dp`, `taper = 9.dp`,
  * `period = 770ms`, flattening smoothly to straight line when paused).
  */
@@ -1254,14 +1301,16 @@ private fun QuickPlayLiveWaveAndClock(
     }
 
     val reduceMotion = LocalReduceMotion.current
+    val animSpeed = LocalAnimationSpeed.current.coerceIn(0.5f, 2f)
     val swell by animateFloatAsState(
         targetValue = if (isPlaying && !reduceMotion) 1f else 0f,
-        animationSpec = tween(durationMillis = if (reduceMotion) 0 else 260),
+        animationSpec = if (reduceMotion) snap() else tween(durationMillis = (260f / animSpeed).toInt().coerceAtLeast(80)),
         label = "qpWaveSwell",
     )
     val frac = if (trackDurationMs > 0L) {
         (positionMs.toFloat() / trackDurationMs.toFloat()).coerceIn(0f, 1f)
     } else 0f
+    val wavePath = remember { Path() }
 
     Canvas(
         modifier = Modifier
@@ -1305,21 +1354,20 @@ private fun QuickPlayLiveWaveAndClock(
         val phaseAngle = -wavePhase.floatValue * (2f * PI.toFloat())
         var s = sin(phaseAngle)
         var c = cos(phaseAngle)
-        val path = Path().apply {
-            moveTo(left, cy)
-            var x = left
-            while (x < endX) {
-                val near = min(1f, min(x - left, endX - x) / taper).coerceAtLeast(0f)
-                lineTo(x, cy + s * amp * near)
-                val nextS = s * cosStep + c * sinStep
-                c = c * cosStep - s * sinStep
-                s = nextS
-                x += step
-            }
-            lineTo(endX, cy)
+        wavePath.reset()
+        wavePath.moveTo(left, cy)
+        var x = left
+        while (x < endX) {
+            val near = min(1f, min(x - left, endX - x) / taper).coerceAtLeast(0f)
+            wavePath.lineTo(x, cy + s * amp * near)
+            val nextS = s * cosStep + c * sinStep
+            c = c * cosStep - s * sinStep
+            s = nextS
+            x += step
         }
+        wavePath.lineTo(endX, cy)
         drawPath(
-            path = path,
+            path = wavePath,
             color = color,
             style = Stroke(width = strokePx, cap = StrokeCap.Round, join = StrokeJoin.Round),
         )
@@ -1333,8 +1381,8 @@ private fun HomeStagePlaylistCard(
     onClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val plTracks by trackViewModel.getTracksForPlaylist(playlist.id)
-        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val plTracksFlow = remember(playlist.id) { trackViewModel.getTracksForPlaylist(playlist.id) }
+    val plTracks by plTracksFlow.collectAsStateWithLifecycle(initialValue = emptyList())
     val covers = remember(playlist.customArtworkUri, plTracks) {
         resolveMaterialPlaylistCovers(playlist.customArtworkUri, plTracks)
     }

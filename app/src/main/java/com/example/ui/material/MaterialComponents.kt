@@ -28,6 +28,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -133,6 +135,7 @@ import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -171,7 +174,11 @@ fun formatMaterialMs(ms: Long): String {
     val hrs = totalSecs / 3600L
     val mins = (totalSecs % 3600L) / 60L
     val secs = totalSecs % 60L
-    return if (hrs > 0L) "%d:%02d:%02d".format(hrs, mins, secs) else "%d:%02d".format(mins, secs)
+    return if (hrs > 0L) {
+        String.format(java.util.Locale.ROOT, "%d:%02d:%02d", hrs, mins, secs)
+    } else {
+        String.format(java.util.Locale.ROOT, "%d:%02d", mins, secs)
+    }
 }
 
 fun formatMaterialLibraryStats(list: List<Track>): String {
@@ -565,21 +572,25 @@ fun MaterialWavySlider(
     activeColor: Color = MaterialTheme.colorScheme.primary,
     inactiveColor: Color = MaterialTheme.colorScheme.secondaryContainer,
     contentDescriptionLabel: String = "Playback progress",
+    onValueChangeCancelled: () -> Unit = onValueChangeFinished,
 ) {
     val reduceMotion = LocalReduceMotion.current
+    val animSpeed = LocalAnimationSpeed.current.coerceIn(0.5f, 2f)
     var widthPx by remember { mutableFloatStateOf(0f) }
     var isHeld by remember { mutableStateOf(false) }
+    val wavePath = remember { Path() }
 
     val latestOnChange by rememberUpdatedState(onValueChange)
     val latestOnFinished by rememberUpdatedState(onValueChangeFinished)
+    val latestOnCancelled by rememberUpdatedState(onValueChangeCancelled)
 
-    val phaseTransition = rememberInfiniteTransition(label = "matWavePhase")
-    val wavePhase by if (isPlaying && !reduceMotion) {
+    val wavePhaseState = if (isPlaying && !reduceMotion) {
+        val phaseTransition = rememberInfiniteTransition(label = "matWavePhase")
         phaseTransition.animateFloat(
             initialValue = 0f,
             targetValue = (2.0 * PI).toFloat(),
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 1800, easing = LinearEasing),
+                animation = tween(durationMillis = (1800f / animSpeed).toInt().coerceAtLeast(450), easing = LinearEasing),
                 repeatMode = RepeatMode.Restart,
             ),
             label = "matWavePhaseVal",
@@ -588,14 +599,17 @@ fun MaterialWavySlider(
         remember { mutableFloatStateOf(0f) }
     }
 
-    val ampFactor by animateFloatAsState(
+    val ampFactorState = animateFloatAsState(
         targetValue = if (isPlaying && !reduceMotion) 1f else 0f,
-        animationSpec = if (reduceMotion) snap() else tween(250, easing = CubicBezierEasing(0.65f, 0f, 0.35f, 1f)),
+        animationSpec = if (reduceMotion) snap() else tween(
+            durationMillis = (250f / animSpeed).toInt().coerceAtLeast(80),
+            easing = CubicBezierEasing(0.65f, 0f, 0.35f, 1f),
+        ),
         label = "matWaveAmp",
     )
-    val holdFactor by animateFloatAsState(
+    val holdFactorState = animateFloatAsState(
         targetValue = if (isHeld && enabled) 1f else 0f,
-        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.72f, stiffness = 420f),
+        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.72f, stiffness = 420f * animSpeed),
         label = "matWaveHold",
     )
 
@@ -610,53 +624,55 @@ fun MaterialWavySlider(
             .semantics {
                 contentDescription = "$contentDescriptionLabel $pct percent"
                 progressBarRangeInfo = ProgressBarRangeInfo(frac, 0f..1f)
-            }
-            .then(
                 if (enabled) {
-                    Modifier
-                        .pointerInput(Unit) {
-                            detectTapGestures(
-                                onPress = { offset ->
-                                    isHeld = true
-                                    if (widthPx > 0f) {
-                                        latestOnChange((offset.x / widthPx).coerceIn(0f, 1f))
-                                    }
-                                    tryAwaitRelease()
-                                    isHeld = false
-                                    latestOnFinished()
-                                },
-                            )
-                        }
-                        .pointerInput(Unit) {
-                            detectHorizontalDragGestures(
-                                onDragStart = { offset ->
-                                    isHeld = true
-                                    if (widthPx > 0f) {
-                                        latestOnChange((offset.x / widthPx).coerceIn(0f, 1f))
-                                    }
-                                },
-                                onDragEnd = {
-                                    isHeld = false
-                                    latestOnFinished()
-                                },
-                                onDragCancel = {
-                                    isHeld = false
-                                    latestOnFinished()
-                                },
-                                onHorizontalDrag = { change, _ ->
-                                    change.consume()
-                                    if (widthPx > 0f) {
-                                        latestOnChange((change.position.x / widthPx).coerceIn(0f, 1f))
-                                    }
-                                },
-                            )
-                        }
-                } else {
-                    Modifier
+                    setProgress { target ->
+                        val clamped = target.coerceIn(0f, 1f)
+                        latestOnChange(clamped)
+                        latestOnFinished()
+                        true
+                    }
                 }
-            ),
+            }
+            .pointerInput(enabled) {
+                if (!enabled) return@pointerInput
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    down.consume()
+                    val activeId = down.id
+                    var releasedCleanly = false
+                    isHeld = true
+                    try {
+                        if (widthPx > 0f) {
+                            latestOnChange((down.position.x / widthPx).coerceIn(0f, 1f))
+                        }
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == activeId } ?: break
+                            if (!change.pressed) {
+                                releasedCleanly = !change.isConsumed
+                                change.consume()
+                                break
+                            }
+                            change.consume()
+                            if (widthPx > 0f) {
+                                latestOnChange((change.position.x / widthPx).coerceIn(0f, 1f))
+                            }
+                        }
+                    } finally {
+                        isHeld = false
+                        if (releasedCleanly) {
+                            latestOnFinished()
+                        } else {
+                            latestOnCancelled()
+                        }
+                    }
+                }
+            },
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
+            val wavePhase = wavePhaseState.value
+            val ampFactor = ampFactorState.value
+            val holdFactor = holdFactorState.value
             val w = size.width
             val cy = size.height * 0.5f
             val trackH = (4f + 4f * holdFactor).dp.toPx()
@@ -674,26 +690,26 @@ fun MaterialWavySlider(
                 if (effectiveAmp > 0.25f) {
                     val wavelength = 40.dp.toPx()
                     val step = 3.dp.toPx().coerceAtLeast(2f)
-                    val path = Path()
+                    val edgeFadePx = 14.dp.toPx()
+                    wavePath.reset()
                     var x = edgeInset
                     var first = true
                     while (x <= activeEnd) {
-                        // Taper wave to zero near edges and handle gap for clean join
-                        val fadeInEdge = ((x - edgeInset) / 14.dp.toPx()).coerceIn(0f, 1f)
-                        val fadeOutEdge = ((activeEnd - x) / 14.dp.toPx()).coerceIn(0f, 1f)
+                        val fadeInEdge = ((x - edgeInset) / edgeFadePx).coerceIn(0f, 1f)
+                        val fadeOutEdge = ((activeEnd - x) / edgeFadePx).coerceIn(0f, 1f)
                         val env = minOf(fadeInEdge, fadeOutEdge)
                         val y = cy + sin((x / wavelength) * (2.0 * PI) - wavePhase).toFloat() * effectiveAmp * env
                         if (first) {
-                            path.moveTo(x, y)
+                            wavePath.moveTo(x, y)
                             first = false
                         } else {
-                            path.lineTo(x, y)
+                            wavePath.lineTo(x, y)
                         }
                         x += step
                     }
-                    path.lineTo(activeEnd, cy)
+                    wavePath.lineTo(activeEnd, cy)
                     drawPath(
-                        path = path,
+                        path = wavePath,
                         color = activeColor,
                         style = Stroke(width = trackH, cap = StrokeCap.Round),
                     )
@@ -1207,7 +1223,7 @@ fun MaterialTrackRow(
     trailingContent: (@Composable () -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val codecText = track.codec ?: track.mimeType?.substringAfter("audio/")?.uppercase()
+    val codecText = track.codec ?: track.mimeType?.substringAfter("audio/")?.uppercase(java.util.Locale.ROOT)
     val isLossless = codecText?.contains("FLAC", ignoreCase = true) == true ||
         codecText?.contains("ALAC", ignoreCase = true) == true ||
         codecText?.contains("WAV", ignoreCase = true) == true
@@ -1353,32 +1369,45 @@ fun MaterialSoundBars(
     modifier: Modifier = Modifier,
 ) {
     val reduceMotion = LocalReduceMotion.current
-    val transition = rememberInfiniteTransition(label = "matBars")
-    val b0 by if (isPlaying && !reduceMotion) {
-        transition.animateFloat(0.28f, 1.0f, infiniteRepeatable(tween(460), RepeatMode.Reverse), label = "mb0")
+    val animSpeed = LocalAnimationSpeed.current.coerceIn(0.5f, 2f)
+    val bars = if (isPlaying && !reduceMotion) {
+        val transition = rememberInfiniteTransition(label = "matBars")
+        val b0 = transition.animateFloat(
+            0.28f,
+            1.0f,
+            infiniteRepeatable(tween((460f / animSpeed).toInt().coerceAtLeast(180)), RepeatMode.Reverse),
+            label = "mb0",
+        )
+        val b1 = transition.animateFloat(
+            0.95f,
+            0.32f,
+            infiniteRepeatable(tween((380f / animSpeed).toInt().coerceAtLeast(150)), RepeatMode.Reverse),
+            label = "mb1",
+        )
+        val b2 = transition.animateFloat(
+            0.35f,
+            0.88f,
+            infiniteRepeatable(tween((520f / animSpeed).toInt().coerceAtLeast(200)), RepeatMode.Reverse),
+            label = "mb2",
+        )
+        remember(b0, b1, b2) { listOf(b0, b1, b2) }
     } else {
-        remember { mutableFloatStateOf(0.45f) }
-    }
-    val b1 by if (isPlaying && !reduceMotion) {
-        transition.animateFloat(0.95f, 0.32f, infiniteRepeatable(tween(380), RepeatMode.Reverse), label = "mb1")
-    } else {
-        remember { mutableFloatStateOf(0.75f) }
-    }
-    val b2 by if (isPlaying && !reduceMotion) {
-        transition.animateFloat(0.35f, 0.88f, infiniteRepeatable(tween(520), RepeatMode.Reverse), label = "mb2")
-    } else {
-        remember { mutableFloatStateOf(0.35f) }
+        remember { listOf(mutableFloatStateOf(0.45f), mutableFloatStateOf(0.75f), mutableFloatStateOf(0.35f)) }
     }
     Row(
         modifier = modifier.height(16.dp),
         horizontalArrangement = Arrangement.spacedBy(2.5.dp),
         verticalAlignment = Alignment.Bottom,
     ) {
-        listOf(b0, b1, b2).forEach { frac ->
+        bars.forEach { fracState ->
             Box(
                 Modifier
                     .width(3.dp)
-                    .fillMaxHeight(frac.coerceIn(0.2f, 1f))
+                    .fillMaxHeight()
+                    .graphicsLayer {
+                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
+                        scaleY = fracState.value.coerceIn(0.2f, 1f)
+                    }
                     .clip(CircleShape)
                     .background(color),
             )
@@ -1540,7 +1569,11 @@ fun MaterialBlurredBackdrop(
                 val res = Coil.imageLoader(context).execute(req) as? SuccessResult ?: return@runCatching null
                 val src = (res.drawable as? BitmapDrawable)?.bitmap ?: return@runCatching null
                 val scaled = Bitmap.createScaledBitmap(src, 48, 48, true)
-                fastBoxBlur(scaled, radius = 6)
+                try {
+                    fastBoxBlur(scaled, radius = 6)
+                } finally {
+                    if (scaled !== src) scaled.recycle()
+                }
             }.getOrNull()
         }
     }
@@ -1639,6 +1672,7 @@ fun MaterialFastScroller(
             if (itemCount <= 1) 0f else idx.toFloat() / (itemCount - 1).toFloat()
         }
     }
+    val latestListFraction by rememberUpdatedState(listFraction)
     val fraction = if (dragging) dragFraction else listFraction
     val shownIdx = (fraction * (itemCount - 1)).roundToInt().coerceIn(0, (itemCount - 1).coerceAtLeast(0))
     val bubbleLabel = sectionLabelForIndex(shownIdx)
@@ -1650,6 +1684,7 @@ fun MaterialFastScroller(
             .padding(vertical = 8.dp),
     ) {
         val trackH = (maxHeight - 40.dp).coerceAtLeast(1.dp)
+        val latestTrackH by rememberUpdatedState(trackH)
         val thumbY = trackH * fraction
 
         if (dragging && bubbleLabel.isNotBlank()) {
@@ -1678,14 +1713,14 @@ fun MaterialFastScroller(
                 .pointerInput(itemCount, headerOffset) {
                     detectVerticalDragGestures(
                         onDragStart = {
-                            dragFraction = listFraction
+                            dragFraction = latestListFraction
                             dragging = true
                         },
                         onDragEnd = { dragging = false },
                         onDragCancel = { dragging = false },
                         onVerticalDrag = { change, dragAmount ->
                             change.consume()
-                            val parentH = trackH.toPx().coerceAtLeast(1f)
+                            val parentH = latestTrackH.toPx().coerceAtLeast(1f)
                             val f = (dragFraction + dragAmount / parentH).coerceIn(0f, 1f)
                             dragFraction = f
                             val target = headerOffset + (f * (itemCount - 1)).roundToInt()

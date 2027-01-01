@@ -1,6 +1,7 @@
 package com.example.data
 
 import android.content.Context
+import androidx.core.content.edit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -18,8 +19,10 @@ data class LocalProfile(
 )
 
 class ProfileManager(context: Context) {
-    private val prefs = context.getSharedPreferences("profiles", Context.MODE_PRIVATE)
-    
+    private val appContext = context.applicationContext ?: context
+    private val prefs = appContext.getSharedPreferences("profiles", Context.MODE_PRIVATE)
+    private val lock = Any()
+
     private val _profiles = MutableStateFlow(loadProfiles())
     val profiles: StateFlow<List<LocalProfile>> = _profiles.asStateFlow()
 
@@ -30,46 +33,53 @@ class ProfileManager(context: Context) {
 
     fun activeProfile(): LocalProfile? = _profiles.value.firstOrNull { it.id == _activeProfileId.value }
 
-    fun addProfile(name: String): LocalProfile {
+    fun addProfile(name: String): LocalProfile = synchronized(lock) {
         val profile = LocalProfile(
             id = UUID.randomUUID().toString(),
             name = name.trim().ifBlank { "Profile" }
         )
         val next = _profiles.value + profile
         saveProfiles(next)
-        return profile
+        profile
     }
 
-    fun setActive(id: String) {
-        if (_profiles.value.none { it.id == id }) return
-        prefs.edit().putString("active_profile", id).apply()
+    fun setActive(id: String) = synchronized(lock) {
+        if (_profiles.value.none { it.id == id }) return@synchronized
+        prefs.edit { putString("active_profile", id) }
         _activeProfileId.value = id
     }
 
-    fun rename(id: String, name: String) {
+    fun rename(id: String, name: String) = synchronized(lock) {
         val cleaned = name.trim()
-        if (cleaned.isBlank()) return
+        if (cleaned.isBlank()) return@synchronized
         saveProfiles(_profiles.value.map { if (it.id == id) it.copy(name = cleaned) else it })
     }
 
-    fun remove(id: String): Boolean {
-        if (_profiles.value.size <= 1) return false
+    fun remove(id: String): Boolean = synchronized(lock) {
+        if (_profiles.value.size <= 1) return@synchronized false
         val next = _profiles.value.filterNot { it.id == id }
         saveProfiles(next)
-        if (_activeProfileId.value == id) { setActive(next.first().id) }
-        return true
+        if (_activeProfileId.value == id) {
+            val fallbackId = next.first().id
+            prefs.edit { putString("active_profile", fallbackId) }
+            _activeProfileId.value = fallbackId
+        }
+        true
     }
 
-    private fun ensureDefaultProfile() {
+    private fun ensureDefaultProfile() = synchronized(lock) {
         if (_profiles.value.isNotEmpty()) {
-            if (_activeProfileId.value == null) {
-                setActive(_profiles.value.first().id)
+            if (_activeProfileId.value == null || _profiles.value.none { it.id == _activeProfileId.value }) {
+                val firstId = _profiles.value.first().id
+                prefs.edit { putString("active_profile", firstId) }
+                _activeProfileId.value = firstId
             }
-            return
+            return@synchronized
         }
         val profile = LocalProfile(id = UUID.randomUUID().toString(), name = "Local profile")
         saveProfiles(listOf(profile))
-        setActive(profile.id)
+        prefs.edit { putString("active_profile", profile.id) }
+        _activeProfileId.value = profile.id
     }
 
     private fun saveProfiles(profiles: List<LocalProfile>) {
@@ -82,7 +92,7 @@ class ProfileManager(context: Context) {
                 put("createdAt", it.createdAt)
             })
         }
-        prefs.edit().putString("profiles", array.toString()).apply()
+        prefs.edit { putString("profiles", array.toString()) }
         _profiles.value = profiles
     }
 
@@ -90,14 +100,21 @@ class ProfileManager(context: Context) {
         val raw = prefs.getString("profiles", null) ?: return emptyList()
         return runCatching {
             val array = JSONArray(raw)
-            List(array.length()) { index ->
-                val item = array.getJSONObject(index)
-                LocalProfile(
-                    id = item.getString("id"),
-                    name = item.getString("name"),
-                    avatarUri = item.optString("avatarUri").takeIf { it.isNotBlank() },
-                    createdAt = item.optLong("createdAt", System.currentTimeMillis())
-                )
+            buildList(array.length()) {
+                for (index in 0 until array.length()) {
+                    val item = array.optJSONObject(index) ?: continue
+                    val id = item.optString("id", "")
+                    val name = item.optString("name", "")
+                    if (id.isBlank() || name.isBlank()) continue
+                    add(
+                        LocalProfile(
+                            id = id,
+                            name = name,
+                            avatarUri = item.optString("avatarUri").takeIf { it.isNotBlank() },
+                            createdAt = item.optLong("createdAt", System.currentTimeMillis())
+                        )
+                    )
+                }
             }
         }.getOrDefault(emptyList())
     }

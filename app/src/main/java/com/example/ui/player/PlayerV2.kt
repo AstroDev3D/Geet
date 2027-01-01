@@ -244,11 +244,11 @@ fun PlayerV2(
     val currentTrack by trackViewModel.currentTrack.collectAsStateWithLifecycle()
     val track = currentTrack ?: return
     val isPlaying by trackViewModel.isPlaying.collectAsStateWithLifecycle(initialValue = false)
-    val positionMs by trackViewModel.playbackPositionMs.collectAsStateWithLifecycle(initialValue = 0L)
     val queue by trackViewModel.queue.collectAsStateWithLifecycle(initialValue = emptyList())
     val shuffle by trackViewModel.isShuffleEnabled.collectAsStateWithLifecycle(initialValue = false)
     val repeatMode by trackViewModel.repeatMode.collectAsStateWithLifecycle(initialValue = RepeatMode.OFF)
     val crossfade by trackViewModel.useCrossfade.collectAsStateWithLifecycle(initialValue = false)
+    val v2LyricsState by trackViewModel.activeLyricsState.collectAsStateWithLifecycle()
 
     var mode by rememberSaveable { mutableStateOf(PearPanelMode.Artwork) }
     var lyricsFull by rememberSaveable { mutableStateOf(false) }
@@ -256,6 +256,10 @@ fun PlayerV2(
 
     val menuController = rememberPlayerMenuController()
     val playerBackdrop = rememberGlassBackdrop()
+    val layoutRegistry = LocalPlayerLayoutRegistry.current
+    DisposableEffect(layoutRegistry) {
+        onDispose { layoutRegistry?.clearFullBounds() }
+    }
 
     val addToPlaylistTrack by trackViewModel.showAddToPlaylistTrack.collectAsStateWithLifecycle(initialValue = null)
     addToPlaylistTrack?.let { target ->
@@ -270,8 +274,11 @@ fun PlayerV2(
     val view = LocalView.current
     val scope = rememberCoroutineScope()
     val palette = rememberPearArtworkPalette(track.coverUrl)
+    val screenTravelPx = remember(context) {
+        context.resources.displayMetrics.heightPixels.toFloat().coerceAtLeast(600f)
+    }
 
-    val audioManager = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
+    val audioManager = remember(context) { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
     var volume by remember {
         val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
         mutableFloatStateOf(audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) / max.toFloat())
@@ -318,7 +325,7 @@ fun PlayerV2(
         }
     }
 
-    val codecText = track.codec ?: track.mimeType?.substringAfter("audio/")?.uppercase()
+    val codecText = track.codec ?: track.mimeType?.substringAfter("audio/")?.uppercase(java.util.Locale.ROOT)
     val qualityBadge = when {
         codecText?.contains("FLAC", ignoreCase = true) == true -> "LOSSLESS · FLAC"
         codecText?.contains("ALAC", ignoreCase = true) == true -> "LOSSLESS · ALAC"
@@ -326,7 +333,8 @@ fun PlayerV2(
         else -> null
     }
 
-    val hasLyrics = !track.lyrics.isNullOrBlank()
+    val v2Loaded = v2LyricsState as? LyricsUiState.Loaded
+    val hasLyrics = !track.lyrics.isNullOrBlank() || !(v2Loaded?.rawText.isNullOrBlank())
     val toggleFavorite = {
         runCatching { view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY) }
         trackViewModel.toggleFavorite(track)
@@ -351,7 +359,7 @@ fun PlayerV2(
                     state = rememberDraggableState { delta ->
                         if (sheetState != null) {
                             if (delta > 0f || sheetState.progress < 1f) {
-                                sheetState.onDragDelta(delta, totalTravelPx = 1500f)
+                                sheetState.onDragDelta(delta, totalTravelPx = screenTravelPx)
                             }
                         } else {
                             scope.launch {
@@ -445,13 +453,12 @@ fun PlayerV2(
                                         Spacer(Modifier.width(10.dp))
                                     }
                                 }
-                                val v2LyricsState by trackViewModel.activeLyricsState.collectAsStateWithLifecycle()
-                                val v2Loaded = v2LyricsState as? LyricsUiState.Loaded
+                                val posMs by trackViewModel.playbackPositionMs.collectAsStateWithLifecycle(initialValue = 0L)
                                 PearLyricsPanel(
                                     rawLyrics = v2Loaded?.rawText ?: track.lyrics,
                                     sourceLabel = v2Loaded?.sourceLabel,
                                     isLoading = v2LyricsState is LyricsUiState.Loading,
-                                    positionMs = positionMs,
+                                    positionMs = posMs,
                                     isPlaying = isPlaying,
                                     trackTitle = track.title,
                                     trackArtist = track.artist,
@@ -481,8 +488,9 @@ fun PlayerV2(
                     ) {
                         Column {
                             Spacer(Modifier.height(22.dp))
+                            val posMs by trackViewModel.playbackPositionMs.collectAsStateWithLifecycle(initialValue = 0L)
                             PearScrubber(
-                                positionMs = positionMs,
+                                positionMs = posMs,
                                 durationMs = track.durationMs,
                                 badge = qualityBadge,
                                 onSeek = { trackViewModel.seekToMs(it) },
@@ -595,6 +603,22 @@ fun PlayerV2(
     }
 }
 
+private fun canonicalArtworkModelAndKey(coverUrl: String?): Pair<Any, String>? {
+    val raw = coverUrl?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    return when {
+        raw.startsWith("file://") -> {
+            val path = runCatching { android.net.Uri.parse(raw).path }.getOrNull() ?: raw.removePrefix("file://")
+            val file = java.io.File(path)
+            file to file.absolutePath
+        }
+        raw.startsWith("/") -> {
+            val file = java.io.File(raw)
+            file to file.absolutePath
+        }
+        else -> raw to raw
+    }
+}
+
 @Composable
 private fun PearFullBleedArtwork(
     coverUrl: String?,
@@ -604,28 +628,31 @@ private fun PearFullBleedArtwork(
 ) {
     val sharpAlpha by animateFloatAsState(if (sharp) 1f else 0f, tween(420), label = "pearSharp")
     val context = LocalContext.current
+    val modelAndKey = remember(coverUrl) { canonicalArtworkModelAndKey(coverUrl) }
+    val model = modelAndKey?.first
+    val cacheKey = modelAndKey?.second
     val url = coverUrl?.takeIf { it.isNotBlank() }
-    val backdrop = remember(url, context) {
-        url?.let {
+    val backdrop = remember(model, cacheKey, context) {
+        model?.let {
             ImageRequest.Builder(context)
                 .data(it)
                 .size(544)
-                .memoryCacheKey("pear-prog-$it")
-                .diskCacheKey("pear-prog-$it")
-                .placeholderMemoryCacheKey(it)
+                .memoryCacheKey("pear-prog-$cacheKey")
+                .diskCacheKey("pear-prog-$cacheKey")
+                .placeholderMemoryCacheKey(cacheKey)
                 .crossfade(false)
                 .allowHardware(false)
                 .transformations(ProgressiveArtTransformation(PearCoverAspect))
                 .build()
         }
     }
-    val sharpRequest = remember(url, context) {
-        url?.let {
+    val sharpRequest = remember(model, cacheKey, context) {
+        model?.let {
             ImageRequest.Builder(context)
                 .data(it)
-                .memoryCacheKey(it)
-                .diskCacheKey(it)
-                .placeholderMemoryCacheKey(it)
+                .memoryCacheKey(cacheKey)
+                .diskCacheKey(cacheKey)
+                .placeholderMemoryCacheKey(cacheKey)
                 .crossfade(false)
                 .build()
         }
@@ -805,7 +832,7 @@ private fun formatSpeedLabel(speed: Float): String {
         kotlin.math.abs(speed - 1.25f) < 0.01f -> "1.25"
         kotlin.math.abs(speed - 1.5f) < 0.01f -> "1.5"
         kotlin.math.abs(speed - 2.0f) < 0.01f -> "2.0"
-        else -> "%.2f".format(speed).trimEnd('0').trimEnd('.')
+        else -> String.format(java.util.Locale.ROOT, "%.2f", speed).trimEnd('0').trimEnd('.')
     }
 }
 
@@ -1327,13 +1354,16 @@ internal fun PearLyricsPanel(
     val active = lines.indexOfLast { it.startTimeMs <= smoothPos + 300L }
     val listState = rememberLazyListState()
     val dragged by listState.interactionSource.collectIsDraggedAsState()
-    var lastUserScroll by remember { mutableLongStateOf(0L) }
+    var lastUserScroll by remember(rawLyrics) { mutableLongStateOf(0L) }
+    val reduceMotion = com.example.ui.utils.LocalReduceMotion.current
     LaunchedEffect(dragged) { if (dragged) lastUserScroll = System.currentTimeMillis() }
 
-    LaunchedEffect(active) {
+    LaunchedEffect(active, reduceMotion) {
         if (active >= 0 && System.currentTimeMillis() - lastUserScroll > 3000L) {
             val viewport = listState.layoutInfo.viewportSize.height
-            listState.animateScrollToItem(active, scrollOffset = -(viewport * 0.22f).toInt())
+            val offset = -(viewport * 0.22f).toInt()
+            if (reduceMotion) listState.scrollToItem(active, scrollOffset = offset)
+            else listState.animateScrollToItem(active, scrollOffset = offset)
         }
     }
 
@@ -1350,11 +1380,11 @@ internal fun PearLyricsPanel(
                     i < active -> 0.42f
                     else -> 0.58f
                 },
-                tween(350),
+                tween(if (reduceMotion) 0 else 350),
                 label = "pearLa",
             )
             val scale by animateFloatAsState(
-                if (isActive) 1f else 0.95f,
+                if (isActive || reduceMotion) 1f else 0.95f,
                 spring(stiffness = Spring.StiffnessLow),
                 label = "pearLs",
             )
@@ -1367,7 +1397,7 @@ internal fun PearLyricsPanel(
                         scaleY = scale
                         this.transformOrigin = transformOrigin
                     }
-                    .pointerInput(i) {
+                    .pointerInput(lines, i) {
                         detectTapGestures(
                             onTap = { onSeek(line.startTimeMs) },
                             onLongPress = {
@@ -1417,6 +1447,8 @@ internal fun PearLyricsPanel(
     }
 }
 
+private val PEAR_WORD_REGEX = Regex("""\S+\s*""")
+
 private fun enhancedWordKaraoke(line: SyncedLyricLine, posMs: Long): AnnotatedString =
     buildAnnotatedString {
         line.words.forEach { word ->
@@ -1430,7 +1462,7 @@ private fun enhancedWordKaraoke(line: SyncedLyricLine, posMs: Long): AnnotatedSt
     }
 
 private fun pearKaraoke(text: String, start: Long, end: Long, pos: Long): AnnotatedString {
-    val words = Regex("""\S+\s*""").findAll(text).map { it.value }.toList()
+    val words = PEAR_WORD_REGEX.findAll(text).map { it.value }.toList()
     val total = words.sumOf { it.trim().length.coerceAtLeast(1) }.coerceAtLeast(1)
     val singMs = ((end - start) * 0.85f).coerceIn(600f, 9000f)
     val t = ((pos - start) / singMs).coerceIn(0f, 1f) * total
@@ -1479,6 +1511,14 @@ internal fun PearQueuePanel(
     val haptic = LocalHapticFeedback.current
     val rowPx = with(LocalDensity.current) { PearQueueRowHeight.toPx() }
     var undo by remember { mutableStateOf<Pair<Int, Track>?>(null) }
+    val queueKeys = remember(queue) {
+        val counts = HashMap<Int, Int>(queue.size)
+        queue.map { track ->
+            val occ = (counts[track.id] ?: 0) + 1
+            counts[track.id] = occ
+            "${track.id}#$occ"
+        }
+    }
 
     LaunchedEffect(undo) {
         if (undo != null) {
@@ -1490,6 +1530,7 @@ internal fun PearQueuePanel(
     var dragFrom by remember { mutableIntStateOf(-1) }
     var dragOffset by remember { mutableFloatStateOf(0f) }
     val latestQueue by rememberUpdatedState(queue)
+    val latestQueueKeys by rememberUpdatedState(queueKeys)
     val listState = rememberLazyListState()
     var dragStartTop by remember { mutableFloatStateOf(0f) }
     var scrolledSince by remember { mutableFloatStateOf(0f) }
@@ -1567,8 +1608,8 @@ internal fun PearQueuePanel(
                 modifier = Modifier.fillMaxSize().pearFadingEdges(),
                 contentPadding = PaddingValues(bottom = 24.dp),
             ) {
-                itemsIndexed(queue, key = { i, t -> "${t.id}-$i" }) { pos, item ->
-                    val lockKey = "${item.id}-$pos"
+                itemsIndexed(queue, key = { i, t -> queueKeys.getOrNull(i) ?: "${t.id}#$i" }) { pos, item ->
+                    val lockKey = queueKeys.getOrNull(pos) ?: "${item.id}#$pos"
                     val isLocked = lockedKeys.contains(lockKey)
                     val isDragged = pos == dragFrom
                     val pinnable = LocalPinnableContainer.current
@@ -1603,11 +1644,11 @@ internal fun PearQueuePanel(
                                 },
                             onClick = { trackViewModel.playTrack(item) },
                             onToggleLock = { trackViewModel.toggleQueueItemLock(lockKey) },
-                            handle = Modifier.pointerInput(item.id, pos, queue.size, isLocked) {
+                            handle = Modifier.pointerInput(lockKey, pos, queue.size, isLocked) {
                                 if (isLocked) return@pointerInput
                                 detectDragGestures(
                                     onDragStart = {
-                                        val rowKey = "${item.id}-$pos"
+                                        val rowKey = latestQueueKeys.getOrNull(pos) ?: lockKey
                                         dragStartTop = listState.layoutInfo.visibleItemsInfo
                                             .firstOrNull { it.key == rowKey }?.offset?.toFloat() ?: 0f
                                         scrolledSince = 0f
@@ -1760,13 +1801,20 @@ private fun PearSwipeToRemove(
     val density = LocalDensity.current
     val revealPx = with(density) { 92.dp.toPx() }
     var widthPx by remember { mutableFloatStateOf(1f) }
+    var removing by remember { mutableStateOf(false) }
     val remove by rememberUpdatedState(onRemove)
 
     fun commitRemove() {
+        if (removing) return
+        removing = true
         scope.launch {
-            offset.animateTo(-widthPx, tween(200))
-            remove()
-            offset.snapTo(0f)
+            try {
+                offset.animateTo(-widthPx, tween(200))
+                remove()
+            } finally {
+                offset.snapTo(0f)
+                removing = false
+            }
         }
     }
 
@@ -1778,6 +1826,7 @@ private fun PearSwipeToRemove(
                 if (!enabled) return@pointerInput
                 detectHorizontalDragGestures(
                     onDragEnd = {
+                        if (removing) return@detectHorizontalDragGestures
                         val dx = -offset.value
                         when {
                             dx > widthPx * 0.5f -> commitRemove()
@@ -1785,8 +1834,11 @@ private fun PearSwipeToRemove(
                             else -> scope.launch { offset.animateTo(0f, spring(dampingRatio = 0.8f)) }
                         }
                     },
-                    onDragCancel = { scope.launch { offset.animateTo(0f) } },
+                    onDragCancel = {
+                        if (!removing) scope.launch { offset.animateTo(0f) }
+                    },
                 ) { change, dragAmount ->
+                    if (removing) return@detectHorizontalDragGestures
                     change.consume()
                     scope.launch { offset.snapTo((offset.value + dragAmount).coerceIn(-widthPx, 0f)) }
                 }
@@ -1801,7 +1853,7 @@ private fun PearSwipeToRemove(
                     .height(PearQueueRowHeight - 8.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .background(Color(0xFFFF453A))
-                    .clickable { commitRemove() },
+                    .clickable(enabled = !removing) { commitRemove() },
                 contentAlignment = Alignment.Center,
             ) {
                 if (revealed > revealPx * 0.6f) {
@@ -1809,7 +1861,7 @@ private fun PearSwipeToRemove(
                 }
             }
         }
-        Box(Modifier.offset { IntOffset(offset.value.roundToInt(), 0) }) { content() }
+        Box(Modifier.graphicsLayer { translationX = offset.value }) { content() }
     }
 }
 
@@ -1863,36 +1915,51 @@ private fun PearQueueRow(
 
 // ----------------------------------------------------------------- Helpers
 
+private val pearPaletteCache = android.util.LruCache<String, PearArtworkPalette>(24)
+
 @Composable
 private fun rememberPearArtworkPalette(coverUrl: String?): PearArtworkPalette {
     val context = LocalContext.current
     var target by remember { mutableStateOf(DefaultPearPalette) }
-    val url = coverUrl?.takeIf { it.isNotBlank() }
+    val modelAndKey = remember(coverUrl) { canonicalArtworkModelAndKey(coverUrl) }
+    val cacheKey = modelAndKey?.second
 
-    LaunchedEffect(url) {
-        if (url == null) {
+    LaunchedEffect(cacheKey, modelAndKey) {
+        if (modelAndKey == null) {
             target = DefaultPearPalette
+            return@LaunchedEffect
+        }
+        pearPaletteCache.get(cacheKey)?.let {
+            target = it
             return@LaunchedEffect
         }
         val bitmap = withContext(Dispatchers.IO) {
             runCatching {
                 val request = ImageRequest.Builder(context)
-                    .data(url)
+                    .data(modelAndKey.first)
                     .size(96)
                     .allowHardware(false)
                     .build()
                 ((Coil.imageLoader(context).execute(request) as? SuccessResult)?.drawable as? BitmapDrawable)?.bitmap
             }.getOrNull()
-        } ?: return@LaunchedEffect
-        val p = withContext(Dispatchers.Default) { Palette.from(bitmap).maximumColorCount(16).generate() }
-        val dominant = Color(p.getDominantColor(0xFF3A3A3C.toInt()))
-        val vibrant = Color(p.getVibrantColor(p.getLightVibrantColor(dominant.toArgb())))
-        val deep = Color(p.getDarkMutedColor(p.getDarkVibrantColor(0xFF111113.toInt())))
-        target = PearArtworkPalette(
-            top = dominant.darkenTo(0.36f),
-            bottom = deep.darkenTo(0.10f),
-            tint = lerp(vibrant, Color.White, 0.60f),
-        )
+        }
+        if (bitmap == null) {
+            target = DefaultPearPalette
+            return@LaunchedEffect
+        }
+        val computed = withContext(Dispatchers.Default) {
+            val p = Palette.from(bitmap).maximumColorCount(16).generate()
+            val dominant = Color(p.getDominantColor(0xFF3A3A3C.toInt()))
+            val vibrant = Color(p.getVibrantColor(p.getLightVibrantColor(dominant.toArgb())))
+            val deep = Color(p.getDarkMutedColor(p.getDarkVibrantColor(0xFF111113.toInt())))
+            PearArtworkPalette(
+                top = dominant.darkenTo(0.36f),
+                bottom = deep.darkenTo(0.10f),
+                tint = lerp(vibrant, Color.White, 0.60f),
+            )
+        }
+        pearPaletteCache.put(cacheKey, computed)
+        target = computed
     }
 
     val spec = tween<Color>(900)

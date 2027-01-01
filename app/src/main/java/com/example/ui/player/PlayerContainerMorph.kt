@@ -110,7 +110,6 @@ fun BottomSheetPlayer(
                     ambientShadowColor = Color.Black.copy(alpha = 0.45f * containerAlpha)
                     spotShadowColor = Color.Black.copy(alpha = 0.65f * containerAlpha)
                 }
-                .clip(containerShape)
                 .then(
                     if (borderAlpha > 0.01f) {
                         Modifier.border(0.8.dp, Color.White.copy(alpha = borderAlpha), containerShape)

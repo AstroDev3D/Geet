@@ -2,17 +2,25 @@ package com.example.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.example.BuildConfig
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.security.MessageDigest
 import java.util.Locale
+import kotlin.coroutines.resume
 import kotlin.math.abs
 
 /**
@@ -38,31 +46,34 @@ data class LyricsFetchOptions(
 /**
  * Lifecycle-safe, offline-caching online lyrics repository supporting:
  * 0. Local embedded lyrics (`track.lyrics`) or matching `.lrc` sidecar file
- * 1. Persistent SharedPreferences cache keyed by track ID + normalized title/artist
+ * 1. Bounded file cache under `cacheDir/lyrics` (evicts oldest beyond [MAX_CACHE_ENTRIES])
  * 2. Zarz-LRC (`https://api.zarz.moe/apple-music/lyrics?id=<id>&v=1` via Apple Music web catalog JWT)
  * 3. LRCLIB (`https://lrclib.net/api/get` with `/api/search` fallback)
  * 4. LyricsPlus (`lyricsplus.prjktla.my.id` with `lyricsplus.binimum.org` fallback)
  */
 class OnlineLyricsRepository(context: Context) {
 
-    private val prefs: SharedPreferences =
-        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext ?: context
+    private val cacheDir = File(appContext.cacheDir, CACHE_DIR_NAME)
+    private val legacyPrefs: SharedPreferences =
+        appContext.getSharedPreferences(LEGACY_PREFS_NAME, Context.MODE_PRIVATE)
 
     @Volatile
     private var cachedAppleToken: String? = null
 
-    private val tokenLock = Any()
+    private val tokenMutex = Mutex()
+    private val cacheLock = Any()
 
     /**
      * Resolves lyrics following strict priority:
-     * local embedded / sidecar `.lrc` -> persistent cache -> online providers (if enabled).
+     * local embedded / sidecar `.lrc` -> bounded disk cache -> online providers (if enabled).
      */
     suspend fun resolveLyrics(
         track: Track,
         options: LyricsFetchOptions,
     ): ResolvedLyrics? = withContext(Dispatchers.IO) {
         // Priority 0: local embedded lyrics
-        track.lyrics?.trim()?.takeIf { it.isNotEmpty() }?.let { local ->
+        track.lyrics?.trim()?.removePrefix("\uFEFF")?.trim()?.takeIf { it.isNotEmpty() }?.let { local ->
             return@withContext ResolvedLyrics(
                 rawText = local,
                 sourceLabel = "Embedded",
@@ -101,8 +112,15 @@ class OnlineLyricsRepository(context: Context) {
         var bestUnsyncedFallback: ResolvedLyrics? = null
         for (provider in providers) {
             currentCoroutineContext().ensureActive()
-            val candidate = runCatching { provider() }.getOrNull()
+            val candidate = try {
+                provider()
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Exception) {
+                null
+            }
             if (candidate != null && candidate.rawText.isNotBlank()) {
+                currentCoroutineContext().ensureActive()
                 if (!options.preferSynced || candidate.isSynced) {
                     writeToCache(cacheKey, candidate)
                     return@withContext candidate
@@ -114,6 +132,7 @@ class OnlineLyricsRepository(context: Context) {
         }
 
         bestUnsyncedFallback?.let {
+            currentCoroutineContext().ensureActive()
             writeToCache(cacheKey, it)
             return@withContext it
         }
@@ -121,22 +140,31 @@ class OnlineLyricsRepository(context: Context) {
     }
 
     fun clearCache() {
-        prefs.edit().clear().apply()
-        synchronized(tokenLock) {
-            cachedAppleToken = null
+        synchronized(cacheLock) {
+            runCatching { cacheDir.deleteRecursively() }
         }
+        runCatching { legacyPrefs.edit().clear().apply() }
+        cachedAppleToken = null
     }
 
-    fun cachedEntryCount(): Int {
-        return prefs.all.keys.count { it.startsWith(CACHE_PREFIX) }
+    fun cachedEntryCount(): Int = synchronized(cacheLock) {
+        cacheDir.listFiles()?.count { it.isFile && it.name.endsWith(".json") } ?: 0
     }
 
-    private fun readFromCache(cacheKey: String): ResolvedLyrics? {
-        val rawJson = prefs.getString(CACHE_PREFIX + cacheKey, null) ?: return null
+    private fun cacheFileForKey(cacheKey: String): File {
+        val digest = MessageDigest.getInstance("SHA-256").digest(cacheKey.toByteArray(Charsets.UTF_8))
+        val name = digest.take(16).joinToString("") { "%02x".format(Locale.ROOT, it) }
+        return File(cacheDir, "$name.json")
+    }
+
+    private fun readFromCache(cacheKey: String): ResolvedLyrics? = synchronized(cacheLock) {
+        val file = cacheFileForKey(cacheKey)
+        if (!file.isFile || file.length() !in 1L..MAX_RESPONSE_BYTES.toLong()) return null
         return runCatching {
-            val obj = JSONObject(rawJson)
-            val text = obj.optString("text").trim()
+            val obj = JSONObject(file.readText(Charsets.UTF_8))
+            val text = obj.optString("text").removePrefix("\uFEFF").trim()
             if (text.isEmpty()) return@runCatching null
+            file.setLastModified(System.currentTimeMillis())
             ResolvedLyrics(
                 rawText = text,
                 sourceLabel = obj.optString("source", "Cached"),
@@ -145,13 +173,28 @@ class OnlineLyricsRepository(context: Context) {
         }.getOrNull()
     }
 
-    private fun writeToCache(cacheKey: String, resolved: ResolvedLyrics) {
-        val payload = JSONObject()
-            .put("text", resolved.rawText)
-            .put("source", resolved.sourceLabel)
-            .put("synced", resolved.isSynced)
-            .put("savedAt", System.currentTimeMillis())
-        prefs.edit().putString(CACHE_PREFIX + cacheKey, payload.toString()).apply()
+    private fun writeToCache(cacheKey: String, resolved: ResolvedLyrics) = synchronized(cacheLock) {
+        runCatching {
+            if (!cacheDir.exists() && !cacheDir.mkdirs()) return@runCatching
+            val file = cacheFileForKey(cacheKey)
+            val tmp = File(cacheDir, "${file.name}.tmp")
+            val payload = JSONObject()
+                .put("text", resolved.rawText)
+                .put("source", resolved.sourceLabel)
+                .put("synced", resolved.isSynced)
+                .put("savedAt", System.currentTimeMillis())
+            tmp.writeText(payload.toString(), Charsets.UTF_8)
+            if (!tmp.renameTo(file)) {
+                tmp.copyTo(file, overwrite = true)
+                tmp.delete()
+            }
+            val files = cacheDir.listFiles()?.filter { it.isFile && it.name.endsWith(".json") }.orEmpty()
+            if (files.size > MAX_CACHE_ENTRIES) {
+                files.sortedBy { it.lastModified() }
+                    .take(files.size - MAX_CACHE_ENTRIES)
+                    .forEach { it.delete() }
+            }
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -168,7 +211,7 @@ class OnlineLyricsRepository(context: Context) {
         val token = getAppleWebToken() ?: return null
         var searchResult = searchAppleSongId(token, query, title, artist, durationSec)
         if (searchResult.unauthorized) {
-            synchronized(tokenLock) {
+            tokenMutex.withLock {
                 if (cachedAppleToken == token) {
                     cachedAppleToken = null
                 }
@@ -197,24 +240,25 @@ class OnlineLyricsRepository(context: Context) {
         )
     }
 
-    private fun getAppleWebToken(): String? {
+    private suspend fun getAppleWebToken(): String? {
         cachedAppleToken?.takeIf { it.isNotBlank() }?.let { return it }
-        synchronized(tokenLock) {
-            cachedAppleToken?.takeIf { it.isNotBlank() }?.let { return it }
+        return tokenMutex.withLock {
+            cachedAppleToken?.takeIf { it.isNotBlank() }?.let { return@withLock it }
             val page = httpGet(
                 url = "https://beta.music.apple.com",
                 headers = mapOf("User-Agent" to BROWSER_UA),
-            ) ?: return null
-            if (page.code != 200) return null
-            val indexPath = extractAppleIndexPath(page.body) ?: return null
+            ) ?: return@withLock null
+            if (page.code != 200) return@withLock null
+            val indexPath = extractAppleIndexPath(page.body) ?: return@withLock null
+            currentCoroutineContext().ensureActive()
             val script = httpGet(
                 url = "https://beta.music.apple.com$indexPath",
                 headers = mapOf("User-Agent" to BROWSER_UA),
-            ) ?: return null
-            if (script.code != 200) return null
-            val token = extractAppleTokenFromJs(script.body) ?: return null
+            ) ?: return@withLock null
+            if (script.code != 200) return@withLock null
+            val token = extractAppleTokenFromJs(script.body) ?: return@withLock null
             cachedAppleToken = token
-            return token
+            token
         }
     }
 
@@ -223,7 +267,7 @@ class OnlineLyricsRepository(context: Context) {
         val unauthorized: Boolean = false,
     )
 
-    private fun searchAppleSongId(
+    private suspend fun searchAppleSongId(
         token: String,
         query: String,
         title: String,
@@ -324,38 +368,66 @@ class OnlineLyricsRepository(context: Context) {
 
     private data class HttpResponse(val code: Int, val body: String)
 
-    private fun httpGet(url: String, headers: Map<String, String>): HttpResponse? {
-        var conn: HttpURLConnection? = null
-        return try {
-            conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = TIMEOUT_MS
-                readTimeout = TIMEOUT_MS
-                instanceFollowRedirects = true
-                for ((k, v) in headers) setRequestProperty(k, v)
+    private suspend fun httpGet(url: String, headers: Map<String, String>): HttpResponse? =
+        suspendCancellableCoroutine { cont ->
+            var conn: HttpURLConnection? = null
+            cont.invokeOnCancellation {
+                runCatching { conn?.disconnect() }
             }
-            val code = conn.responseCode
-            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-            HttpResponse(code, body)
-        } catch (_: Throwable) {
-            null
-        } finally {
-            conn?.disconnect()
+            val result = try {
+                conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = TIMEOUT_MS
+                    readTimeout = TIMEOUT_MS
+                    instanceFollowRedirects = true
+                    for ((k, v) in headers) setRequestProperty(k, v)
+                }
+                val code = conn.responseCode
+                val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                val body = stream?.use { readBoundedUtf8(it, MAX_RESPONSE_BYTES) }.orEmpty()
+                HttpResponse(code, body)
+            } catch (_: Exception) {
+                null
+            } finally {
+                runCatching { conn?.disconnect() }
+            }
+            if (cont.isActive) cont.resume(result)
         }
+
+    private fun readBoundedUtf8(input: java.io.InputStream, maxBytes: Int): String {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val read = input.read(buf)
+            if (read < 0) break
+            val allowed = minOf(read, maxBytes - total)
+            if (allowed > 0) {
+                out.write(buf, 0, allowed)
+                total += allowed
+            }
+            if (total >= maxBytes) break
+        }
+        return out.toString(Charsets.UTF_8.name())
     }
 
     companion object {
-        private const val PREFS_NAME = "geet_online_lyrics_cache"
-        private const val CACHE_PREFIX = "track_"
+        private const val CACHE_DIR_NAME = "lyrics"
+        private const val LEGACY_PREFS_NAME = "geet_online_lyrics_cache"
+        private const val MAX_CACHE_ENTRIES = 200
+        private const val MAX_RESPONSE_BYTES = 2 * 1024 * 1024
         private const val TIMEOUT_MS = 10_000
         private const val BROWSER_UA =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
-        private const val GEET_USER_AGENT = "GEET-Android/2.9.1 (https://github.com/AstroDev3D/Geet)"
+        private val GEET_USER_AGENT: String
+            get() = "GEET-Android/${BuildConfig.VERSION_NAME} (https://github.com/AstroDev3D/Geet)"
 
         private val APPLE_INDEX_REGEX = Regex("""/assets/index~[^"' <]+\.js""")
         private val APPLE_TOKEN_REGEX = Regex("""eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+""")
-        private val LRC_TIMESTAMP_REGEX = Regex("""\[\d{2,}:\d{2}\.\d{2,3}]""")
+        private val LRC_TIMESTAMP_REGEX = Regex("""\[\d+:\d{2}\.\d{2,3}]""")
+        private val PAREN_BLOCK_REGEX = Regex("""\([^)]*\)|\[[^]]*]""")
+        private val NON_ALNUM_UNICODE_REGEX = Regex("""[^\p{L}\p{M}\p{N}\s]""")
+        private val WHITESPACE_REGEX = Regex("""\s+""")
 
         internal fun urlEncode(value: String): String =
             URLEncoder.encode(value, Charsets.UTF_8.name())
@@ -398,11 +470,20 @@ class OnlineLyricsRepository(context: Context) {
                 val audioFile = File(localFilePath)
                 val parent = audioFile.parentFile ?: return null
                 val lrcFile = File(parent, "${audioFile.nameWithoutExtension}.lrc")
-                if (lrcFile.exists() && lrcFile.isFile && lrcFile.length() in 1L..512_000L) {
-                    lrcFile.readText(Charsets.UTF_8).trim().takeIf { it.isNotEmpty() }
-                } else {
-                    null
+                if (!lrcFile.exists() || !lrcFile.isFile || lrcFile.length() !in 1L..512_000L) {
+                    return null
                 }
+                val bytes = lrcFile.readBytes()
+                val text = when {
+                    bytes.size >= 2 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte() ->
+                        String(bytes, 2, bytes.size - 2, Charsets.UTF_16LE)
+                    bytes.size >= 2 && bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte() ->
+                        String(bytes, 2, bytes.size - 2, Charsets.UTF_16BE)
+                    bytes.size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte() ->
+                        String(bytes, 3, bytes.size - 3, Charsets.UTF_8)
+                    else -> String(bytes, Charsets.UTF_8)
+                }
+                text.removePrefix("\uFEFF").trim().takeIf { it.isNotEmpty() }
             }.getOrNull()
         }
 
@@ -444,11 +525,9 @@ class OnlineLyricsRepository(context: Context) {
 
         /**
          * Pure parser for Zarz-LRC / ApplePayload JSON (`kind` or `type` = `syllable | line | unsynced`).
-         * Emits standard `[mm:ss.xx]` LRC lines (with optional `<mm:ss.xx>` word timestamps for `syllable`)
-         * or plain text for `unsynced`.
          */
         fun parseZarzLrcPayload(rawJson: String): String? = runCatching {
-            val trimmed = rawJson.trim()
+            val trimmed = rawJson.removePrefix("\uFEFF").trim()
             if (trimmed.isEmpty() || trimmed.startsWith("<")) return null
             val root = JSONObject(trimmed)
             val kind = (root.optString("type").ifBlank { root.optString("kind") })
@@ -481,8 +560,12 @@ class OnlineLyricsRepository(context: Context) {
 
                 if (out.isNotEmpty()) out.append('\n')
                 if (timed) {
-                    val ts = lineObj.optLong("timestamp", 0L)
-                    out.append(formatTimestampMs(ts))
+                    val ts = if (lineObj.has("timestamp") && !lineObj.isNull("timestamp")) {
+                        lineObj.optLong("timestamp", -1L).takeIf { it >= 0L }
+                    } else null
+                    if (ts != null) {
+                        out.append(formatTimestampMs(ts))
+                    }
                 }
                 for (j in 0 until textArr.length()) {
                     val detail = textArr.optJSONObject(j) ?: continue
@@ -513,10 +596,10 @@ class OnlineLyricsRepository(context: Context) {
             rawJson: String,
             preferSynced: Boolean = true,
         ): ResolvedLyrics? = runCatching {
-            val obj = JSONObject(rawJson)
+            val obj = JSONObject(rawJson.removePrefix("\uFEFF"))
             if (obj.optBoolean("instrumental", false)) return null
-            val synced = obj.optString("syncedLyrics").trim().takeIf { it.isNotEmpty() && it != "null" }
-            val plain = obj.optString("plainLyrics").trim().takeIf { it.isNotEmpty() && it != "null" }
+            val synced = obj.optString("syncedLyrics").removePrefix("\uFEFF").trim().takeIf { it.isNotEmpty() && it != "null" }
+            val plain = obj.optString("plainLyrics").removePrefix("\uFEFF").trim().takeIf { it.isNotEmpty() && it != "null" }
             val chosen = if (preferSynced) (synced ?: plain) else (plain ?: synced)
             chosen?.let {
                 ResolvedLyrics(
@@ -537,14 +620,14 @@ class OnlineLyricsRepository(context: Context) {
             targetDurationSec: Double,
             preferSynced: Boolean = true,
         ): ResolvedLyrics? = runCatching {
-            val arr = JSONArray(rawJson)
+            val arr = JSONArray(rawJson.removePrefix("\uFEFF"))
             var best: ResolvedLyrics? = null
             var bestScore = Int.MIN_VALUE
             for (i in 0 until arr.length()) {
                 val obj = arr.optJSONObject(i) ?: continue
                 if (obj.optBoolean("instrumental", false)) continue
-                val synced = obj.optString("syncedLyrics").trim().takeIf { it.isNotEmpty() && it != "null" }
-                val plain = obj.optString("plainLyrics").trim().takeIf { it.isNotEmpty() && it != "null" }
+                val synced = obj.optString("syncedLyrics").removePrefix("\uFEFF").trim().takeIf { it.isNotEmpty() && it != "null" }
+                val plain = obj.optString("plainLyrics").removePrefix("\uFEFF").trim().takeIf { it.isNotEmpty() && it != "null" }
                 val chosen = if (preferSynced) (synced ?: plain) else (plain ?: synced)
                 if (chosen.isNullOrEmpty()) continue
 
@@ -574,14 +657,15 @@ class OnlineLyricsRepository(context: Context) {
          * Pure parser for LyricsPlus (KPOE v2) JSON response.
          */
         fun parseLyricsPlusResponse(rawJson: String): ResolvedLyrics? = runCatching {
-            val root = JSONObject(rawJson)
+            val root = JSONObject(rawJson.removePrefix("\uFEFF"))
             val lines = root.optJSONArray("lyrics") ?: return null
             if (lines.length() == 0) return null
             val type = root.optString("type").lowercase(Locale.US)
             val out = StringBuilder()
             for (i in 0 until lines.length()) {
                 val lineObj = lines.optJSONObject(i) ?: continue
-                val timeMs = lineObj.optDouble("time", -1.0).toLong()
+                val rawTime = lineObj.optDouble("time", -1.0)
+                val timeMs = if (rawTime.isFinite() && rawTime >= 0.0) rawTime.toLong() else -1L
                 val text = lineObj.optString("text").trim()
                 val syllabus = lineObj.optJSONArray("syllabus")
                 if (text.isEmpty() && (syllabus == null || syllabus.length() == 0)) continue
@@ -592,7 +676,8 @@ class OnlineLyricsRepository(context: Context) {
                 if (type == "word" && syllabus != null && syllabus.length() > 0) {
                     for (j in 0 until syllabus.length()) {
                         val s = syllabus.optJSONObject(j) ?: continue
-                        val sTime = s.optDouble("time", -1.0).toLong()
+                        val rawWordTime = s.optDouble("time", -1.0)
+                        val sTime = if (rawWordTime.isFinite() && rawWordTime >= 0.0) rawWordTime.toLong() else -1L
                         val sText = s.optString("text")
                         if (sTime >= 0L) out.append(formatInlineTimestampMs(sTime))
                         out.append(sText)
@@ -605,12 +690,19 @@ class OnlineLyricsRepository(context: Context) {
             if (result.isEmpty()) null else ResolvedLyrics(result, "LyricsPlus", isLrcSynced(result))
         }.getOrNull()
 
-        private fun normalizeText(raw: String): String =
-            raw.lowercase(Locale.US)
-                .replace(Regex("""\([^)]*\)|\[[^]]*]"""), " ")
-                .replace(Regex("""[^a-z0-9\s]"""), " ")
-                .replace(Regex("""\s+"""), " ")
+        internal fun normalizeText(raw: String): String {
+            val lowered = raw.lowercase(Locale.ROOT)
+            val stripped = lowered
+                .replace(PAREN_BLOCK_REGEX, " ")
+                .replace(NON_ALNUM_UNICODE_REGEX, " ")
+                .replace(WHITESPACE_REGEX, " ")
                 .trim()
+            if (stripped.isNotEmpty()) return stripped
+            return lowered
+                .replace(NON_ALNUM_UNICODE_REGEX, " ")
+                .replace(WHITESPACE_REGEX, " ")
+                .trim()
+        }
 
         private fun scoreMatch(
             candidateTitle: String,
@@ -639,7 +731,9 @@ class OnlineLyricsRepository(context: Context) {
                     else -> -15
                 }
             }
-            if (targetDurationSec > 1.0 && candidateDurationSec > 1.0) {
+            if (targetDurationSec.isFinite() && candidateDurationSec.isFinite() &&
+                targetDurationSec > 1.0 && candidateDurationSec > 1.0
+            ) {
                 val diff = abs(targetDurationSec - candidateDurationSec)
                 score += when {
                     diff <= 2.0 -> 30

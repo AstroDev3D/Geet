@@ -1,6 +1,8 @@
 package com.example.util
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
@@ -10,10 +12,13 @@ import org.jaudiotagger.audio.AudioFileIO
 import org.jaudiotagger.tag.FieldKey
 import java.io.File
 import java.io.FileOutputStream
-import java.io.InputStream
+import java.security.MessageDigest
 
 object AudioMetadataExtractor {
     private const val TAG = "GeetMetadata"
+    private const val MAX_ARTWORK_BYTES = 8 * 1024 * 1024
+    private const val MAX_ARTWORK_DIM_PX = 1200
+    private const val MAX_META_TEMP_BYTES = 256L * 1024L * 1024L
 
     data class ExtractedMetadata(
         val title: String,
@@ -31,8 +36,13 @@ object AudioMetadataExtractor {
         val lyrics: String? = null
     )
 
-    fun extractFromFile(context: Context, file: File): ExtractedMetadata {
-        var title = file.nameWithoutExtension
+    fun extractFromFile(
+        context: Context,
+        file: File,
+        fallbackTitle: String? = null,
+    ): ExtractedMetadata {
+        val defaultTitle = fallbackTitle?.takeIf { it.isNotBlank() } ?: file.nameWithoutExtension
+        var title = defaultTitle
         var artist = "Unknown Artist"
         var album = "Unknown Album"
         var genre = "Unknown Genre"
@@ -52,15 +62,16 @@ object AudioMetadataExtractor {
             val header = audioFile.audioHeader
             val tag = audioFile.tag
 
-            durationMs = (header.trackLength * 1000).toLong()
+            durationMs = (header.trackLength * 1000).toLong().coerceAtLeast(0L)
             codec = header.format
-            try { bitrate = header.bitRateAsNumber.toInt() } catch (e: Exception) {}
-            try { sampleRate = header.sampleRateAsNumber.toInt() } catch (e: Exception) {}
-            try { bitDepth = header.bitsPerSample } catch (e: Exception) {}
-            
+            runCatching { bitrate = header.bitRateAsNumber.toInt() }
+            runCatching { sampleRate = header.sampleRateAsNumber.toInt() }
+            runCatching { bitDepth = header.bitsPerSample }
+
             val channels = header.channels
-            if (channels != null && channels.isNotEmpty()) {
-                channelCount = try { channels.toInt() } catch (e: Exception) { 2 }
+            if (!channels.isNullOrBlank()) {
+                channelCount = channels.toIntOrNull()
+                    ?: if (channels.contains("mono", ignoreCase = true)) 1 else 2
             }
 
             if (tag != null) {
@@ -71,14 +82,13 @@ object AudioMetadataExtractor {
                 tag.getFirst(FieldKey.LYRICS)?.takeIf { it.isNotBlank() }?.let { lyrics = it }
 
                 val artwork = tag.firstArtwork
-                if (artwork != null && artwork.binaryData != null) {
-                    val artFile = File(context.filesDir, "art_${file.nameWithoutExtension}_${System.currentTimeMillis()}.jpg")
-                    FileOutputStream(artFile).use { fos ->
-                        fos.write(artwork.binaryData)
-                    }
-                    coverPath = artFile.absolutePath
+                val rawArt = artwork?.binaryData
+                if (rawArt != null && rawArt.isNotEmpty()) {
+                    coverPath = saveBoundedArtwork(context, file.absolutePath, rawArt, artwork.mimeType)
                 }
             }
+        } catch (e: OutOfMemoryError) {
+            Log.e(TAG, "OOM reading tags for ${file.name}", e)
         } catch (e: Exception) {
             Log.w(TAG, "jaudiotagger failed for ${file.absolutePath}, falling back.", e)
         }
@@ -120,7 +130,7 @@ object AudioMetadataExtractor {
             if (durationMs == 0L) {
                 fileRetriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.let { durationMs = it }
             }
-            if (title == file.nameWithoutExtension) {
+            if (title == defaultTitle) {
                 fileRetriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)?.takeIf { it.isNotBlank() }?.let { title = it }
             }
             if (artist == "Unknown Artist") {
@@ -132,11 +142,11 @@ object AudioMetadataExtractor {
             if (coverPath == null) {
                 val art = fileRetriever.embeddedPicture
                 if (art != null && art.isNotEmpty()) {
-                    val artFile = File(context.filesDir, "art_${file.nameWithoutExtension}_${System.currentTimeMillis()}.jpg")
-                    FileOutputStream(artFile).use { fos -> fos.write(art) }
-                    coverPath = artFile.absolutePath
+                    coverPath = saveBoundedArtwork(context, file.absolutePath, art, null)
                 }
             }
+        } catch (e: OutOfMemoryError) {
+            Log.e(TAG, "OOM reading embedded picture for ${file.name}", e)
         } catch (e: Exception) {
             Log.w(TAG, "MediaMetadataRetriever fallback failed", e)
         } finally {
@@ -161,9 +171,8 @@ object AudioMetadataExtractor {
     }
 
     fun extract(context: Context, uri: Uri, fileName: String): ExtractedMetadata {
-        // Since jaudiotagger needs a File, we might copy the URI to a temp file
-        // For now, try to get a file or copy it, or just use MediaExtractor
-        var title = fileName
+        val fallbackTitle = fileName.substringBeforeLast('.').ifBlank { fileName }
+        var title = fallbackTitle
         var artist = "Unknown Artist"
         var album = "Unknown Album"
         var genre = "Unknown Genre"
@@ -177,23 +186,46 @@ object AudioMetadataExtractor {
         var bitDepth: Int? = null
         var lyrics: String? = null
 
-        // Try to copy to temp file for Jaudiotagger
+        val ext = fileName.substringAfterLast('.', "")
+            .lowercase()
+            .takeIf { it.matches(Regex("[a-z0-9]{2,5}")) }
+            ?.let { ".$it" }
+            ?: ".audio"
+
+        // Try to copy to temp file preserving extension for jaudiotagger (bounded size).
         var tempFile: File? = null
         try {
-            tempFile = File.createTempFile("geet_meta", ".tmp", context.cacheDir)
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                FileOutputStream(tempFile).use { output ->
-                    input.copyTo(output)
+            val stream = context.contentResolver.openInputStream(uri)
+            if (stream != null) {
+                tempFile = File.createTempFile("geet_meta", ext, context.cacheDir)
+                var totalBytes = 0L
+                val buf = ByteArray(64 * 1024)
+                var exceeded = false
+                stream.use { input ->
+                    FileOutputStream(tempFile).use { output ->
+                        while (true) {
+                            val read = input.read(buf)
+                            if (read < 0) break
+                            totalBytes += read
+                            if (totalBytes > MAX_META_TEMP_BYTES) {
+                                exceeded = true
+                                break
+                            }
+                            output.write(buf, 0, read)
+                        }
+                    }
+                }
+                if (!exceeded && totalBytes > 0L) {
+                    return extractFromFile(context, tempFile, fallbackTitle = fallbackTitle)
                 }
             }
-            return extractFromFile(context, tempFile)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to copy URI to temp file for metadata extraction", e)
         } finally {
             tempFile?.delete()
         }
 
-        // Fallback if temp file failed
+        // Fallback if temp file skipped/failed
         val uriRetriever = MediaMetadataRetriever()
         try {
             uriRetriever.setDataSource(context, uri)
@@ -202,6 +234,12 @@ object AudioMetadataExtractor {
             uriRetriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)?.takeIf { it.isNotBlank() }?.let { album = it }
             uriRetriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE)?.takeIf { it.isNotBlank() }?.let { genre = it }
             uriRetriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.takeIf { it.isNotBlank() }?.let { durationMs = it.toLongOrNull() ?: 0L }
+            val art = uriRetriever.embeddedPicture
+            if (art != null && art.isNotEmpty()) {
+                coverPath = saveBoundedArtwork(context, uri.toString(), art, null)
+            }
+        } catch (e: OutOfMemoryError) {
+            Log.e(TAG, "OOM reading URI embedded picture for $uri", e)
         } catch (e: Exception) {
             Log.w(TAG, "MediaMetadataRetriever failed for URI: $uri", e)
         } finally {
@@ -230,5 +268,67 @@ object AudioMetadataExtractor {
         }
 
         return ExtractedMetadata(title, artist, album, genre, durationMs, coverPath, codec, mimeType, bitrate, sampleRate, channelCount, bitDepth, lyrics)
+    }
+
+    private fun saveBoundedArtwork(
+        context: Context,
+        key: String,
+        rawBytes: ByteArray,
+        declaredMime: String?,
+    ): String? {
+        if (rawBytes.size > MAX_ARTWORK_BYTES) {
+            Log.w(TAG, "Skipping oversized artwork (${rawBytes.size} bytes) for $key")
+            return null
+        }
+        val hash = sha256Prefix(key)
+        val mimeLower = declaredMime?.lowercase().orEmpty()
+        val rawExt = when {
+            mimeLower.contains("png") -> "png"
+            mimeLower.contains("webp") -> "webp"
+            else -> "jpg"
+        }
+        return runCatching {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, bounds)
+            val needsDownsample = bounds.outWidth > MAX_ARTWORK_DIM_PX || bounds.outHeight > MAX_ARTWORK_DIM_PX
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                return@runCatching null
+            }
+            if (!needsDownsample && rawBytes.size <= 2 * 1024 * 1024) {
+                val artFile = File(context.filesDir, "art_${hash}.$rawExt")
+                val tmp = File(context.filesDir, "art_${hash}.$rawExt.tmp")
+                FileOutputStream(tmp).use { it.write(rawBytes) }
+                if (!tmp.renameTo(artFile)) {
+                    tmp.copyTo(artFile, overwrite = true)
+                    tmp.delete()
+                }
+                return@runCatching artFile.absolutePath
+            }
+            var sample = 1
+            while (bounds.outWidth / sample > MAX_ARTWORK_DIM_PX || bounds.outHeight / sample > MAX_ARTWORK_DIM_PX) {
+                sample *= 2
+            }
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+            val decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, opts) ?: return@runCatching null
+            val artFile = File(context.filesDir, "art_${hash}.jpg")
+            val tmp = File(context.filesDir, "art_${hash}.jpg.tmp")
+            try {
+                FileOutputStream(tmp).use { fos ->
+                    decoded.compress(Bitmap.CompressFormat.JPEG, 88, fos)
+                }
+                if (!tmp.renameTo(artFile)) {
+                    tmp.copyTo(artFile, overwrite = true)
+                    tmp.delete()
+                }
+            } finally {
+                decoded.recycle()
+            }
+            artFile.absolutePath
+        }.getOrNull()
+    }
+
+    private fun sha256Prefix(input: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
+        return digest.take(10).joinToString("") { "%02x".format(java.util.Locale.ROOT, it) }
     }
 }

@@ -39,6 +39,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -126,7 +128,9 @@ fun MornyePlaybackButton(
         modifier = modifier
             .size(touchSize)
             .clip(CircleShape)
-            .background(color.copy(alpha = 0.14f * pressHighlight.value.coerceIn(0f, 1f)))
+            .drawBehind {
+                drawCircle(color.copy(alpha = 0.14f * pressHighlight.value.coerceIn(0f, 1f)))
+            }
             .semantics {
                 this.contentDescription = contentDescription
                 this.role = Role.Button
@@ -143,10 +147,13 @@ fun MornyePlaybackButton(
                         scope.launch {
                             pressHighlight.animateTo(1f, MornyeMotion.effectsFastSpring(animSpeed))
                         }
-                        val released = tryAwaitRelease()
-                        pressed = false
-                        scope.launch {
-                            pressHighlight.animateTo(0f, MornyeMotion.effectsSpring(animSpeed))
+                        val released = try {
+                            tryAwaitRelease()
+                        } finally {
+                            pressed = false
+                            scope.launch {
+                                pressHighlight.animateTo(0f, MornyeMotion.effectsSpring(animSpeed))
+                            }
                         }
                         if (released) {
                             triggerSkip()
@@ -159,7 +166,7 @@ fun MornyePlaybackButton(
     ) {
         if (skipDirection != 0) {
             MornyeSkipGlyph(
-                progress = if (reduceMotion) 0f else skipAnim.value,
+                progressProvider = { if (reduceMotion) 0f else skipAnim.value },
                 forward = skipDirection > 0,
                 color = color,
                 modifier = Modifier
@@ -202,7 +209,7 @@ fun MornyePlaybackButton(
  */
 @Composable
 private fun MornyeSkipGlyph(
-    progress: Float,
+    progressProvider: () -> Float,
     forward: Boolean,
     color: Color,
     modifier: Modifier = Modifier,
@@ -211,7 +218,7 @@ private fun MornyeSkipGlyph(
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
-        val p = progress.coerceIn(0f, 1f)
+        val p = progressProvider().coerceIn(0f, 1f)
         val triW = w * 0.44f
         val triH = h * 0.62f
 
@@ -291,7 +298,7 @@ fun MornyePlayerSlider(
     val latestFinish by rememberUpdatedState(onValueChangeFinished)
 
     val shown = if (dragging) dragValue else value.coerceIn(0f, 1f)
-    val expand by animateFloatAsState(
+    val expandState = animateFloatAsState(
         targetValue = if (dragging) 1f else 0f,
         animationSpec = if (reduceMotion) tween(Motion.ReducedMotionFadeMs) else MornyeMotion.glassPressSpring(animSpeed),
         label = "mornyeTrackExpand",
@@ -305,6 +312,13 @@ fun MornyePlayerSlider(
             .semantics {
                 contentDescription = contentDescriptionLabel ?: "Progress ${(shown * 100).toInt()} percent"
                 progressBarRangeInfo = ProgressBarRangeInfo(shown, 0f..1f)
+                setProgress { target ->
+                    val clamped = target.coerceIn(0f, 1f)
+                    dragValue = clamped
+                    latestChange(clamped)
+                    latestFinish(clamped)
+                    true
+                }
             }
             .pointerInput(Unit) {
                 detectHorizontalDragGestures(
@@ -343,7 +357,7 @@ fun MornyePlayerSlider(
         Canvas(Modifier.fillMaxSize()) {
             val restPx = restHeight.toPx()
             val activePx = activeHeight.toPx()
-            val trackH = restPx + (activePx - restPx) * expand.coerceIn(0f, 1.3f)
+            val trackH = restPx + (activePx - restPx) * expandState.value.coerceIn(0f, 1.3f)
             val top = (size.height - trackH) * 0.5f
             val r = CornerRadius(trackH * 0.5f, trackH * 0.5f)
 

@@ -131,7 +131,6 @@ fun PlayerArtworkMorphOverlay(
                     ambientShadowColor = Color.Black.copy(alpha = 0.35f * overlayAlpha)
                     spotShadowColor = Color.Black.copy(alpha = 0.45f * overlayAlpha)
                 }
-                .clip(artShape)
                 .border(
                     width = 0.6.dp,
                     color = Color.White.copy(alpha = 0.22f * overlayAlpha),

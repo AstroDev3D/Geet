@@ -12,14 +12,16 @@ object AudioFileStorage {
 
     private const val TAG = "GeetImport"
     private const val MUSIC_DIRECTORY = "music"
+    private const val MAX_FILE_NAME_BYTES = 200
 
     fun copyFromUri(
         context: Context,
         uri: Uri
     ): File? {
-
         val resolver = context.contentResolver
         val musicDir = File(context.filesDir, MUSIC_DIRECTORY)
+        var temporary: File? = null
+        var destination: File? = null
 
         try {
             if (!musicDir.exists() && !musicDir.mkdirs()) {
@@ -32,50 +34,42 @@ object AudioFileStorage {
                 ?.takeIf { it.isNotBlank() }
                 ?: "unknown_audio"
 
-            val uniqueName = "${UUID.randomUUID()}_$displayName"
+            val prefix = "${UUID.randomUUID()}_"
+            val boundedName = truncateUtf8FileName(displayName, MAX_FILE_NAME_BYTES - prefix.toByteArray(Charsets.UTF_8).size)
+            val uniqueName = "$prefix$boundedName"
 
-            val destination = File(musicDir, uniqueName)
-            val temporary = File(musicDir, "$uniqueName.tmp")
+            val dest = File(musicDir, uniqueName)
+            val tmp = File(musicDir, "$uniqueName.tmp")
+            destination = dest
+            temporary = tmp
 
             resolver.openInputStream(uri)?.use { input ->
-
-                temporary.outputStream().use { output ->
-
-                    input.copyTo(
-                        output,
-                        bufferSize = 64 * 1024
-                    )
-
+                tmp.outputStream().use { output ->
+                    input.copyTo(output, bufferSize = 64 * 1024)
                     output.flush()
                 }
-
             } ?: run {
                 Log.e(TAG, "Unable to open URI: $uri")
-                temporary.delete()
+                tmp.delete()
                 return null
             }
 
-            if (!temporary.exists()) {
+            if (!tmp.exists() || tmp.length() <= 0L) {
+                tmp.delete()
                 return null
             }
 
-            if (temporary.length() <= 0L) {
-                temporary.delete()
+            if (!tmp.renameTo(dest)) {
+                tmp.copyTo(dest, overwrite = true)
+                tmp.delete()
+            }
+
+            if (!dest.exists() || dest.length() <= 0L) {
+                dest.delete()
                 return null
             }
 
-            if (!temporary.renameTo(destination)) {
-                temporary.copyTo(destination, overwrite = true)
-                temporary.delete()
-            }
-
-            if (!destination.exists() || destination.length() <= 0L) {
-                destination.delete()
-                return null
-            }
-
-            return destination
-
+            return dest
         } catch (e: SecurityException) {
             Log.e(TAG, "SecurityException importing $uri", e)
         } catch (e: IOException) {
@@ -86,14 +80,38 @@ object AudioFileStorage {
             Log.e(TAG, "Unexpected import error: $uri", e)
         }
 
+        runCatching { temporary?.delete() }
+        runCatching {
+            if (destination != null && destination.exists() && destination.length() <= 0L) {
+                destination.delete()
+            }
+        }
         return null
+    }
+
+    private fun truncateUtf8FileName(name: String, maxBytes: Int): String {
+        val safeMax = maxBytes.coerceAtLeast(32)
+        if (name.toByteArray(Charsets.UTF_8).size <= safeMax) return name
+        val dotIdx = name.lastIndexOf('.')
+        val ext = if (dotIdx > 0 && name.length - dotIdx <= 12) name.substring(dotIdx) else ""
+        val stem = if (ext.isNotEmpty()) name.substring(0, dotIdx) else name
+        val extBytes = ext.toByteArray(Charsets.UTF_8).size
+        val budget = (safeMax - extBytes).coerceAtLeast(8)
+        val out = StringBuilder()
+        var used = 0
+        for (ch in stem) {
+            val len = ch.toString().toByteArray(Charsets.UTF_8).size
+            if (used + len > budget) break
+            out.append(ch)
+            used += len
+        }
+        return (out.toString().ifBlank { "audio" }) + ext
     }
 
     private fun queryDisplayName(
         resolver: android.content.ContentResolver,
         uri: Uri
     ): String? {
-
         return try {
             resolver.query(
                 uri,
@@ -102,19 +120,9 @@ object AudioFileStorage {
                 null,
                 null
             )?.use { cursor ->
-
-                if (!cursor.moveToFirst()) {
-                    return@use null
-                }
-
-                val index =
-                    cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-
-                if (index >= 0) {
-                    cursor.getString(index)
-                } else {
-                    null
-                }
+                if (!cursor.moveToFirst()) return@use null
+                val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (index >= 0) cursor.getString(index) else null
             }
         } catch (e: Exception) {
             Log.w(TAG, "Unable to obtain display name for $uri", e)
@@ -123,10 +131,7 @@ object AudioFileStorage {
     }
 
     private fun String.sanitizeFileName(): String {
-        return replace(
-            Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"),
-            "_"
-        )
+        return replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_")
             .trim()
             .ifBlank { "unknown_audio" }
     }
@@ -134,12 +139,7 @@ object AudioFileStorage {
     fun deleteImportedFile(path: String): Boolean {
         return try {
             val file = File(path)
-
-            if (!file.exists()) {
-                true
-            } else {
-                file.delete()
-            }
+            if (!file.exists()) true else file.delete()
         } catch (e: Exception) {
             Log.w(TAG, "Unable to delete $path", e)
             false

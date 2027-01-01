@@ -131,7 +131,7 @@ internal fun SettingsSection(title: String, content: @Composable () -> Unit) {
     val isMaterial = com.example.ui.theme.isMaterialAppearance
     Column {
         Text(
-            text = if (isMaterial) title else title.uppercase(),
+            text = if (isMaterial) title else title.uppercase(java.util.Locale.ROOT),
             style = if (isMaterial) {
                 MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
             } else {
@@ -362,7 +362,7 @@ internal fun SettingsDetailScaffold(
                     val context = LocalContext.current
                     val sRepo = remember(context) { GeetSettingsRepository.getInstance(context) }
                     val sState by sRepo.settings.collectAsStateWithLifecycle()
-                    val tPrefs = remember(context) { ThemePreferences(context) }
+                    val tPrefs = remember(context) { ThemePreferences.getInstance(context) }
                     val tMode by tPrefs.themeMode.collectAsStateWithLifecycle()
                     val facts = com.example.ui.material.LocalSettingsPlaceFacts.current
                     val mappedRoute = remember(title) { com.example.ui.material.mapSettingsTitleToRoute(title) }
@@ -423,7 +423,7 @@ fun SettingsScreen(
 ) {
     val context = LocalContext.current
     val settingsRepository = remember(context) { GeetSettingsRepository.getInstance(context) }
-    val themePreferences = remember(context) { ThemePreferences(context) }
+    val themePreferences = remember(context) { ThemePreferences.getInstance(context) }
     val profileViewModel: ProfileViewModel = viewModel()
 
     val backStack = remember { mutableStateListOf(SettingsRoute.HOME) }
@@ -438,17 +438,21 @@ fun SettingsScreen(
     val sState by settingsRepository.settings.collectAsStateWithLifecycle()
     val tMode by themeViewModel.themeMode.collectAsStateWithLifecycle()
     val coverEnabled by themeViewModel.coverBannerEnabled.collectAsStateWithLifecycle()
-    val tracks = trackViewModel?.tracks?.collectAsStateWithLifecycle()?.value.orEmpty()
-    val eqState = trackViewModel?.equalizerState?.collectAsStateWithLifecycle()?.value
-    val currentTrack = trackViewModel?.currentTrack?.collectAsStateWithLifecycle()?.value
+    val emptyTracksFlow = remember { kotlinx.coroutines.flow.MutableStateFlow<List<com.example.data.Track>>(emptyList()) }
+    val emptyEqFlow = remember { kotlinx.coroutines.flow.MutableStateFlow<EqualizerState?>(null) }
+    val emptyCurrentFlow = remember { kotlinx.coroutines.flow.MutableStateFlow<com.example.data.Track?>(null) }
+    val tracks by (trackViewModel?.tracks ?: emptyTracksFlow).collectAsStateWithLifecycle()
+    val eqState by (trackViewModel?.equalizerState ?: emptyEqFlow).collectAsStateWithLifecycle()
+    val currentTrack by (trackViewModel?.currentTrack ?: emptyCurrentFlow).collectAsStateWithLifecycle()
     val versionName = remember(context) {
         runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
         }.getOrNull() ?: BuildConfig.VERSION_NAME
     }
     val eqGains = remember(eqState) {
-        if (eqState != null) {
-            listOf(eqState.band60Hz, eqState.band230Hz, eqState.band910Hz, eqState.band36kHz, eqState.band14kHz)
+        val eq = eqState
+        if (eq != null) {
+            listOf(eq.band60Hz, eq.band230Hz, eq.band910Hz, eq.band36kHz, eq.band14kHz)
         } else {
             listOf(0f, 0f, 0f, 0f, 0f)
         }
@@ -508,11 +512,20 @@ fun SettingsScreen(
             backStack.add(route)
             if (reduceMotion || stageSourceRect == null) {
                 isStageFlying = false
-                flightJob = scope.launch { openProgress.snapTo(1f) }
+                val job = scope.launch {
+                    val self = coroutineContext[kotlinx.coroutines.Job]
+                    try {
+                        openProgress.snapTo(1f)
+                    } finally {
+                        if (flightJob === self) flightJob = null
+                    }
+                }
+                flightJob = job
             } else {
                 isStageFlying = true
                 val speed = animSpeed.coerceIn(0.6f, 1.8f)
                 flightJob = scope.launch {
+                    val self = coroutineContext[kotlinx.coroutines.Job]
                     try {
                         openProgress.snapTo(0f)
                         openProgress.animateTo(
@@ -520,8 +533,10 @@ fun SettingsScreen(
                             animationSpec = spring(dampingRatio = 0.88f, stiffness = 150f * speed),
                         )
                     } finally {
-                        isStageFlying = false
-                        flightJob = null
+                        if (flightJob === self) {
+                            isStageFlying = false
+                            flightJob = null
+                        }
                     }
                 }
             }
@@ -546,11 +561,20 @@ fun SettingsScreen(
                 isStageFlying = false
                 backStack.removeAt(backStack.lastIndex)
                 stageOriginRoute = null
-                flightJob = scope.launch { openProgress.snapTo(0f) }
+                val job = scope.launch {
+                    val self = coroutineContext[kotlinx.coroutines.Job]
+                    try {
+                        openProgress.snapTo(0f)
+                    } finally {
+                        if (flightJob === self) flightJob = null
+                    }
+                }
+                flightJob = job
             } else {
                 isStageFlying = true
                 val speed = animSpeed.coerceIn(0.6f, 1.8f)
                 flightJob = scope.launch {
+                    val self = coroutineContext[kotlinx.coroutines.Job]
                     try {
                         if (openProgress.value <= 0.01f) openProgress.snapTo(1f)
                         openProgress.animateTo(
@@ -558,12 +582,14 @@ fun SettingsScreen(
                             animationSpec = spring(dampingRatio = 1.0f, stiffness = 210f * speed),
                         )
                     } finally {
-                        if (backStack.size > 1 && backStack.lastOrNull() == departing) {
-                            backStack.removeAt(backStack.lastIndex)
+                        if (flightJob === self) {
+                            if (backStack.size > 1 && backStack.lastOrNull() == departing) {
+                                backStack.removeAt(backStack.lastIndex)
+                            }
+                            stageOriginRoute = null
+                            isStageFlying = false
+                            flightJob = null
                         }
-                        stageOriginRoute = null
-                        isStageFlying = false
-                        flightJob = null
                     }
                 }
             }
@@ -843,7 +869,9 @@ private fun SettingsHomeScreen(
     val themeMode by themeViewModel.themeMode.collectAsStateWithLifecycle()
     val colorPalette by themeViewModel.colorPalette.collectAsStateWithLifecycle()
     val settings by settingsRepository.settings.collectAsStateWithLifecycle()
-    val trackCount = trackViewModel?.tracks?.collectAsStateWithLifecycle()?.value?.size ?: 0
+    val emptyTracksFlow = remember { kotlinx.coroutines.flow.MutableStateFlow<List<com.example.data.Track>>(emptyList()) }
+    val trackList by (trackViewModel?.tracks ?: emptyTracksFlow).collectAsStateWithLifecycle()
+    val trackCount = trackList.size
 
     var searchQuery by remember { mutableStateOf("") }
     val searchResults = remember(searchQuery) { SettingsSearchCatalog.search(searchQuery) }
@@ -1228,7 +1256,11 @@ internal fun ColorPaletteScreen(themeViewModel: ThemeViewModel, onBack: () -> Un
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     if (colorPalette == palette.id) {
-                                        Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White)
+                                        Icon(
+                                            Icons.Rounded.Check,
+                                            contentDescription = null,
+                                            tint = com.example.ui.theme.contrastOn(palette.primary),
+                                        )
                                     }
                                 }
                                 Spacer(modifier = Modifier.width(16.dp))

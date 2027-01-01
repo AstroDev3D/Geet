@@ -227,7 +227,7 @@ fun PearBottomChrome(
         // Single surviving mini-player morphs smoothly inline using Mornye's 60dp side insets
         val sideInset = 60.dp * amount
         val trailingInset = if (searchEnabled) 60.dp * amount else 0.dp
-        val miniW = (totalWidth - sideInset - trailingInset).coerceAtLeast(120.dp)
+        val miniW = (totalWidth - sideInset - trailingInset).coerceAtLeast(88.dp)
         val miniH = MornyeMiniHeight + (MornyeCompactSize - MornyeMiniHeight) * amount
         val miniY = ((totalHeight - MornyeCompactSize).coerceAtLeast(0.dp)) * amount
 
@@ -299,7 +299,13 @@ fun PearBottomChrome(
                             ambientShadowColor = Color.Black.copy(alpha = 0.28f)
                             spotShadowColor = Color.Black.copy(alpha = 0.36f)
                         }
-                        .bounceClick(pressedScale = 0.86f, onClick = onExpandBar)
+                        .then(
+                            if (compactIconAlpha > 0.05f) {
+                                Modifier.bounceClick(pressedScale = 0.86f, onClick = onExpandBar)
+                            } else {
+                                Modifier
+                            }
+                        )
                         .liquidGlass(
                             config = effectiveConfig,
                             shape = CircleShape,
@@ -308,6 +314,7 @@ fun PearBottomChrome(
                             highlightAlpha = if (isDark) 0.36f else 0.78f,
                             backdropScale = 0.5f,
                             frozen = backdropFrozen,
+                            drawShadow = false,
                         )
                         .mornyeGlassRim(
                             isDark = isDark,
@@ -401,6 +408,7 @@ internal fun MornyeGlassTabBar(
                 highlightAlpha = if (isDark) (0.34f + 0.22f * lift) else 0.78f,
                 backdropScale = 0.5f,
                 frozen = backdropFrozen,
+                drawShadow = false,
             )
             .mornyeGlassRim(
                 isDark = isDark,
@@ -581,63 +589,75 @@ private fun MornyeTabRow(
                             return@awaitEachGesture
                         }
 
-                        pressed = true
-                        val tracker = VelocityTracker()
-                        tracker.addPosition(down.uptimeMillis, down.position)
-                        val outcome = withTimeoutOrNull(180L) {
-                            awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() } ?: PearTapUp
-                        }
-                        if (outcome === PearTapUp) {
-                            pressed = false
-                            select(tapped)
-                            return@awaitEachGesture
-                        }
-                        val stillPressed = currentEvent.changes.any { it.id == down.id && it.pressed }
-                        if (!stillPressed) {
-                            pressed = false
-                            select(tapped)
-                            return@awaitEachGesture
-                        }
-
-                        dragging = true
-                        hovered = tapped
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        val startSlot = ((down.position.x.coerceIn(itemPx * 0.5f, widthPx - itemPx * 0.5f) / itemPx) - 0.5f)
-                            .coerceIn(0f, (count - 1).toFloat())
-                        scope.launch { slideAnim.snapTo(startSlot) }
-
-                        drag(down.id) { change ->
-                            change.consume()
-                            tracker.addPosition(change.uptimeMillis, change.position)
-                            val clampedX = change.position.x.coerceIn(itemPx * 0.5f, widthPx - itemPx * 0.5f)
-                            val nextSlot = ((clampedX / itemPx) - 0.5f).coerceIn(0f, (count - 1).toFloat())
-                            scope.launch { slideAnim.snapTo(nextSlot) }
-                            val idx = indexAt(clampedX)
-                            if (idx != hovered) {
-                                hovered = idx
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        try {
+                            pressed = true
+                            val tracker = VelocityTracker()
+                            tracker.addPosition(down.uptimeMillis, down.position)
+                            val outcome = withTimeoutOrNull(180L) {
+                                awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() } ?: PearTapUp
                             }
-                        }
-
-                        val vxSlotsPerSec = (tracker.calculateVelocity().x / itemPx).coerceIn(-8f, 8f)
-                        val target = hovered.coerceIn(0, count - 1)
-                        dragging = false
-                        pressed = false
-                        hovered = -1
-                        select(target)
-                        if (!reduceMotion && target != nonPagerSlotIndex) {
-                            val settleSlot = target.toFloat()
-                            scope.launch {
-                                landed = false
-                                slideAnim.animateTo(
-                                    targetValue = settleSlot,
-                                    initialVelocity = vxSlotsPerSec,
-                                    animationSpec = MornyeMotion.carrySpring(animSpeed),
-                                ) {
-                                    if (abs(value - settleSlot) <= MornyeLandingDistance) landed = true
+                            if (outcome === PearTapUp) {
+                                val release = currentEvent.changes.firstOrNull { it.id == down.id }
+                                if (release != null && !release.pressed && !release.isConsumed) {
+                                    select(tapped)
                                 }
-                                landed = true
+                                return@awaitEachGesture
                             }
+                            val downChange = currentEvent.changes.firstOrNull { it.id == down.id }
+                            if (downChange == null || !downChange.pressed) {
+                                if (downChange != null && !downChange.isConsumed) {
+                                    select(tapped)
+                                }
+                                return@awaitEachGesture
+                            }
+
+                            dragging = true
+                            hovered = tapped
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            val startSlot = ((down.position.x.coerceIn(itemPx * 0.5f, widthPx - itemPx * 0.5f) / itemPx) - 0.5f)
+                                .coerceIn(0f, (count - 1).toFloat())
+                            scope.launch { slideAnim.snapTo(startSlot) }
+
+                            drag(down.id) { change ->
+                                change.consume()
+                                tracker.addPosition(change.uptimeMillis, change.position)
+                                val clampedX = change.position.x.coerceIn(itemPx * 0.5f, widthPx - itemPx * 0.5f)
+                                val nextSlot = ((clampedX / itemPx) - 0.5f).coerceIn(0f, (count - 1).toFloat())
+                                scope.launch { slideAnim.snapTo(nextSlot) }
+                                val idx = indexAt(clampedX)
+                                if (idx != hovered) {
+                                    hovered = idx
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                            }
+
+                            val vxSlotsPerSec = (tracker.calculateVelocity().x / itemPx).coerceIn(-8f, 8f)
+                            val target = hovered.coerceIn(0, count - 1)
+                            dragging = false
+                            pressed = false
+                            hovered = -1
+                            select(target)
+                            if (!reduceMotion && target != nonPagerSlotIndex) {
+                                val settleSlot = target.toFloat()
+                                scope.launch {
+                                    landed = false
+                                    try {
+                                        slideAnim.animateTo(
+                                            targetValue = settleSlot,
+                                            initialVelocity = vxSlotsPerSec,
+                                            animationSpec = MornyeMotion.carrySpring(animSpeed),
+                                        ) {
+                                            if (abs(value - settleSlot) <= MornyeLandingDistance) landed = true
+                                        }
+                                    } finally {
+                                        landed = true
+                                    }
+                                }
+                            }
+                        } finally {
+                            dragging = false
+                            pressed = false
+                            hovered = -1
                         }
                     }
                 },

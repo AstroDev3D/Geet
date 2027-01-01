@@ -179,16 +179,21 @@ fun OnboardingScreen(onNavigateNext: () -> Unit) {
 
 @Composable
 private fun WelcomeArt() {
-    val t = rememberInfiniteTransition(label = "pearWelcome")
-    val float by t.animateFloat(
-        0f, 1f,
-        infiniteRepeatable(tween(2600, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "float",
-    )
+    val reduceMotion = com.example.ui.utils.LocalReduceMotion.current
+    val float = if (reduceMotion) {
+        0.5f
+    } else {
+        val t = rememberInfiniteTransition(label = "pearWelcome")
+        t.animateFloat(
+            0f, 1f,
+            infiniteRepeatable(tween(2600, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+            label = "float",
+        ).value
+    }
     Box(
         Modifier
             .size(150.dp)
-            .graphicsLayer { translationY = (float - 0.5f) * 18f }
+            .graphicsLayer { translationY = (float - 0.5f) * 10.dp.toPx() }
             .shadow(28.dp, RoundedCornerShape(34.dp))
             .clip(RoundedCornerShape(34.dp)),
         contentAlignment = Alignment.Center,
@@ -262,10 +267,15 @@ private fun Fingertip(modifier: Modifier = Modifier, visible: Float = 1f) {
 @Composable
 private fun MiniPlayerSwipeDemo() {
     val c = AppTheme.colors
-    val t = rememberInfiniteTransition(label = "pearSwipe")
-    val p by t.animateFloat(0f, 1f, infiniteRepeatable(tween(2800, easing = LinearEasing), RepeatMode.Restart), label = "p")
+    val reduceMotion = com.example.ui.utils.LocalReduceMotion.current
+    val p = if (reduceMotion) {
+        0f
+    } else {
+        val t = rememberInfiniteTransition(label = "pearSwipe")
+        t.animateFloat(0f, 1f, infiniteRepeatable(tween(2800, easing = LinearEasing), RepeatMode.Restart), label = "p").value
+    }
 
-    val finger = if (p in 0.06f..0.62f) 1f else 0f
+    val finger = if (!reduceMotion && p in 0.06f..0.62f) 1f else 0f
     val press = when {
         p < 0.10f -> 0f
         p < 0.26f -> (p - 0.10f) / 0.16f
@@ -274,7 +284,6 @@ private fun MiniPlayerSwipeDemo() {
         else -> 0f
     }.coerceIn(0f, 1f)
     val slide = FastOutSlowInEasing.transform(((p - 0.26f) / 0.30f).coerceIn(0f, 1f))
-    val contentShift = -slide * 230f
     val secondTrack = p >= 0.56f
 
     Box(Modifier.width(260.dp).height(96.dp), contentAlignment = Alignment.Center) {
@@ -283,7 +292,8 @@ private fun MiniPlayerSwipeDemo() {
                 .fillMaxWidth()
                 .height(64.dp)
                 .graphicsLayer {
-                    translationX = if (secondTrack) 0f else contentShift
+                    val shiftPx = -slide * 116.dp.toPx()
+                    translationX = if (secondTrack) 0f else shiftPx
                     val s = 1f + 0.04f * press
                     scaleX = s
                     scaleY = s
@@ -306,7 +316,8 @@ private fun MiniPlayerSwipeDemo() {
         }
         Fingertip(
             Modifier.align(Alignment.Center).graphicsLayer {
-                translationX = 60f + contentShift * 0.9f
+                val shiftPx = -slide * 116.dp.toPx()
+                translationX = 36.dp.toPx() + shiftPx * 0.9f
                 val s = 1f - 0.14f * press
                 scaleX = s
                 scaleY = s
@@ -319,16 +330,21 @@ private fun MiniPlayerSwipeDemo() {
 @Composable
 private fun QueueDragDemo() {
     val c = AppTheme.colors
-    val t = rememberInfiniteTransition(label = "pearDrag")
-    val p by t.animateFloat(0f, 1f, infiniteRepeatable(tween(3000, easing = LinearEasing), RepeatMode.Restart), label = "p")
+    val reduceMotion = com.example.ui.utils.LocalReduceMotion.current
+    val p = if (reduceMotion) {
+        0f
+    } else {
+        val t = rememberInfiniteTransition(label = "pearDrag")
+        t.animateFloat(0f, 1f, infiniteRepeatable(tween(3000, easing = LinearEasing), RepeatMode.Restart), label = "p").value
+    }
 
     val rowH = 56f
-    val held = p in 0.18f..0.78f
+    val held = !reduceMotion && p in 0.18f..0.78f
     val drag = ((p - 0.28f) / 0.42f).coerceIn(0f, 1f)
     val eased = FastOutSlowInEasing.transform(drag)
     val draggedY = eased * rowH
     val otherY = -eased * rowH
-    val fingerVisible = if (p in 0.12f..0.84f) 1f else 0f
+    val fingerVisible = if (!reduceMotion && p in 0.12f..0.84f) 1f else 0f
     val lift = if (held) 1f else 0f
 
     Box(Modifier.width(260.dp).height((rowH * 3 + 16).dp)) {

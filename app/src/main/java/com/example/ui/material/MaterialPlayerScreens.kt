@@ -27,11 +27,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -207,8 +209,9 @@ fun MaterialFullPlayer(
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val reduceMotion = LocalReduceMotion.current
+    val animSpeed = com.example.ui.utils.LocalAnimationSpeed.current.coerceIn(0.5f, 2f)
     val geetSettings = LocalGeetSettings.current
-    val themePrefs = remember { ThemePreferences(context) }
+    val themePrefs = remember(context) { ThemePreferences.getInstance(context) }
     val useDynamicColors by themePrefs.playerArtworkColors.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) {
@@ -220,7 +223,7 @@ fun MaterialFullPlayer(
     LaunchedEffect(track.id) {
         if (!reduceMotion) {
             trackSwitchPulse = true
-            delay(180L)
+            delay((180f / animSpeed).toLong().coerceAtLeast(80L))
             trackSwitchPulse = false
         }
     }
@@ -237,7 +240,7 @@ fun MaterialFullPlayer(
             baseScheme
         }
     }
-    val scheme = rememberAnimatedColorScheme(targetScheme, reduceMotion = reduceMotion)
+    val scheme = rememberAnimatedColorScheme(targetScheme, reduceMotion = reduceMotion, animSpeed = animSpeed)
 
     var inlineLyricsOpen by rememberSaveable { mutableStateOf(false) }
     var lyricsControlsHidden by remember { mutableStateOf(false) }
@@ -249,6 +252,7 @@ fun MaterialFullPlayer(
     var showAudioOutput by remember { mutableStateOf(false) }
     var showEqScreen by remember { mutableStateOf(false) }
     val upNextFold = remember { Animatable(0f) }
+    var dragOwnsUpNext by remember { mutableStateOf(false) }
 
     // 5-second auto-fullscreen lyrics idle collapse when playing
     LaunchedEffect(inlineLyricsOpen, isPlaying, geetSettings.autoFullscreenLyrics, lyricsInteractionSeq, menuInitialPage, showAudioInfo, showAudioOutput) {
@@ -294,7 +298,7 @@ fun MaterialFullPlayer(
             onOpenUpNext = {
                 scope.launch {
                     if (reduceMotion) upNextFold.snapTo(1f)
-                    else upNextFold.animateTo(1f, spring(stiffness = 190f, dampingRatio = 0.84f))
+                    else upNextFold.animateTo(1f, spring(stiffness = 190f * animSpeed, dampingRatio = 0.84f))
                 }
             },
             onOpenLyrics = {
@@ -349,7 +353,7 @@ fun MaterialFullPlayer(
         when {
             upNextFold.value > 0.25f -> scope.launch {
                 if (reduceMotion) upNextFold.snapTo(0f)
-                else upNextFold.animateTo(0f, spring(stiffness = 190f, dampingRatio = 0.88f))
+                else upNextFold.animateTo(0f, spring(stiffness = 190f * animSpeed, dampingRatio = 0.88f))
             }
             inlineLyricsOpen && lyricsControlsHidden -> {
                 lyricsControlsHidden = false
@@ -410,12 +414,14 @@ fun MaterialFullPlayer(
                 .pointerInput(Unit) { detectTapGestures { } }
                 .draggable(
                     orientation = Orientation.Vertical,
-                    enabled = upNextFold.value < 0.05f && menuInitialPage == null,
+                    enabled = menuInitialPage == null && (upNextFold.value < 0.05f || dragOwnsUpNext),
                     state = rememberDraggableState { delta ->
-                        if (delta < 0f && !inlineLyricsOpen) {
+                        if (dragOwnsUpNext || (delta < 0f && !inlineLyricsOpen && (sheetState == null || sheetState.progress >= 0.99f))) {
+                            dragOwnsUpNext = true
                             val next = (upNextFold.value - delta / 900f).coerceIn(0f, 1f)
                             scope.launch { upNextFold.snapTo(next) }
                         } else if (delta > 0f && upNextFold.value > 0f) {
+                            dragOwnsUpNext = true
                             val next = (upNextFold.value - delta / 900f).coerceIn(0f, 1f)
                             scope.launch { upNextFold.snapTo(next) }
                         } else if (sheetState != null) {
@@ -429,11 +435,13 @@ fun MaterialFullPlayer(
                         }
                     },
                     onDragStopped = { velocity ->
-                        if (upNextFold.value > 0.02f) {
+                        val wasUpNext = dragOwnsUpNext
+                        dragOwnsUpNext = false
+                        if (wasUpNext || upNextFold.value > 0.001f) {
                             val open = upNextFold.value > 0.28f || velocity < -900f
                             scope.launch {
                                 if (reduceMotion) upNextFold.snapTo(if (open) 1f else 0f)
-                                else upNextFold.animateTo(if (open) 1f else 0f, spring(stiffness = 190f, dampingRatio = 0.85f))
+                                else upNextFold.animateTo(if (open) 1f else 0f, spring(stiffness = 190f * animSpeed, dampingRatio = 0.85f))
                             }
                         } else if (sheetState != null) {
                             sheetState.onDragEnd(
@@ -462,7 +470,11 @@ fun MaterialFullPlayer(
             ) {
                 if (!inlineLyricsOpen) {
                     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                        val coverH = (maxHeight * 0.60f).coerceIn(360.dp, 540.dp)
+                        val safeMaxH = maxHeight.coerceAtLeast(1.dp)
+                        val coverH = (safeMaxH * 0.60f).coerceIn(
+                            minOf(360.dp, safeMaxH),
+                            minOf(540.dp, safeMaxH),
+                        )
                         val shadeH = coverH * 0.42f
                         Box(
                             modifier = Modifier
@@ -475,7 +487,7 @@ fun MaterialFullPlayer(
                                 targetState = track.id to track.coverUrl,
                                 transitionSpec = {
                                     if (reduceMotion) fadeIn(snap()) togetherWith fadeOut(snap())
-                                    else fadeIn(tween(380)) togetherWith fadeOut(tween(320))
+                                    else fadeIn(tween((380f / animSpeed).toInt().coerceAtLeast(120))) togetherWith fadeOut(tween((320f / animSpeed).toInt().coerceAtLeast(100)))
                                 },
                                 label = "matFullCoverCrossfade",
                             ) { (_, cover) ->
@@ -486,14 +498,15 @@ fun MaterialFullPlayer(
                                 )
                             }
                             // Top status-bar scrim for crisp system icons
+                            val scrimColor = if (isDark) Color.Black else scheme.surface
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(104.dp)
                                     .background(
                                         Brush.verticalGradient(
-                                            0f to Color.Black.copy(alpha = 0.50f),
-                                            0.62f to Color.Black.copy(alpha = 0.16f),
+                                            0f to scrimColor.copy(alpha = if (isDark) 0.50f else 0.56f),
+                                            0.62f to scrimColor.copy(alpha = 0.16f),
                                             1f to Color.Transparent,
                                         ),
                                     ),
@@ -519,7 +532,7 @@ fun MaterialFullPlayer(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .align(Alignment.BottomCenter)
-                                .height(maxHeight - coverH + 40.dp)
+                                .height((safeMaxH - coverH + 40.dp).coerceAtLeast(0.dp))
                                 .background(
                                     Brush.verticalGradient(
                                         0f to Color.Transparent,
@@ -548,7 +561,7 @@ fun MaterialFullPlayer(
                         controlsHidden = lyricsControlsHidden,
                         measuredDockHeightDp = measuredDockDp,
                     ).dp,
-                    animationSpec = if (reduceMotion) snap() else tween(260),
+                    animationSpec = if (reduceMotion) snap() else tween((260f / animSpeed).toInt().coerceAtLeast(80)),
                     label = "lyricsDockClearance",
                 )
                 Box(
@@ -605,8 +618,8 @@ fun MaterialFullPlayer(
                 // Header: chevron-down | active SleepTimerPill | 3-dots menu
                 AnimatedVisibility(
                     visible = !(inlineLyricsOpen && lyricsControlsHidden),
-                    enter = fadeIn(tween(220)) + expandVertically(),
-                    exit = fadeOut(tween(220)) + shrinkVertically(),
+                    enter = if (reduceMotion) fadeIn(snap()) else fadeIn(tween((220f / animSpeed).toInt().coerceAtLeast(80))) + expandVertically(),
+                    exit = if (reduceMotion) fadeOut(snap()) else fadeOut(tween((220f / animSpeed).toInt().coerceAtLeast(80))) + shrinkVertically(),
                 ) {
                     Row(
                         modifier = Modifier
@@ -665,8 +678,8 @@ fun MaterialFullPlayer(
                 // Bottom live player controls dock (auto-fades after 5s idle in lyrics mode)
                 AnimatedVisibility(
                     visible = !(inlineLyricsOpen && lyricsControlsHidden),
-                    enter = fadeIn(tween(260)) + expandVertically(expandFrom = Alignment.Bottom),
-                    exit = fadeOut(tween(340)) + shrinkVertically(shrinkTowards = Alignment.Bottom),
+                    enter = if (reduceMotion) fadeIn(snap()) else fadeIn(tween((260f / animSpeed).toInt().coerceAtLeast(80))) + expandVertically(expandFrom = Alignment.Bottom),
+                    exit = if (reduceMotion) fadeOut(snap()) else fadeOut(tween((340f / animSpeed).toInt().coerceAtLeast(100))) + shrinkVertically(shrinkTowards = Alignment.Bottom),
                 ) {
                     Column(
                         modifier = Modifier
@@ -701,13 +714,17 @@ fun MaterialFullPlayer(
                                         style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
                                         color = scheme.onSurface,
                                         maxLines = 1,
+                                        overflow = if (reduceMotion) TextOverflow.Ellipsis else TextOverflow.Clip,
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .basicMarquee(
-                                                iterations = Int.MAX_VALUE,
-                                                initialDelayMillis = 1800,
-                                                repeatDelayMillis = 2600,
-                                                spacing = MarqueeSpacing(48.dp),
+                                            .then(
+                                                if (reduceMotion) Modifier
+                                                else Modifier.basicMarquee(
+                                                    iterations = Int.MAX_VALUE,
+                                                    initialDelayMillis = 1800,
+                                                    repeatDelayMillis = 2600,
+                                                    spacing = MarqueeSpacing(48.dp),
+                                                ),
                                             ),
                                     )
                                 }
@@ -813,6 +830,7 @@ fun MaterialFullPlayer(
 
                         // LAYER D: Wavy expressive seek track + timestamps + centered tappable quality pill
                         MaterialWavyProgressWithQualityPill(
+                            trackId = track.id.toString(),
                             positionMs = positionMs,
                             durationMs = track.durationMs,
                             isPlaying = isPlaying,
@@ -891,10 +909,10 @@ fun MaterialFullPlayer(
                                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                val shuffleRadiusStart by animateDpAsState(24.dp, label = "shufStart")
-                                val shuffleRadiusEnd by animateDpAsState(if (shuffle) 24.dp else 6.dp, label = "shufEnd")
-                                val repeatRadiusStart by animateDpAsState(if (repeatMode != RepeatMode.OFF) 24.dp else 6.dp, label = "repStart")
-                                val repeatRadiusEnd by animateDpAsState(24.dp, label = "repEnd")
+                                val shuffleRadiusStart by animateDpAsState(24.dp, if (reduceMotion) snap() else tween((180f / animSpeed).toInt().coerceAtLeast(60)), label = "shufStart")
+                                val shuffleRadiusEnd by animateDpAsState(if (shuffle) 24.dp else 6.dp, if (reduceMotion) snap() else tween((180f / animSpeed).toInt().coerceAtLeast(60)), label = "shufEnd")
+                                val repeatRadiusStart by animateDpAsState(if (repeatMode != RepeatMode.OFF) 24.dp else 6.dp, if (reduceMotion) snap() else tween((180f / animSpeed).toInt().coerceAtLeast(60)), label = "repStart")
+                                val repeatRadiusEnd by animateDpAsState(24.dp, if (reduceMotion) snap() else tween((180f / animSpeed).toInt().coerceAtLeast(60)), label = "repEnd")
 
                                 Surface(
                                     onClick = {
@@ -959,7 +977,7 @@ fun MaterialFullPlayer(
                                     lyricsInteractionSeq++
                                     scope.launch {
                                         if (reduceMotion) upNextFold.snapTo(1f)
-                                        else upNextFold.animateTo(1f, spring(stiffness = 190f, dampingRatio = 0.85f))
+                                        else upNextFold.animateTo(1f, spring(stiffness = 190f * animSpeed, dampingRatio = 0.85f))
                                     }
                                 },
                                 shape = RoundedCornerShape(if (upNextFold.value > 0.5f) 24.dp else 16.dp),
@@ -1006,7 +1024,7 @@ fun MaterialFullPlayer(
             }
 
             // Fold-in Up next overlay
-            if (upNextFold.value > 0.01f) {
+            if (upNextFold.value > 0.001f) {
                 MaterialUpNextOverlay(
                     trackViewModel = trackViewModel,
                     currentTrack = track,
@@ -1018,7 +1036,7 @@ fun MaterialFullPlayer(
                     onFoldBack = {
                         scope.launch {
                             if (reduceMotion) upNextFold.snapTo(0f)
-                            else upNextFold.animateTo(0f, spring(stiffness = 190f, dampingRatio = 0.88f))
+                            else upNextFold.animateTo(0f, spring(stiffness = 190f * animSpeed, dampingRatio = 0.88f))
                         }
                     },
                     onOpenMenu = { menuInitialPage = SongMenuPage.MAIN },
@@ -1032,8 +1050,9 @@ fun MaterialFullPlayer(
 private fun rememberAnimatedColorScheme(
     target: ColorScheme,
     reduceMotion: Boolean,
+    animSpeed: Float = 1f,
 ): ColorScheme {
-    val spec = if (reduceMotion) snap<Color>() else tween<Color>(400)
+    val spec = if (reduceMotion) snap<Color>() else tween<Color>((400f / animSpeed.coerceIn(0.5f, 2f)).toInt().coerceAtLeast(120))
     val surface by animateColorAsState(target.surface, spec, label = "psSurface")
     val background by animateColorAsState(target.background, spec, label = "psBg")
     val primary by animateColorAsState(target.primary, spec, label = "psPrimary")
@@ -1067,6 +1086,7 @@ private fun rememberAnimatedColorScheme(
 
 @Composable
 private fun MaterialWavyProgressWithQualityPill(
+    trackId: String = "",
     positionMs: Long,
     durationMs: Long,
     isPlaying: Boolean,
@@ -1076,8 +1096,8 @@ private fun MaterialWavyProgressWithQualityPill(
 ) {
     val scheme = MaterialTheme.colorScheme
     val safeDuration = durationMs.coerceAtLeast(1L)
-    var dragging by remember { mutableStateOf(false) }
-    var dragFraction by remember { mutableFloatStateOf(0f) }
+    var dragging by remember(trackId, durationMs, qualityPill) { mutableStateOf(false) }
+    var dragFraction by remember(trackId, durationMs, qualityPill) { mutableFloatStateOf(0f) }
     val shownFraction = if (dragging) dragFraction else (positionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
     val shownMs = (shownFraction * safeDuration).toLong()
 
@@ -1107,11 +1127,16 @@ private fun MaterialWavyProgressWithQualityPill(
                 text = formatMaterialMs(shownMs),
                 style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                 color = scheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
             )
             Surface(
                 onClick = onQualityClick,
                 shape = CircleShape,
                 color = scheme.surfaceContainerHigh.copy(alpha = 0.84f),
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .padding(horizontal = 6.dp),
             ) {
                 Text(
                     text = qualityPill,
@@ -1126,6 +1151,8 @@ private fun MaterialWavyProgressWithQualityPill(
                 text = formatMaterialMs(durationMs),
                 style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                 color = scheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
             )
         }
     }
@@ -1148,6 +1175,7 @@ private fun MaterialTransportRow(
 ) {
     val scheme = MaterialTheme.colorScheme
     val reduceMotion = LocalReduceMotion.current
+    val animSpeed = com.example.ui.utils.LocalAnimationSpeed.current.coerceIn(0.5f, 2f)
     val gap = 8.dp
     val height = 72.dp
     val squishRatio = 0.15f
@@ -1171,7 +1199,8 @@ private fun MaterialTransportRow(
             .height(height),
         contentAlignment = Alignment.Center,
     ) {
-        val avail = (maxWidth - gap * 2).coerceAtLeast(180.dp)
+        val avail = (maxWidth - gap * 2).coerceAtLeast(0.dp)
+        val neighborMin = minOf(48.dp, avail * 0.22f)
         val totalProp = 68f + 104f + 68f
         val baseWidths = listOf(
             avail * (68f / totalProp),
@@ -1185,7 +1214,7 @@ private fun MaterialTransportRow(
             List(3) { i ->
                 when {
                     i == pressedSlot -> baseWidths[i] + gain
-                    i == pressedSlot - 1 || i == pressedSlot + 1 -> (baseWidths[i] - gain / neighborCount).coerceAtLeast(48.dp)
+                    i == pressedSlot - 1 || i == pressedSlot + 1 -> (baseWidths[i] - gain / neighborCount).coerceAtLeast(neighborMin)
                     else -> baseWidths[i]
                 }
             }
@@ -1193,22 +1222,22 @@ private fun MaterialTransportRow(
             baseWidths
         }
 
-        val w0 by animateDpAsState(targets[0], if (reduceMotion) snap() else spring(0.75f, 520f), label = "mtpW0")
-        val w1 by animateDpAsState(targets[1], if (reduceMotion) snap() else spring(0.75f, 520f), label = "mtpW1")
-        val w2 by animateDpAsState(targets[2], if (reduceMotion) snap() else spring(0.75f, 520f), label = "mtpW2")
+        val w0 by animateDpAsState(targets[0], if (reduceMotion) snap() else spring(0.75f, 520f * animSpeed), label = "mtpW0")
+        val w1 by animateDpAsState(targets[1], if (reduceMotion) snap() else spring(0.75f, 520f * animSpeed), label = "mtpW1")
+        val w2 by animateDpAsState(targets[2], if (reduceMotion) snap() else spring(0.75f, 520f * animSpeed), label = "mtpW2")
         val playRadius by animateDpAsState(
             targetValue = if (isPlaying && !isLoading) 20.dp else 36.dp,
-            animationSpec = if (reduceMotion) snap() else spring(0.72f, 380f),
+            animationSpec = if (reduceMotion) snap() else spring(0.72f, 380f * animSpeed),
             label = "mtpPlayRad",
         )
         val playBg by animateColorAsState(
             targetValue = if (isLoading) scheme.surfaceContainerHighest else scheme.primary,
-            animationSpec = if (reduceMotion) snap() else tween(200),
+            animationSpec = if (reduceMotion) snap() else tween((200f / animSpeed).toInt().coerceAtLeast(60)),
             label = "mtpPlayBg",
         )
         val playFg by animateColorAsState(
             targetValue = if (isLoading) scheme.onSurfaceVariant else scheme.onPrimary,
-            animationSpec = if (reduceMotion) snap() else tween(200),
+            animationSpec = if (reduceMotion) snap() else tween((200f / animSpeed).toInt().coerceAtLeast(60)),
             label = "mtpPlayFg",
         )
 
@@ -1284,12 +1313,13 @@ private fun MaterialExpressiveVolumeRow(
 ) {
     val scheme = MaterialTheme.colorScheme
     val reduceMotion = LocalReduceMotion.current
+    val animSpeed = com.example.ui.utils.LocalAnimationSpeed.current.coerceIn(0.5f, 2f)
     var widthPx by remember { mutableFloatStateOf(0f) }
     var isHeld by remember { mutableStateOf(false) }
     val latestOnChange by rememberUpdatedState(onVolumeChange)
     val holdFactor by animateFloatAsState(
         targetValue = if (isHeld) 1f else 0f,
-        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.72f, stiffness = 420f),
+        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.72f, stiffness = 420f * animSpeed),
         label = "volHold",
     )
     val frac = volume.coerceIn(0f, 1f)
@@ -1315,28 +1345,26 @@ private fun MaterialExpressiveVolumeRow(
                     progressBarRangeInfo = ProgressBarRangeInfo(frac, 0f..1f)
                 }
                 .pointerInput(Unit) {
-                    detectTapGestures(
-                        onPress = { offset ->
-                            isHeld = true
-                            if (widthPx > 0f) latestOnChange((offset.x / widthPx).coerceIn(0f, 1f))
-                            tryAwaitRelease()
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        down.consume()
+                        isHeld = true
+                        try {
+                            if (widthPx > 0f) latestOnChange((down.position.x / widthPx).coerceIn(0f, 1f))
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) {
+                                    change.consume()
+                                    break
+                                }
+                                change.consume()
+                                if (widthPx > 0f) latestOnChange((change.position.x / widthPx).coerceIn(0f, 1f))
+                            }
+                        } finally {
                             isHeld = false
-                        },
-                    )
-                }
-                .pointerInput(Unit) {
-                    detectHorizontalDragGestures(
-                        onDragStart = { offset ->
-                            isHeld = true
-                            if (widthPx > 0f) latestOnChange((offset.x / widthPx).coerceIn(0f, 1f))
-                        },
-                        onDragEnd = { isHeld = false },
-                        onDragCancel = { isHeld = false },
-                        onHorizontalDrag = { change, _ ->
-                            change.consume()
-                            if (widthPx > 0f) latestOnChange((change.position.x / widthPx).coerceIn(0f, 1f))
-                        },
-                    )
+                        }
+                    }
                 },
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
@@ -1386,6 +1414,8 @@ private fun MaterialExpressiveVolumeRow(
 // Inline Synced Lyrics Panel (top blur/fade, floating circular options button, tap-to-restore)
 // ──────────────────────────────────────────────────────────────────────────────
 
+private val LRC_METADATA_TAG_REGEX = Regex("^\\[\\s*(ti|ar|al|by|offset|length|re|ve)\\s*:.*]$", RegexOption.IGNORE_CASE)
+
 @Composable
 private fun MaterialLyricsPanel(
     rawLyrics: String?,
@@ -1407,6 +1437,8 @@ private fun MaterialLyricsPanel(
     val scheme = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
+    val reduceMotion = LocalReduceMotion.current
+    val animSpeed = com.example.ui.utils.LocalAnimationSpeed.current.coerceIn(0.5f, 2f)
     val safeScale = textScale.coerceIn(0.75f, 1.50f)
     val lines = remember(rawLyrics) {
         val text = rawLyrics?.trim().orEmpty()
@@ -1414,7 +1446,11 @@ private fun MaterialLyricsPanel(
     }
     val plainLines = remember(rawLyrics, lines) {
         if (lines.isNotEmpty()) emptyList()
-        else rawLyrics?.lines()?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
+        else rawLyrics
+            ?.lines()
+            ?.map { it.trim() }
+            ?.filter { it.isNotEmpty() && !LRC_METADATA_TAG_REGEX.matches(it) }
+            .orEmpty()
     }
 
     if (lines.isEmpty() && plainLines.isEmpty()) {
@@ -1461,22 +1497,26 @@ private fun MaterialLyricsPanel(
         return
     }
 
-    val activeIdx by remember(lines, positionMs) {
+    val latestPositionMs by rememberUpdatedState(positionMs)
+    val activeIdx by remember(lines) {
         derivedStateOf {
             if (lines.isEmpty()) -1
-            else lines.indexOfLast { it.startTimeMs <= positionMs }.coerceAtLeast(0)
+            else lines.indexOfLast { it.startTimeMs <= latestPositionMs }.coerceAtLeast(0)
         }
     }
-    var userScrolled by remember { mutableStateOf(false) }
-    LaunchedEffect(listState.isScrollInProgress) {
-        if (listState.isScrollInProgress) {
+    var userScrolled by remember(rawLyrics) { mutableStateOf(false) }
+    val isUserDragging by listState.interactionSource.collectIsDraggedAsState()
+    LaunchedEffect(isUserDragging) {
+        if (isUserDragging) {
             userScrolled = true
             onInteraction()
         }
     }
     LaunchedEffect(activeIdx, userScrolled) {
         if (!userScrolled && activeIdx >= 0 && lines.isNotEmpty()) {
-            listState.animateScrollToItem((activeIdx - 2).coerceAtLeast(0))
+            val target = (activeIdx - 2).coerceAtLeast(0)
+            if (reduceMotion) listState.scrollToItem(target)
+            else listState.animateScrollToItem(target)
         }
     }
 
@@ -1568,8 +1608,8 @@ private fun MaterialLyricsPanel(
         // Floating 48dp circular tonal Lyrics Options button on right edge (strictly above compact player dock)
         AnimatedVisibility(
             visible = !controlsHidden,
-            enter = fadeIn(tween(180)),
-            exit = fadeOut(tween(180)),
+            enter = fadeIn(if (reduceMotion) snap() else tween((180f / animSpeed).toInt().coerceAtLeast(60))),
+            exit = fadeOut(if (reduceMotion) snap() else tween((180f / animSpeed).toInt().coerceAtLeast(60))),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(bottom = 12.dp),
@@ -1592,13 +1632,17 @@ private fun MaterialLyricsPanel(
         }
 
         // Floating "Sync Lyrics" pill centered strictly above the compact dock with clearance for Options button
-        if (lines.isNotEmpty() && userScrolled) {
+        if (lines.isNotEmpty() && userScrolled && !controlsHidden) {
             FilledTonalButton(
                 onClick = {
                     userScrolled = false
                     onInteraction()
                     scope.launch {
-                        if (activeIdx >= 0) listState.animateScrollToItem((activeIdx - 2).coerceAtLeast(0))
+                        if (activeIdx >= 0) {
+                            val target = (activeIdx - 2).coerceAtLeast(0)
+                            if (reduceMotion) listState.scrollToItem(target)
+                            else listState.animateScrollToItem(target)
+                        }
                     }
                 },
                 shape = CircleShape,
@@ -1646,18 +1690,21 @@ private fun MaterialLyricRow(
     onClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val reduceMotion = LocalReduceMotion.current
+    val animSpeed = com.example.ui.utils.LocalAnimationSpeed.current.coerceIn(0.5f, 2f)
+    val animSpec = if (reduceMotion) snap<Float>() else tween<Float>((220f / animSpeed).toInt().coerceAtLeast(60))
     val alpha by animateFloatAsState(
         targetValue = when {
             isActive -> 1f
             isPast -> 0.42f
             else -> 0.56f
         },
-        animationSpec = tween(220),
+        animationSpec = animSpec,
         label = "matLyricAlpha",
     )
     val scale by animateFloatAsState(
         targetValue = if (isActive) 1.0f else 0.96f,
-        animationSpec = tween(220),
+        animationSpec = animSpec,
         label = "matLyricScale",
     )
 
@@ -1707,165 +1754,3 @@ private fun MaterialLyricRow(
     )
 }
 
-// ──────────────────────────────────────────────────────────────────────────────
-// Queue Panel (retained helper for completeness)
-// ──────────────────────────────────────────────────────────────────────────────
-
-@Composable
-private fun MaterialQueuePanel(
-    queue: List<Track>,
-    currentTrack: Track,
-    lockedKeys: Set<String>,
-    trackViewModel: TrackViewModel,
-    modifier: Modifier = Modifier,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val listState = rememberLazyListState()
-    var localQueue by remember { mutableStateOf(queue) }
-    LaunchedEffect(queue) { localQueue = queue }
-
-    val reorderState = rememberReorderableLazyListState(
-        listState = listState,
-        onMove = { from, to ->
-            val f = from.index
-            val t = to.index
-            if (f in localQueue.indices && t in localQueue.indices && f != t) {
-                val moved = localQueue.toMutableList()
-                val item = moved.removeAt(f)
-                moved.add(t, item)
-                localQueue = moved
-                trackViewModel.moveQueueItem(f, t)
-            }
-        },
-    )
-
-    Column(modifier = modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "Up Next (${localQueue.size})",
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = scheme.primary,
-            )
-            if (localQueue.isNotEmpty()) {
-                TextButton(onClick = { trackViewModel.clearQueue() }) {
-                    Text("Clear", color = scheme.error)
-                }
-            }
-        }
-
-        if (localQueue.isEmpty()) {
-            val libraryTracks by trackViewModel.tracks.collectAsStateWithLifecycle(initialValue = emptyList())
-            MaterialEmptyState(
-                icon = Icons.AutoMirrored.Rounded.QueueMusic,
-                title = "Queue is empty",
-                message = "Play songs or shuffle your library to fill Up Next.",
-                actionLabel = if (libraryTracks.isNotEmpty()) "Shuffle Library" else null,
-                onAction = if (libraryTracks.isNotEmpty()) {
-                    { trackViewModel.playQueue(libraryTracks.shuffled(), 0) }
-                } else null,
-                modifier = Modifier.weight(1f),
-            )
-            return
-        }
-
-        LazyColumn(
-            state = reorderState.listState,
-            verticalArrangement = Arrangement.spacedBy(MaterialTokens.connectedRowGap),
-            contentPadding = PaddingValues(bottom = 12.dp),
-            modifier = Modifier
-                .fillMaxSize()
-                .reorderable(reorderState),
-        ) {
-            itemsIndexed(localQueue, key = { idx, t -> "${t.id}_$idx" }) { idx, item ->
-                val lockKey = "${item.id}_$idx"
-                val isLocked = lockedKeys.contains(lockKey)
-                val isCurrent = item.id == currentTrack.id
-                ReorderableItem(reorderState, key = lockKey) { isDragging ->
-                    MaterialConnectedRow(
-                        index = idx,
-                        count = localQueue.size,
-                        onSheet = true,
-                        backgroundColor = if (isCurrent) scheme.primaryContainer.copy(alpha = 0.72f) else null,
-                        onClick = { trackViewModel.playQueue(localQueue, idx) },
-                        modifier = Modifier.graphicsLayer {
-                            shadowElevation = if (isDragging) 12.dp.toPx() else 0f
-                        },
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.DragHandle,
-                                contentDescription = "Reorder",
-                                tint = scheme.onSurfaceVariant.copy(alpha = 0.7f),
-                                modifier = Modifier
-                                    .size(28.dp)
-                                    .padding(4.dp)
-                                    .detectReorder(reorderState),
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            TrackCover(
-                                coverUrl = item.coverUrl,
-                                contentDescription = null,
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(RoundedCornerShape(MaterialTokens.radiusThumb)),
-                            )
-                            Spacer(Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = item.title,
-                                    style = MaterialTheme.typography.bodyMedium.copy(
-                                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
-                                    ),
-                                    color = if (isCurrent) scheme.onPrimaryContainer else scheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = item.artist.ifBlank { "Local Audio" },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = scheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            IconButton(
-                                onClick = { trackViewModel.toggleQueueItemLock(lockKey) },
-                                modifier = Modifier.size(36.dp),
-                            ) {
-                                Icon(
-                                    imageVector = if (isLocked) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
-                                    contentDescription = if (isLocked) "Unlock" else "Lock",
-                                    tint = if (isLocked) scheme.primary else scheme.onSurfaceVariant.copy(alpha = 0.6f),
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                            IconButton(
-                                enabled = !isLocked,
-                                onClick = { trackViewModel.removeFromQueueAt(idx) },
-                                modifier = Modifier.size(36.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = "Remove from queue",
-                                    tint = scheme.onSurfaceVariant.copy(alpha = if (isLocked) 0.25f else 0.75f),
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
