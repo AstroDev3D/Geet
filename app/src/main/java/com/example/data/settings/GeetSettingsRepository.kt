@@ -327,6 +327,10 @@ class GeetSettingsRepository private constructor(
         it[SettingsPreferenceKeys.LyricsTextScaleKey] = scale.coerceIn(0.75f, 1.50f)
     }
 
+    fun setLyricsBlur(blur: Float) = update {
+        it[SettingsPreferenceKeys.LyricsBlurKey] = blur.coerceIn(0f, 1.5f)
+    }
+
     fun setLyricsKeepScreenOn(enabled: Boolean) = update {
         it[SettingsPreferenceKeys.LyricsKeepScreenOnKey] = enabled
     }
@@ -489,6 +493,7 @@ class GeetSettingsRepository private constructor(
                 holidaySnowEnabled = prefs[SettingsPreferenceKeys.HolidaySnowEnabledKey] ?: defaults.holidaySnowEnabled,
                 autoFullscreenLyrics = prefs[SettingsPreferenceKeys.AutoFullscreenLyricsKey] ?: defaults.autoFullscreenLyrics,
                 lyricsTextScale = (prefs[SettingsPreferenceKeys.LyricsTextScaleKey] ?: defaults.lyricsTextScale).coerceIn(0.75f, 1.50f),
+                lyricsBlur = (prefs[SettingsPreferenceKeys.LyricsBlurKey] ?: defaults.lyricsBlur).coerceIn(0f, 1.5f),
                 lyricsKeepScreenOn = prefs[SettingsPreferenceKeys.LyricsKeepScreenOnKey] ?: defaults.lyricsKeepScreenOn,
                 lyricsOffsetMs = (prefs[SettingsPreferenceKeys.LyricsOffsetMsKey] ?: defaults.lyricsOffsetMs).coerceIn(-5000, 5000),
                 playerShowLyricLine = prefs[SettingsPreferenceKeys.PlayerShowLyricLineKey] ?: defaults.playerShowLyricLine,
@@ -525,7 +530,7 @@ class GeetSettingsRepository private constructor(
 
         internal fun parseAppAppearance(raw: String?, fallback: AppAppearance): AppAppearance {
             return when (raw?.trim()?.uppercase()) {
-                "REGULAR", "LIQUID_GLASS", "LIQUID GLASS" -> AppAppearance.REGULAR
+                "REGULAR", "LIQUID_GLASS", "LIQUID GLASS", "MORNYE", "CUPERTINO" -> AppAppearance.REGULAR
                 "MATERIAL" -> AppAppearance.MATERIAL
                 else -> fallback
             }

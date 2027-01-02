@@ -116,6 +116,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
@@ -1367,6 +1368,8 @@ internal fun PearLyricsPanel(
         }
     }
 
+    val lyricsBlurSetting = LocalGeetSettings.current.lyricsBlur.coerceIn(0f, 1.5f)
+    val canLineBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && lyricsBlurSetting > 0.01f
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize().pearFadingEdges(),
@@ -1374,11 +1377,21 @@ internal fun PearLyricsPanel(
     ) {
         itemsIndexed(lines, key = { i, l -> "$i-${l.startTimeMs}" }) { i, line ->
             val isActive = i == active
+            val distance = if (active >= 0) kotlin.math.abs(i - active) else 0
+            val targetBlurDp = when {
+                isActive || !canLineBlur -> 0f
+                else -> (distance.coerceAtMost(4) * 1.1f * lyricsBlurSetting).coerceIn(0f, 6f)
+            }
+            val blurDp by animateFloatAsState(
+                targetValue = targetBlurDp,
+                animationSpec = tween(if (reduceMotion) 0 else 280),
+                label = "pearLBlur",
+            )
             val alpha by animateFloatAsState(
                 when {
                     isActive -> 1f
-                    i < active -> 0.42f
-                    else -> 0.58f
+                    i < active -> (0.46f - 0.06f * lyricsBlurSetting).coerceIn(0.28f, 0.52f)
+                    else -> (0.60f - 0.06f * lyricsBlurSetting).coerceIn(0.38f, 0.65f)
                 },
                 tween(if (reduceMotion) 0 else 350),
                 label = "pearLa",
@@ -1397,6 +1410,21 @@ internal fun PearLyricsPanel(
                         scaleY = scale
                         this.transformOrigin = transformOrigin
                     }
+                    .then(
+                        if (blurDp > 0.1f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            Modifier.graphicsLayer {
+                                renderEffect = android.graphics.RenderEffect
+                                    .createBlurEffect(
+                                        blurDp * density,
+                                        blurDp * density,
+                                        android.graphics.Shader.TileMode.CLAMP,
+                                    )
+                                    .asComposeRenderEffect()
+                            }
+                        } else {
+                            Modifier
+                        }
+                    )
                     .pointerInput(lines, i) {
                         detectTapGestures(
                             onTap = { onSeek(line.startTimeMs) },
@@ -1951,10 +1979,10 @@ private fun rememberPearArtworkPalette(coverUrl: String?): PearArtworkPalette {
             val p = Palette.from(bitmap).maximumColorCount(16).generate()
             val dominant = Color(p.getDominantColor(0xFF3A3A3C.toInt()))
             val vibrant = Color(p.getVibrantColor(p.getLightVibrantColor(dominant.toArgb())))
-            val deep = Color(p.getDarkMutedColor(p.getDarkVibrantColor(0xFF111113.toInt())))
+            val grad = mornyePlayerGradient(dominant)
             PearArtworkPalette(
-                top = dominant.darkenTo(0.36f),
-                bottom = deep.darkenTo(0.10f),
+                top = grad.top,
+                bottom = grad.bottom,
                 tint = lerp(vibrant, Color.White, 0.60f),
             )
         }

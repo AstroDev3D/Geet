@@ -95,10 +95,11 @@ fun MornyePlaybackButton(
     var pressed by remember { mutableStateOf(false) }
     val pressHighlight = remember { Animatable(0f) }
     val skipAnim = remember { Animatable(0f) }
+    val stretchAnim = remember { Animatable(0f) }
     var skipQueued by remember { mutableStateOf(false) }
 
     val iconScale by animateFloatAsState(
-        targetValue = if (pressed && !reduceMotion) 0.95f else 1f,
+        targetValue = if (pressed && !reduceMotion) 0.90f else 1f,
         animationSpec = if (reduceMotion) tween(0) else MornyeMotion.fastSpring(animSpeed),
         label = "mornyePbScale",
     )
@@ -115,6 +116,11 @@ fun MornyePlaybackButton(
             return
         }
         scope.launch {
+            launch {
+                stretchAnim.snapTo(0f)
+                stretchAnim.animateTo(1f, tween(MornyeMotion.scaledDurationMs(370, animSpeed)))
+                stretchAnim.snapTo(0f)
+            }
             do {
                 skipQueued = false
                 skipAnim.snapTo(0f)
@@ -122,6 +128,12 @@ fun MornyePlaybackButton(
             } while (skipQueued)
             skipAnim.snapTo(0f)
         }
+    }
+
+    fun skipStretchFactor(t: Float): Float {
+        if (t <= 0f || t >= 1f) return 1f
+        val amount = if (t < 0.18f) 0.78f + 0.22f * (t / 0.18f) else 1f - (t - 0.18f) / 0.82f
+        return 1f + 0.079f * amount.coerceIn(0f, 1f)
     }
 
     Box(
@@ -145,14 +157,14 @@ fun MornyePlaybackButton(
                     onPress = {
                         pressed = true
                         scope.launch {
-                            pressHighlight.animateTo(1f, MornyeMotion.effectsFastSpring(animSpeed))
+                            pressHighlight.animateTo(1f, tween(MornyeMotion.scaledDurationMs(230, animSpeed)))
                         }
                         val released = try {
                             tryAwaitRelease()
                         } finally {
                             pressed = false
                             scope.launch {
-                                pressHighlight.animateTo(0f, MornyeMotion.effectsSpring(animSpeed))
+                                pressHighlight.animateTo(0f, tween(MornyeMotion.scaledDurationMs(500, animSpeed)))
                             }
                         }
                         if (released) {
@@ -173,7 +185,7 @@ fun MornyePlaybackButton(
                     .size(iconSize)
                     .graphicsLayer {
                         scaleX = iconScale
-                        scaleY = iconScale
+                        scaleY = iconScale * skipStretchFactor(stretchAnim.value)
                         alpha = iconAlpha
                     },
             )
@@ -181,8 +193,10 @@ fun MornyePlaybackButton(
             AnimatedContent(
                 targetState = icon,
                 transitionSpec = {
-                    fadeIn(MornyeMotion.effectsSpring(animSpeed)) togetherWith
-                        fadeOut(MornyeMotion.effectsSpring(animSpeed))
+                    (fadeIn(MornyeMotion.cupertinoEffects(animSpeed)) +
+                        androidx.compose.animation.scaleIn(MornyeMotion.cupertinoReplace(animSpeed), initialScale = 0.82f)) togetherWith
+                        (fadeOut(MornyeMotion.cupertinoEffectsFast(animSpeed)) +
+                            androidx.compose.animation.scaleOut(MornyeMotion.cupertinoFast(animSpeed), targetScale = 0.82f))
                 },
                 label = "mornyePbIconSwap",
             ) { targetIcon ->

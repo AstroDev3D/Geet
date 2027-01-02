@@ -333,7 +333,7 @@ fun ExpandedAppearanceSettingsScreen(
                 SettingsGroupDivider()
                 SwitchPreference(
                     title = "Full Liquid Glass",
-                    subtitle = "Enable live optical lens refraction on floating bars and circles",
+                    subtitle = "Continuous optical lens refraction on floating bars and circles (uses more GPU)",
                     icon = Icons.Default.AutoAwesome,
                     checked = settings.mornyeFullLiquidGlass,
                     enabled = !reduceBlur,
@@ -362,11 +362,11 @@ fun ExpandedAppearanceSettingsScreen(
         } else {
             Material3SettingsGroup(
                 title = "Liquid Glass & Seasonal",
-                footer = "Tune Liquid Glass shader settings saved for Liquid Glass appearance. Holiday snow falls gently behind Material pages and settles on the mini-player rim.",
+                footer = "Tune Liquid Glass shader settings saved for Cupertino appearance. Holiday snow falls gently behind Material pages and settles on the mini-player rim.",
             ) {
                 PreferenceEntry(
                     title = "Liquid Glass",
-                    subtitle = "Style, blur, refraction, tint & contrast (for Liquid Glass mode)",
+                    subtitle = "Style, blur, refraction, tint & contrast (for Cupertino mode)",
                     icon = Icons.Default.AutoAwesome,
                     trailingText = if (reduceBlur) "Reduced" else settings.glassStyle.name.lowercase().replaceFirstChar { it.uppercase() },
                     testTag = "appearance_liquid_glass_row",

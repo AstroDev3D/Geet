@@ -276,8 +276,9 @@ class SettingsUnitTest {
             com.example.data.settings.AppAppearance.REGULAR,
             GeetSettingsState().appAppearance,
         )
-        assertEquals("Liquid Glass", com.example.data.settings.AppAppearance.REGULAR.label)
+        assertEquals("Cupertino", com.example.data.settings.AppAppearance.REGULAR.label)
         assertTrue(SettingsSearchCatalog.search("material").any { it.route == SettingsRoute.APPEARANCE })
+        assertTrue(SettingsSearchCatalog.search("cupertino").any { it.route == SettingsRoute.APPEARANCE })
         assertTrue(SettingsSearchCatalog.search("liquid glass").any { it.route == SettingsRoute.APPEARANCE })
         assertTrue(SettingsSearchCatalog.search("regular").any { it.route == SettingsRoute.APPEARANCE })
 
@@ -287,14 +288,16 @@ class SettingsUnitTest {
         val parsed = BackupRestoreManager.parseAndValidate(BackupRestoreManager.serialize(payload)).getOrThrow()
         assertEquals(com.example.data.settings.AppAppearance.MATERIAL, parsed.settings.appAppearance)
 
-        // Legacy backups omitting appAppearance must safely default to REGULAR (Liquid Glass)
+        // Legacy backups omitting appAppearance must safely default to REGULAR (Cupertino)
         val legacyJson = """{"app":"GEET","schemaVersion":1,"settings":{"appFontFamily":"SYSTEM"}}"""
         val legacyParsed = BackupRestoreManager.parseAndValidate(legacyJson).getOrThrow()
         assertEquals(com.example.data.settings.AppAppearance.REGULAR, legacyParsed.settings.appAppearance)
 
-        // Both REGULAR and LIQUID_GLASS deserialize cleanly to AppAppearance.REGULAR
-        val lgJson = """{"app":"GEET","schemaVersion":1,"settings":{"appAppearance":"LIQUID_GLASS"}}"""
-        val lgParsed = BackupRestoreManager.parseAndValidate(lgJson).getOrThrow()
-        assertEquals(com.example.data.settings.AppAppearance.REGULAR, lgParsed.settings.appAppearance)
+        // REGULAR, LIQUID_GLASS, MORNYE, and CUPERTINO all deserialize cleanly to AppAppearance.REGULAR
+        listOf("REGULAR", "LIQUID_GLASS", "MORNYE", "CUPERTINO").forEach { token ->
+            val rawJson = """{"app":"GEET","schemaVersion":1,"settings":{"appAppearance":"$token"}}"""
+            val parsedToken = BackupRestoreManager.parseAndValidate(rawJson).getOrThrow()
+            assertEquals("Token $token must map to REGULAR", com.example.data.settings.AppAppearance.REGULAR, parsedToken.settings.appAppearance)
+        }
     }
 }

@@ -140,15 +140,15 @@ fun chromeGlass(dark: Boolean) = if (dark) {
     )
 }
 
-/** Frosted material for context menus and sheets: heavy blur, light lens, soft rim. */
+/** Frosted material for context menus and sheets: heavy blur, light lens, soft rim (0.78f dark). */
 fun menuGlass(dark: Boolean) = if (dark) {
     PearGlassStyle(
-        tint = Color(0x8828262B), blur = 34.dp, refraction = 10.dp, band = 18.dp, chroma = 0.06f,
+        tint = Color(0xC728262B.toInt()), blur = 34.dp, refraction = 10.dp, band = 18.dp, chroma = 0.06f,
         sheen = 0.07f, rim = 0.44f, edge = Color.White.copy(alpha = 0.14f),
     )
 } else {
     PearGlassStyle(
-        tint = Color(0xC7F6F6F8), blur = 34.dp, refraction = 10.dp, band = 18.dp, chroma = 0.06f,
+        tint = Color(0xC7F6F6F8.toInt()), blur = 34.dp, refraction = 10.dp, band = 18.dp, chroma = 0.06f,
         sheen = 0.2f, rim = 0.9f, edge = Color.Black.copy(alpha = 0.06f),
     )
 }
@@ -165,3 +165,93 @@ fun buttonGlass(dark: Boolean) = if (dark) {
         sheen = 0.25f, rim = 1f, edge = Color.Black.copy(alpha = 0.08f),
     )
 }
+
+// ------------------------------------------------------------- Mornye v5.6.7 Cupertino Tokens
+
+/** Exact design tokens ported from Mornye v5.6.7 `lib/theme/mornye_theme.dart`. */
+object CupertinoTokens {
+    val radiusBadge = 5.dp
+    val radiusThumb = 6.dp
+    val radiusCover = 10.dp
+    val radiusControl = 12.dp
+    val radiusCard = 12.dp
+    val radiusSettingsCard = 24.dp
+    val radiusSheet = 32.dp
+    val coverMini = 38.dp
+    val headerExpandedTitleSize = 34.sp
+    val headerCollapsedTitleSize = 17.sp
+    val headerSubtitleSize = 20.sp
+    const val motionFastMs = 180
+    const val motionMediumMs = 220
+    const val motionSlowMs = 380
+    val rowPaddingH = 16.dp
+    val rowPaddingV = 10.dp
+    val rowPaddingVCompact = 8.dp
+    val rowIconGap = 12.dp
+    val rowIconDividerIndent = 52.dp
+    val rowChevronSize = 18.dp
+    val rowMinHeight = 28.dp
+    val trackRowPaddingV = 12.dp
+    const val lyricsLineHeight = 1.3f
+    val lyricsLinePaddingV = 16.dp
+    val playerControlGap = 12.dp
+    val dialogInsetH = 24.dp
+    const val defaultGlassClarity = 0.75f
+}
+
+/** Exact Mornye v5.6.7 `_labelOn(fill)`: pure white on dark fills (luminance <= 0.3), else black. */
+fun cupertinoLabelOn(fill: Color): Color {
+    val r = fill.red.toDouble()
+    val g = fill.green.toDouble()
+    val b = fill.blue.toDouble()
+    fun linearize(c: Double): Double =
+        if (c <= 0.04045) c / 12.92 else Math.pow((c + 0.055) / 1.055, 2.4)
+    val luminance = 0.2126 * linearize(r) + 0.7152 * linearize(g) + 0.0722 * linearize(b)
+    return if (luminance <= 0.3) Color.White else Color.Black
+}
+
+/** Exact Mornye v5.6.7 `MornyeSettingsTheme` grouped palette & corner geometry. */
+object CupertinoSettingsTheme {
+    val radiusCard = 24.dp
+
+    fun background(dark: Boolean): Color = if (dark) Color(0xFF000000) else Color(0xFFF2F2F7)
+
+    fun group(dark: Boolean, inSheet: Boolean = false): Color = when {
+        dark && inSheet -> Color(0xFF2C2C2E)
+        dark -> Color(0xFF1C1C1E)
+        else -> Color(0xFFFFFFFF)
+    }
+
+    fun outlineVariant(dark: Boolean, inSheet: Boolean = false): Color = when {
+        dark && inSheet -> Color(0xFF4A4A4D)
+        dark -> Color(0xFF38383A)
+        else -> Color(0xFFC6C6C8)
+    }
+}
+
+/** Exact Mornye v5.6.7 `MornyeTheme.controlFill`. */
+fun cupertinoControlFill(onSurface: Color, isDark: Boolean, enabled: Boolean = true): Color =
+    onSurface.copy(alpha = if (!enabled) 0.04f else if (isDark) 0.10f else 0.07f)
+
+/** Exact Mornye v5.6.7 `MornyeTheme.metadataDividerColor`. */
+fun cupertinoMetadataDividerColor(onSurface: Color, isDark: Boolean): Color =
+    onSurface.copy(alpha = if (isDark) 0.14f else 0.17f)
+
+/** Exact Mornye v5.6.7 `MornyeTheme.chromeOpacity`. */
+fun cupertinoChromeOpacity(isDark: Boolean, hasChromeSurface: Boolean = false): Float = when {
+    hasChromeSurface -> 0.36f
+    isDark -> 0.60f
+    else -> 0.70f
+}
+
+/** Exact Mornye v5.6.7 `MornyeTheme.navigationOpacity`. */
+fun cupertinoNavigationOpacity(isDark: Boolean, hasChromeSurface: Boolean = false): Float = when {
+    hasChromeSurface -> 0.24f
+    isDark -> 0.36f
+    else -> 0.49f
+}
+
+/** Exact Mornye v5.6.7 `_withChromeSurface`: `lerp(chromeSurface, Black, 0.16)`. */
+fun cupertinoChromeContainerHigh(chromeSurface: Color): Color =
+    androidx.compose.ui.graphics.lerp(chromeSurface, Color.Black, 0.16f)
+

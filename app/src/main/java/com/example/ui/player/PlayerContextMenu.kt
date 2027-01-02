@@ -525,8 +525,8 @@ private fun PearMenuPanel(
     val isMaterial = com.example.ui.theme.isMaterialAppearance
     val matScheme = androidx.compose.material3.MaterialTheme.colorScheme
     val haptic = LocalHapticFeedback.current
-    val corner = if (isMaterial) 24.dp else 26.dp
-    val shape = RoundedCornerShape(corner)
+    val corner = if (isMaterial) 24.dp else com.example.ui.theme.CupertinoTokens.radiusSheet
+    val shape = if (isMaterial) RoundedCornerShape(corner) else com.example.ui.components.CupertinoSquircleShape(corner)
     val scroll = rememberScrollState()
     var panelBounds by remember { mutableStateOf(Rect.Zero) }
     val hovered = controller.selected
@@ -534,7 +534,7 @@ private fun PearMenuPanel(
     val primaryInk = if (isMaterial) matScheme.onSurface else if (dark) Color.White else Color(0xFF1C1C1E)
     val secondaryInk = if (isMaterial) matScheme.onSurfaceVariant else primaryInk.copy(alpha = if (dark) 0.68f else 0.60f)
     val dividerColor = if (isMaterial) matScheme.outlineVariant.copy(alpha = 0.6f)
-    else if (dark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.10f)
+    else com.example.ui.theme.cupertinoMetadataDividerColor(primaryInk, dark)
 
     LaunchedEffect(density) {
         controller.stepY = with(density) { 30.dp.toPx() }
@@ -566,7 +566,7 @@ private fun PearMenuPanel(
                 if (isMaterial) {
                     Modifier.background(matScheme.surfaceContainerHigh, shape)
                 } else {
-                    Modifier.pearLiquidGlass(backdrop, menuGlass(dark = dark), corner = 26.dp)
+                    Modifier.pearLiquidGlass(backdrop, menuGlass(dark = dark), corner = corner)
                 }
             )
             .clip(shape)

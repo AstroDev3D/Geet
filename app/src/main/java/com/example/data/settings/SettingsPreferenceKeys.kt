@@ -56,6 +56,7 @@ object SettingsPreferenceKeys {
     val HolidaySnowEnabledKey = booleanPreferencesKey("holiday_snow_enabled")
     val AutoFullscreenLyricsKey = booleanPreferencesKey("auto_fullscreen_lyrics")
     val LyricsTextScaleKey = floatPreferencesKey("lyrics_text_scale")
+    val LyricsBlurKey = floatPreferencesKey("lyrics_blur")
     val LyricsKeepScreenOnKey = booleanPreferencesKey("lyrics_keep_screen_on")
     val LyricsOffsetMsKey = intPreferencesKey("lyrics_offset_ms")
     val PlayerShowLyricLineKey = booleanPreferencesKey("player_show_lyric_line")

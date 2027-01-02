@@ -123,6 +123,20 @@ fun LyricsSettingsScreen(
                     },
                 )
                 SettingsGroupDivider()
+                DottedDetentSliderPreference(
+                    title = "Lyrics blur",
+                    valueLabel = "${(settings.lyricsBlur * 100f).roundToInt()}%",
+                    value = settings.lyricsBlur,
+                    valueRange = 0f..1.5f,
+                    detents = 7,
+                    centeredOrigin = false,
+                    testTag = "lyrics_blur_slider",
+                    onValueChange = { raw ->
+                        val snapped = ((raw / 0.25f).roundToInt() * 0.25f).coerceIn(0f, 1.5f)
+                        settingsRepository.setLyricsBlur(snapped)
+                    },
+                )
+                SettingsGroupDivider()
                 SegmentedPreference(
                     title = "Lyrics alignment",
                     subtitle = "Horizontal alignment for synced & plain lyrics",

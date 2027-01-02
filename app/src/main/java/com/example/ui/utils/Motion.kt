@@ -44,15 +44,23 @@ object MornyeMotion {
     const val MinAnimationSpeed = 0.5f
     const val MaxAnimationSpeed = 2.0f
 
-    private fun durationBounceToStiffness(durationMs: Int, speed: Float): Float {
+    fun durationBounceToStiffness(durationMs: Int, speed: Float = 1f): Float {
         val safeSpeed = speed.coerceIn(MinAnimationSpeed, MaxAnimationSpeed)
         val durationSec = (durationMs / 1000.0) / safeSpeed
         val omega = (2.0 * PI) / durationSec
         return (omega * omega).toFloat()
     }
 
-    private fun dampingFromBounce(bounce: Float): Float =
+    fun dampingFromBounce(bounce: Float): Float =
         (1f - bounce).coerceIn(0.05f, 1.5f)
+
+    /** Pure `(stiffness, dampingRatio)` conversion for deterministic unit testing. */
+    fun springParams(durationMs: Int, bounce: Float = 0f, speed: Float = 1f): Pair<Float, Float> =
+        durationBounceToStiffness(durationMs, speed) to dampingFromBounce(bounce)
+
+    /** Mirrors Mornye's flipped exit curve (`1 - curve(1 - t)`). */
+    fun leavingCurve(curve: androidx.compose.animation.core.Easing): androidx.compose.animation.core.Easing =
+        androidx.compose.animation.core.Easing { t -> 1f - curve.transform(1f - t.coerceIn(0f, 1f)) }
 
     fun <T> springMs(durationMs: Int, bounce: Float = 0f, speed: Float = 1f): SpringSpec<T> =
         spring(
@@ -78,6 +86,12 @@ object MornyeMotion {
     /** 500ms, 22% bounce — settle/landing springs. */
     fun <T> landingSpring(speed: Float = 1f): SpringSpec<T> = springMs(500, 0.22f, speed)
 
+    /** 480ms, 38% bounce — Mornye v5.6.7 glyph replace spring. */
+    fun <T> replaceSpring(speed: Float = 1f): SpringSpec<T> = springMs(480, 0.38f, speed)
+
+    /** 560ms, 35% bounce — Mornye v5.6.7 forward artwork/step motion spring. */
+    fun <T> stepForwardSpring(speed: Float = 1f): SpringSpec<T> = springMs(560, 0.35f, speed)
+
     /** 300ms, 25% bounce — slider thumb & glass lens press swell. */
     fun <T> glassPressSpring(speed: Float = 1f): SpringSpec<T> = springMs(300, 0.25f, speed)
 
@@ -89,6 +103,20 @@ object MornyeMotion {
 
     /** 250ms critically damped spring — opacity & color effects. */
     fun <T> effectsSpring(speed: Float = 1f): SpringSpec<T> = springMs(250, 0f, speed)
+
+    // Cupertino semantic aliases (Mornye v5.6.7 renamed "Mornye" style -> "Cupertino").
+    fun <T> cupertinoFast(speed: Float = 1f): SpringSpec<T> = fastSpring(speed)
+    fun <T> cupertinoStandard(speed: Float = 1f): SpringSpec<T> = standardSpring(speed)
+    fun <T> cupertinoSlow(speed: Float = 1f): SpringSpec<T> = slowSpring(speed)
+    fun <T> cupertinoSnappy(speed: Float = 1f): SpringSpec<T> = snappySpring(speed)
+    fun <T> cupertinoCarry(speed: Float = 1f): SpringSpec<T> = carrySpring(speed)
+    fun <T> cupertinoLanding(speed: Float = 1f): SpringSpec<T> = landingSpring(speed)
+    fun <T> cupertinoReplace(speed: Float = 1f): SpringSpec<T> = replaceSpring(speed)
+    fun <T> cupertinoStepForward(speed: Float = 1f): SpringSpec<T> = stepForwardSpring(speed)
+    fun <T> cupertinoGlassPress(speed: Float = 1f): SpringSpec<T> = glassPressSpring(speed)
+    fun <T> cupertinoGlassMorph(speed: Float = 1f): SpringSpec<T> = glassMorphSpring(speed)
+    fun <T> cupertinoEffectsFast(speed: Float = 1f): SpringSpec<T> = effectsFastSpring(speed)
+    fun <T> cupertinoEffects(speed: Float = 1f): SpringSpec<T> = effectsSpring(speed)
 
     /** Duration helper scaled by [speed] for tween fallbacks. */
     fun scaledDurationMs(baseMs: Int, speed: Float): Int =

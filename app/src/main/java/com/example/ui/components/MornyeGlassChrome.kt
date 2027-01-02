@@ -9,6 +9,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -94,51 +95,130 @@ fun BetaBadge(
 }
 
 /**
- * Dual-stroke optical glass rim adapted from Mornye's `_MornyeGlassRim`:
- * outer 0.5dp contact edge (dark in both themes) + inner 0.6dp vertical specular catchlight.
+ * Dual-stroke optical glass rim ported verbatim from Mornye v5.6.7 `_MornyeGlassRim`:
+ * - Outer `0.5dp` contact edge inset `0.25dp` (`Black @ 0.50` dark / `0.16` light).
+ * - Inner vertical 5-stop specular catchlight inset `0.8dp` (`0.6dp` normal, `1.0dp` emphasized),
+ *   stops `[0, 0.14, 0.5, 0.86, 1]` scaled by [intensity].
+ * - Set [skipContactWhenLens] when an optical lens already renders its own rim to avoid double strokes.
  */
 fun Modifier.mornyeGlassRim(
     isDark: Boolean,
     cornerRadius: Dp = 28.dp,
     enabled: Boolean = true,
     intensity: Float = 1f,
-): Modifier = if (!enabled) {
+    firstInGroup: Boolean = true,
+    lastInGroup: Boolean = true,
+    illuminated: Boolean = true,
+    emphasized: Boolean = false,
+    skipContactWhenLens: Boolean = false,
+): Modifier = if (!enabled || intensity <= 0.005f) {
     this
 } else {
     this.drawWithContent {
         drawContent()
+        if (size.width <= 1f || size.height <= 1f) return@drawWithContent
         val r = cornerRadius.toPx().coerceAtMost(minOf(size.width, size.height) * 0.5f)
-        val outerStroke = 0.5.dp.toPx()
-        val innerStroke = 0.7.dp.toPx()
-        val inset = outerStroke + innerStroke * 0.5f
+        val topExpand = if (firstInGroup) 0f else -2.dp.toPx()
+        val bottomExpand = if (lastInGroup) 0f else 2.dp.toPx()
 
-        // Outer contact edge
-        drawRoundRect(
-            color = Color.Black.copy(alpha = (if (isDark) 0.50f else 0.16f) * intensity),
-            topLeft = Offset(outerStroke * 0.5f, outerStroke * 0.5f),
-            size = Size(
-                (size.width - outerStroke).coerceAtLeast(0f),
-                (size.height - outerStroke).coerceAtLeast(0f),
-            ),
-            cornerRadius = CornerRadius((r - outerStroke * 0.5f).coerceAtLeast(0f)),
-            style = Stroke(width = outerStroke),
-        )
-        // Inner vertical specular rim
-        drawRoundRect(
-            brush = Brush.verticalGradient(
-                colors = listOf(
-                    Color.White.copy(alpha = (if (isDark) 0.30f else 0.85f) * intensity),
-                    Color.Black.copy(alpha = (if (isDark) 0.04f else 0.03f) * intensity),
-                    Color.White.copy(alpha = (if (isDark) 0.18f else 0.55f) * intensity),
+        if (!skipContactWhenLens) {
+            val contactInset = 0.25.dp.toPx()
+            val contactW = 0.5.dp.toPx()
+            drawRoundRect(
+                color = Color.Black.copy(alpha = (if (isDark) 0.50f else 0.16f) * intensity.coerceIn(0f, 1f)),
+                topLeft = Offset(contactInset, topExpand + contactInset),
+                size = Size(
+                    (size.width - contactInset * 2f).coerceAtLeast(0f),
+                    (size.height - topExpand + bottomExpand - contactInset * 2f).coerceAtLeast(0f),
                 ),
+                cornerRadius = CornerRadius((r - contactInset).coerceAtLeast(0f)),
+                style = Stroke(width = contactW),
+            )
+        }
+
+        if (illuminated) {
+            val innerInset = 0.8.dp.toPx()
+            val innerW = (if (emphasized) 1.0.dp else 0.6.dp).toPx()
+            val topColor = if (firstInGroup) Color(if (emphasized) 0x88FFFFFF.toInt() else 0x40FFFFFF) else Color.Transparent
+            val upperColor = Color(if (emphasized) 0x26FFFFFF else 0x0DFFFFFF)
+            val midColor = Color(0x0A000000)
+            val lowerColor = Color(if (emphasized) 0x20FFFFFF else 0x0DFFFFFF)
+            val bottomColor = if (lastInGroup) Color(if (emphasized) 0x55FFFFFF else 0x26FFFFFF) else Color.Transparent
+            val s = intensity.coerceIn(0f, 1f)
+            drawRoundRect(
+                brush = Brush.verticalGradient(
+                    0f to topColor.copy(alpha = topColor.alpha * s),
+                    0.14f to upperColor.copy(alpha = upperColor.alpha * s),
+                    0.50f to midColor.copy(alpha = midColor.alpha * s),
+                    0.86f to lowerColor.copy(alpha = lowerColor.alpha * s),
+                    1.0f to bottomColor.copy(alpha = bottomColor.alpha * s),
+                ),
+                topLeft = Offset(innerInset, topExpand + innerInset),
+                size = Size(
+                    (size.width - innerInset * 2f).coerceAtLeast(0f),
+                    (size.height - topExpand + bottomExpand - innerInset * 2f).coerceAtLeast(0f),
+                ),
+                cornerRadius = CornerRadius((r - innerInset).coerceAtLeast(0f)),
+                style = Stroke(width = innerW),
+            )
+        }
+    }
+}
+
+/**
+ * Port of Mornye v5.6.7 `MornyeFilterChip` (`lib/widgets/mornye_chrome.dart`):
+ * capsule chip with `cupertinoControlFill` at rest, `primary @ 0.12` when selected, and `cupertinoGlassPress`.
+ */
+@Composable
+fun CupertinoFilterChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    leadingIcon: (@Composable () -> Unit)? = null,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val isDark = scheme.surface.luminance() < 0.5f
+    val bg = if (selected) {
+        scheme.primary.copy(alpha = 0.12f)
+    } else {
+        com.example.ui.theme.cupertinoControlFill(scheme.onSurface, isDark, enabled)
+    }
+    androidx.compose.foundation.layout.Row(
+        modifier = modifier
+            .cupertinoGlassPress(radius = 24.dp, enabled = enabled)
+            .clip(CircleShape)
+            .background(bg)
+            .cupertinoTouchInk(enabled = enabled)
+            .let { mod ->
+                if (enabled) {
+                    mod.then(
+                        Modifier.pointerInput(onClick) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                val up = waitForUpOrCancellation()
+                                if (up != null && up.id == down.id) onClick()
+                            }
+                        }
+                    )
+                } else mod
+            }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (leadingIcon != null) {
+            leadingIcon()
+            androidx.compose.foundation.layout.Spacer(Modifier.width(8.dp))
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             ),
-            topLeft = Offset(inset, inset),
-            size = Size(
-                (size.width - inset * 2f).coerceAtLeast(0f),
-                (size.height - inset * 2f).coerceAtLeast(0f),
-            ),
-            cornerRadius = CornerRadius((r - inset).coerceAtLeast(0f)),
-            style = Stroke(width = innerStroke),
+            color = if (selected) scheme.primary else scheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -201,7 +281,7 @@ fun MornyeSegmentedControl(
     )
 
     val trackBg = if (isDark) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.07f)
-    val pillBg = if (isDark) Color.White.copy(alpha = 0.22f) else Color.White
+    val pillBg = if (isDark) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f) else Color.White
 
     BoxWithConstraints(
         modifier = modifier
@@ -290,7 +370,7 @@ fun MornyeSegmentedControl(
                     }
                 ),
         ) {
-            // Sliding pill (swells into a refractive glass lens during press/drag/carry)
+            // Sliding pill (swells +28% W / +34% H into a refractive glass lens during press/drag/carry)
             val pillX = (slotAnim.value.coerceIn(0f, (count - 1).toFloat()) * itemPx).roundToInt()
             Box(
                 Modifier
@@ -298,8 +378,8 @@ fun MornyeSegmentedControl(
                     .width(itemWidth)
                     .fillMaxHeight()
                     .graphicsLayer {
-                        scaleX = 1f + 0.10f * lensLift
-                        scaleY = 1f + 0.14f * lensLift
+                        scaleX = 1f + 0.28f * lensLift
+                        scaleY = 1f + 0.34f * lensLift
                     }
                     .shadow(
                         elevation = (if (isDark) 6f else 4f).dp * (0.5f + 0.5f * lensLift),
@@ -308,7 +388,7 @@ fun MornyeSegmentedControl(
                         spotColor = Color.Black.copy(alpha = 0.22f),
                     )
                     .clip(CircleShape)
-                    .background(pillBg.copy(alpha = if (isDark) 0.24f + 0.08f * lensLift else 1f - 0.12f * lensLift))
+                    .background(pillBg.copy(alpha = if (isDark) (0.12f + 0.14f * lensLift) else (1f - 0.12f * lensLift)))
                     .border(
                         width = (0.5f + 0.4f * lensLift).dp,
                         color = Color.White.copy(alpha = if (isDark) 0.25f + 0.35f * lensLift else 0.7f),

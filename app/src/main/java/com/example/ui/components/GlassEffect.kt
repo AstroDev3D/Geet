@@ -28,6 +28,7 @@ import com.example.ui.components.backdrop.drawBackdrop
 import com.example.ui.components.backdrop.effects.blur
 import com.example.ui.components.backdrop.effects.colorControls
 import com.example.ui.components.backdrop.effects.lens
+import com.example.ui.components.backdrop.effects.motionGlass
 import com.example.ui.components.backdrop.highlight.Highlight
 import com.example.ui.components.backdrop.highlight.HighlightStyle
 import com.example.ui.components.backdrop.isRenderEffectSupported
@@ -277,7 +278,7 @@ fun Modifier.liquidGlass(
         (rimAlpha * 0.16f).coerceIn(0f, 0.22f)
     }
 
-    if (!isGlassAllowed() || shouldUseTranslucentGlassFallback(config.style, isRenderEffectSupported())) {
+    if (LocalInsideGlass.current || !isGlassAllowed() || shouldUseTranslucentGlassFallback(config.style, isRenderEffectSupported())) {
         val fallbackAlpha = (config.surfaceOpacity + 0.24f).coerceIn(0.68f, 0.94f)
         return this
             .clip(shape)
@@ -333,11 +334,19 @@ fun Modifier.liquidGlass(
         applyEdgeEffects &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
         (lensHeightPx > 0f || lensAmountPx > 0f)
+    val useMotionGlassShader = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+        plainBlur &&
+        deviceTier != DevicePerformanceTier.LOW
+    val motionGlassTint = surfaceTintColor.copy(alpha = config.surfaceOpacity.coerceIn(0f, 1f))
+    val motionBodyShade = if (isDarkSurface) CupertinoGlassConstants.DarkBodyShade else 0.08f
 
     val effectsBlock: BackdropEffectScope.() -> Unit = remember(
         saturation,
         blurPx,
         enableLens,
+        useMotionGlassShader,
+        motionGlassTint,
+        motionBodyShade,
         lensHeightPx,
         lensAmountPx,
         deviceTier,
@@ -345,7 +354,14 @@ fun Modifier.liquidGlass(
         config.chromaticAberration,
     ) {
         {
-            if (saturation != 1f) {
+            // Mornye v5.6.7 rule: color / bodyShade runs FIRST, before blur, avoiding a double screen draw.
+            if (useMotionGlassShader) {
+                motionGlass(
+                    tint = motionGlassTint,
+                    saturation = saturation,
+                    bodyShade = motionBodyShade,
+                )
+            } else if (saturation != 1f) {
                 colorControls(saturation = saturation)
             }
             if (blurPx > 0f) {

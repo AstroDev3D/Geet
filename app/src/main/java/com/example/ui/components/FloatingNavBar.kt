@@ -393,8 +393,8 @@ internal fun MornyeGlassTabBar(
     Box(
         modifier
             .graphicsLayer {
-                scaleX = 1f + 0.020f * lift
-                scaleY = 1f + 0.048f * lift
+                scaleX = 1f + 0.025f * lift
+                scaleY = 1f + 0.060f * lift
                 shadowElevation = 24.dp.toPx()
                 shape = CircleShape
                 ambientShadowColor = Color.Black.copy(alpha = 0.30f)
@@ -414,6 +414,7 @@ internal fun MornyeGlassTabBar(
                 isDark = isDark,
                 cornerRadius = 32.dp,
                 enabled = showOutlines,
+                skipContactWhenLens = geetSettings.mornyeFullLiquidGlass,
             )
             .testTag("bottom_navigation_bar"),
     ) {
@@ -662,9 +663,9 @@ private fun MornyeTabRow(
                     }
                 },
         ) {
-            // Active dark smoked well (`Black 0.44f` matching Mornye screenshot & mornye_chrome.dart:841)
+            // Active dark smoked well (`Black 0.42f` matching Mornye v5.6.7 mornye_chrome.dart:861)
             val restPillColor = if (c.isDark) {
-                Color.Black.copy(alpha = 0.44f - 0.14f * lift)
+                Color.Black.copy(alpha = 0.42f - 0.14f * lift)
             } else {
                 Color.White.copy(alpha = 0.88f - 0.18f * lift)
             }
@@ -674,8 +675,8 @@ private fun MornyeTabRow(
                     .width(itemWidth)
                     .fillMaxHeight()
                     .graphicsLayer {
-                        scaleX = 1f + 0.20f * lift
-                        scaleY = 1f + 0.26f * lift
+                        scaleX = 1f + 0.28f * lift
+                        scaleY = 1f + 0.34f * lift
                     }
                     .shadow(
                         elevation = (10f * lift).dp,
@@ -727,7 +728,7 @@ private fun MornyeTabRow(
                                 painter = painterResource(iconRes),
                                 contentDescription = item.label,
                                 tint = tint,
-                                modifier = Modifier.size(24.dp),
+                                modifier = Modifier.size(25.dp),
                             )
                         } else {
                             val vec = if (isSelected) (item.selectedIcon ?: item.unselectedIcon) else (item.unselectedIcon ?: item.selectedIcon)
@@ -736,7 +737,7 @@ private fun MornyeTabRow(
                                     imageVector = vec,
                                     contentDescription = item.label,
                                     tint = tint,
-                                    modifier = Modifier.size(24.dp),
+                                    modifier = Modifier.size(25.dp),
                                 )
                             }
                         }
@@ -844,10 +845,12 @@ private fun rememberNavGlassConfig(
         } else {
             rawTint
         }
-        val baseDarkOpacity = (0.76f - clarity * 0.38f).coerceIn(0.38f, 0.80f)
-        val baseLightOpacity = (0.86f - clarity * 0.34f).coerceIn(0.46f, 0.90f)
-        val baseBlurDp = (14f - clarity * 7f).coerceIn(5f, 14f)
-        val blurDp = if (resolvedStyle == GlassStyle.BLUR) baseBlurDp.coerceAtLeast(12f) else baseBlurDp
+        val clarity = geetSettings.mornyeGlassClarity.coerceIn(0f, 1f)
+        val shouldBlur = CupertinoGlassConstants.shouldBlur(clarity, liquid = resolvedStyle == GlassStyle.LIQUID)
+        val baseDarkOpacity = CupertinoGlassConstants.baseTintAlpha((0.76f - clarity * 0.36f).coerceIn(0.36f, 0.80f), isDark = true)
+        val baseLightOpacity = CupertinoGlassConstants.baseTintAlpha((0.86f - clarity * 0.32f).coerceIn(0.50f, 0.90f), isDark = false)
+        val rawBlurDp = (16f - clarity * 13f).coerceIn(2f, 16f)
+        val blurDp = if (!shouldBlur) 0f else CupertinoGlassConstants.quantizeSigma(rawBlurDp)
         glassConfig.copy(
             style = resolvedStyle,
             surfaceTintColor = smokedTint,

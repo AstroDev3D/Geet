@@ -10,11 +10,13 @@ import com.example.ui.theme.ThemePreferences
 
 /**
  * Top-level visual appearance system selectable in Settings → Appearance.
- * [REGULAR] preserves Geet's existing smoked liquid-glass design exactly;
+ * [REGULAR] renders Mornye v5.6.7's Cupertino (iOS 27 Liquid Glass) design system;
  * [MATERIAL] applies Mornye's Material 3 Expressive design system app-wide.
+ *
+ * The enum constant stays [REGULAR] so persisted preferences migrate seamlessly.
  */
 enum class AppAppearance(val label: String, val subtitle: String) {
-    REGULAR("Liquid Glass", "Geet's signature smoked liquid-glass design"),
+    REGULAR("Cupertino", "Apple-inspired Liquid Glass design"),
     MATERIAL("Material", "Mornye's Material 3 Expressive design"),
 }
 
@@ -217,12 +219,12 @@ enum class MornyeAccent(
     val iconId: String,
 ) {
     RED("red", "Coral Red", 0xFFCC2E33, 0xFFFF453A, "red"),
-    ORANGE("orange", "Sunset Orange", 0xFFC75B00, 0xFFFF9F0A, "orange"),
+    ORANGE("orange", "Sunset Orange", 0xFFC93400, 0xFFFF9F0A, "orange"),
     GREEN("green", "Emerald Green", 0xFF24863D, 0xFF30D158, "green"),
-    TEAL("teal", "Ocean Teal", 0xFF007A8C, 0xFF40C8E0, "teal"),
+    TEAL("teal", "Ocean Teal", 0xFF0071A4, 0xFF40C8E0, "teal"),
     BLUE("blue", "Royal Blue", 0xFF0071E3, 0xFF0A84FF, "blue"),
-    PURPLE("purple", "Iris Purple", 0xFF7B3FE4, 0xFFBF5AF2, "purple"),
-    PINK("pink", "Rose Pink", 0xFFCC2161, 0xFFFF375F, "pink");
+    PURPLE("purple", "Iris Purple", 0xFF8944AB, 0xFFBF5AF2, "purple"),
+    PINK("pink", "Rose Pink", 0xFFD30F45, 0xFFFF375F, "pink");
 
     fun colorFor(isDark: Boolean): Color = Color(if (isDark) darkHex else lightHex)
 }
@@ -262,12 +264,12 @@ data class GeetSettingsState(
     val glassMiniPlayerEnabled: Boolean = true,
     val glassPlayerEnabled: Boolean = true,
 
-    // Mornye (Beta) App Customisation
+    // Cupertino (formerly Mornye Beta) App Customisation — defaults calibrated to Mornye v5.6.7
     val mornyeStyleEnabled: Boolean = true,
-    val mornyeAccent: MornyeAccent = MornyeAccent.RED,
-    val mornyeGlassClarity: Float = 0.62f,
+    val mornyeAccent: MornyeAccent = MornyeAccent.BLUE,
+    val mornyeGlassClarity: Float = 0.75f,
     val mornyeGlassOutlines: Boolean = true,
-    val mornyeFullLiquidGlass: Boolean = true,
+    val mornyeFullLiquidGlass: Boolean = false,
     val mornyeUseCustomAccent: Boolean = true,
     val animationSpeed: Float = 1.0f,
     val appIconVariant: String = "brand",
@@ -282,6 +284,7 @@ data class GeetSettingsState(
     val holidaySnowEnabled: Boolean = isHolidaySnowSeason(),
     val autoFullscreenLyrics: Boolean = true,
     val lyricsTextScale: Float = 1.0f,
+    val lyricsBlur: Float = 1.0f,
     val lyricsKeepScreenOn: Boolean = false,
     val lyricsOffsetMs: Int = 0,
     val playerShowLyricLine: Boolean = true,

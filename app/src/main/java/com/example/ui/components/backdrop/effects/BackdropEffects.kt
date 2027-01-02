@@ -111,6 +111,32 @@ fun BackdropEffectScope.lens(
     renderEffect = chainEffect(outer = lensEffect, inner = renderEffect)
 }
 
+/**
+ * Port of Mornye v5.6.7 `MornyeMotionGlass` body pass (API 33+):
+ * blends tint, adjusts saturation, and applies quadratic `uBodyShade` darkening on bright backdrops.
+ * Call BEFORE [blur] so the color pass runs first inside the chain (`outer = blur, inner = motionGlass`).
+ */
+fun BackdropEffectScope.motionGlass(
+    tint: androidx.compose.ui.graphics.Color,
+    saturation: Float = 1.0f,
+    bodyShade: Float = 0.55f,
+) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+    val shader = try {
+        runtimeShaderCache.obtainRuntimeShader(
+            key = LiquidGlassShaders.KEY_MOTION_GLASS,
+            shaderSource = LiquidGlassShaders.MOTION_GLASS_AGSL,
+        )
+    } catch (_: Throwable) {
+        return
+    }
+    shader.setFloatUniform("uTint", tint.red, tint.green, tint.blue, tint.alpha)
+    shader.setFloatUniform("uSaturation", saturation.coerceAtLeast(0f))
+    shader.setFloatUniform("uBodyShade", bodyShade.coerceIn(0f, 1f))
+    val effect = RenderEffect.createRuntimeShaderEffect(shader, "content")
+    renderEffect = chainEffect(outer = effect, inner = renderEffect)
+}
+
 private fun chainEffect(outer: RenderEffect, inner: RenderEffect?): RenderEffect {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return outer
     return if (inner == null) {

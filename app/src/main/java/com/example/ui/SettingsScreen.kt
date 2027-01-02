@@ -1079,7 +1079,7 @@ private fun SettingsHomeScreen(
                                 subtitle = if (settings.appAppearance == com.example.data.settings.AppAppearance.MATERIAL) {
                                     "Material 3 Expressive, colors, app icon & motion"
                                 } else {
-                                    "Liquid Glass style, accent, app icon & motion"
+                                    "Cupertino style, accent, app icon & motion"
                                 },
                                 icon = Icons.Outlined.Palette,
                                 testTag = "settings_category_appearance",
@@ -1092,7 +1092,7 @@ private fun SettingsHomeScreen(
                                         if (settings.appAppearance == com.example.data.settings.AppAppearance.MATERIAL) {
                                             com.example.ui.components.BetaBadge(label = "Material")
                                         } else if (settings.mornyeStyleEnabled) {
-                                            com.example.ui.components.BetaBadge(label = "Mornye")
+                                            com.example.ui.components.BetaBadge(label = "Cupertino")
                                         } else {
                                             Text(
                                                 text = themeSummary,

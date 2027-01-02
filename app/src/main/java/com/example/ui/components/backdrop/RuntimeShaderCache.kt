@@ -110,4 +110,55 @@ internal object LiquidGlassShaders {
             return color;
         }
     """.trimIndent()
+
+    const val KEY_MOTION_GLASS = "mornye_motion_glass_v567"
+
+    /**
+     * Port of Mornye v5.6.7 `assets/shaders/mornye_motion_glass.frag`.
+     * Designed to run BEFORE Gaussian blur (`RenderEffect.createChainEffect(blur, motionGlass)`).
+     */
+    val MOTION_GLASS_AGSL: String = """
+        uniform shader content;
+        uniform float4 uTint;
+        uniform float uSaturation;
+        uniform float uBodyShade;
+
+        half4 main(float2 coord) {
+            half4 backdrop = content.eval(coord);
+            half a = half(uTint.a) + backdrop.a * (1.0 - half(uTint.a));
+            half3 body = (half3(uTint.rgb) * half(uTint.a) + backdrop.rgb * (1.0 - half(uTint.a)))
+                / max(a, half(0.0001));
+            const half3 lumaWeights = half3(0.2126, 0.7152, 0.0722);
+            half luma = dot(body, lumaWeights);
+            body = clamp(mix(half3(luma), body, half(uSaturation)), half3(0.0), half3(1.0));
+            luma = dot(body, lumaWeights);
+            body *= 1.0 - half(uBodyShade) * luma * luma;
+            return half4(body * a, a);
+        }
+    """.trimIndent()
+
+    const val KEY_SELECTION_MASK = "mornye_selection_mask_v567"
+
+    /**
+     * Port of Mornye v5.6.7 `assets/shaders/mornye_selection_mask.frag`.
+     * Recolors glyphs inside the moving selection pill SDF without hard rectangular clips.
+     */
+    val SELECTION_MASK_AGSL: String = """
+        uniform float4 uRect;
+        uniform float2 uScale;
+        uniform float uRadius;
+        uniform float4 uColor;
+
+        half4 main(float2 coord) {
+            float2 safeScale = max(uScale, float2(0.001));
+            float2 center = uRect.xy + uRect.zw * 0.5;
+            float2 halfSize = max(uRect.zw / safeScale, float2(0.001)) * 0.5;
+            float2 position = (coord - center) / safeScale;
+            float2 corner = abs(position) - halfSize + float2(uRadius);
+            float dist = length(max(corner, float2(0.0)))
+                + min(max(corner.x, corner.y), 0.0) - uRadius;
+            float coverage = 1.0 - smoothstep(-0.5, 0.5, dist);
+            return half4(half3(uColor.rgb * uColor.a), half(uColor.a)) * half(coverage);
+        }
+    """.trimIndent()
 }
